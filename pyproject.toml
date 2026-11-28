@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "pdf2musicxml"
 version = "0.1.0"
 description = "Convert vector PDF scores to MusicXML by reading glyphs and paths (no OCR); Encore and MuseScore backends"
 readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
     "pymupdf>=1.24",

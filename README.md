@@ -113,6 +113,11 @@ register it in `BACKENDS` in `__init__.py`. The parts that do not depend on the 
 the music21/MusicXML output. A backend parses each page into per-staff dicts (see `build`) and
 hands them over.
 
+## License
+
+pdf2musicxml is free software, released under the GNU General Public License, version 3 or
+(at your option) any later version. See [LICENSE](LICENSE).
+
 ## Credits
 
 The test score `tests/Schütz die mit Tränen.mxl` is Heinrich Schütz, *Die mit Tränen säen werden*
