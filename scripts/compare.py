@@ -1,0 +1,74 @@
+"""Compare a converted MusicXML file with a reference score (MusicXML or .mxl), measure by measure.
+
+Usage: python scripts/compare.py converted.musicxml reference.mxl [-v]
+Compares, per part and measure: time signature, key, and the sequence of notes/rests with their
+pitches, durations, ties and lyrics; and the slurs of each part (start/end measure and offset). Prints the differences and a summary.
+"""
+import sys
+
+from music21 import converter
+
+
+def events(m):
+    out = []
+    for n in m.recurse().notesAndRests:
+        if n.isRest:
+            out.append(('R', n.duration.quarterLength))
+            continue
+        ps = tuple(sorted(p.nameWithOctave for p in n.pitches))
+        ties = tuple(sorted((p.nameWithOctave, x.tie.type if x.tie else '-') for p, x in zip(n.pitches, n.notes if n.isChord else [n])))
+        lyr = tuple((l.number, l.text, l.syllabic) for l in n.lyrics)
+        out.append(('N', ps, n.duration.quarterLength, ties, lyr))
+    return out
+
+
+def compare(converted, reference, verbose=False):
+    """Returns (number of differing measures, number of measures compared, report lines)."""
+    a, b = converter.parse(converted), converter.parse(reference)
+    pa, pb = list(a.parts), list(b.parts)
+    out = []
+    if len(pa) != len(pb):
+        out.append(f"parts: {len(pa)} vs {len(pb)}")
+    total = bad = 0
+    for i, (x, y) in enumerate(zip(pa, pb)):
+        mx, my = list(x.getElementsByClass('Measure')), list(y.getElementsByClass('Measure'))
+        sx = sorted(slur_ends(sl) for sl in x.spanners.getElementsByClass('Slur'))
+        sy = sorted(slur_ends(sl) for sl in y.spanners.getElementsByClass('Slur'))
+        out.append(f"part {i} {x.partName!r}/{y.partName!r}: {len(mx)} vs {len(my)} measures, "
+                   f"slurs {len(sx)} vs {len(sy)}")
+        if len(mx) != len(my):
+            bad += abs(len(mx) - len(my))
+        if sx != sy:
+            bad += 1
+            out.append(f"  slurs (measure, offset)->(measure, offset) differ:\n    {sx}\n    {sy}")
+        for m1, m2 in zip(mx, my):
+            total += 1
+            e1, e2 = events(m1), events(m2)
+            t1 = [t.ratioString for t in m1.recurse().getElementsByClass('TimeSignature')]
+            t2 = [t.ratioString for t in m2.recurse().getElementsByClass('TimeSignature')]
+            if e1 != e2 or t1 != t2:
+                bad += 1
+                out.append(f"  m{m2.number}: ")
+                if t1 != t2:
+                    out.append(f"    time {t1} vs {t2}")
+                for k in range(max(len(e1), len(e2))):
+                    u = e1[k] if k < len(e1) else None
+                    v = e2[k] if k < len(e2) else None
+                    if u != v or verbose:
+                        out.append(f"    {k}: {u}\n    {' ' * len(str(k))}  {v}")
+    out.append(f"{bad}/{total} measures differ")
+    return bad, total, out
+
+
+def slur_ends(sl):
+    f, l = sl.getFirst(), sl.getLast()
+    return (f.measureNumber, float(f.offset), l.measureNumber, float(l.offset))
+
+
+def main():
+    _, _, out = compare(sys.argv[1], sys.argv[2], '-v' in sys.argv)
+    print("\n".join(out))
+
+
+if __name__ == "__main__":
+    main()

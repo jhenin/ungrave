@@ -7,3 +7,6 @@ __pycache__/
 *.swp
 *.swo
 *~
+CLAUDE.local.md
+/Partitions
+.claude/

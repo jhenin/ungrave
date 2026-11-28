@@ -1,0 +1,497 @@
+"""Program-independent parts shared by the backends.
+
+A backend reads its PDF into per-system data (one dict per staff, see `build`), made of
+`Note` chords, rests, barlines, signatures, lyrics and expressions. Everything from there on
+(measure assembly, beams, lyric alignment, ties, music21 output) is common.
+
+Tolerances given in points are those of Encore's 16pt staff (4pt staff space); functions that
+take a `u` argument scale them by u = staff space / 4.
+"""
+import collections
+from fractions import Fraction as F
+
+DIATONIC = 'CDEFGAB'
+# bottom staff line of each clef
+CLEF_BOTTOM = {'treble': ('E', 4), 'treble8': ('E', 3), 'treble8va': ('E', 5), 'bass': ('G', 2),
+               'bass8': ('G', 1), 'alto': ('F', 3), 'tenor': ('D', 3), 'soprano': ('C', 4),
+               'mezzo': ('A', 3), 'baritone': ('B', 2)}
+
+
+def note_name(clef, steps):
+    """(step, octave) of the note `steps` diatonic steps above the bottom line of `clef`."""
+    base = CLEF_BOTTOM[clef]
+    idx = DIATONIC.index(base[0]) + base[1] * 7 + steps
+    return DIATONIC[idx % 7], idx // 7
+
+
+def m21_clef(name):
+    from music21 import clef
+    return {'treble': clef.TrebleClef, 'treble8': clef.Treble8vbClef, 'treble8va': clef.Treble8vaClef,
+            'bass': clef.BassClef, 'bass8': clef.Bass8vbClef, 'alto': clef.AltoClef,
+            'tenor': clef.TenorClef, 'soprano': clef.SopranoClef, 'mezzo': clef.MezzoSopranoClef,
+            'baritone': clef.CBaritoneClef}[name]()
+
+
+class Glyph:
+    __slots__ = ('c', 'x', 'y', 'size', 'font', 'bbox')
+
+    def __init__(self, c, x, y, size, font, bbox):
+        self.c, self.x, self.y, self.size, self.font, self.bbox = c, x, y, size, font, bbox
+
+    def __repr__(self):
+        return f"{self.c}@({self.x:.1f},{self.y:.1f})"
+
+
+class Beam:
+    """Filled beam polygon (possibly slanted)."""
+
+    def __init__(self, rect, pts):
+        self.x0, self.x1, self.y0, self.y1 = rect.x0, rect.x1, rect.y0, rect.y1
+        self.height = rect.height
+        self.pts = pts
+
+    def ymid_at(self, x):
+        """Vertical centre of the polygon at abscissa x."""
+        ys = []
+        n = len(self.pts)
+        for i in range(n):
+            (ax, ay), (bx, by) = self.pts[i], self.pts[(i + 1) % n]
+            if ax == bx:
+                continue
+            if min(ax, bx) - 0.01 <= x <= max(ax, bx) + 0.01:
+                ys.append(ay + (by - ay) * (x - ax) / (bx - ax))
+        if not ys:
+            return (self.y0 + self.y1) / 2
+        return (min(ys) + max(ys)) / 2
+
+
+class Note:
+    """One notehead. `steps` = diatonic steps above the bottom staff line; `kind` = black/half/whole/breve."""
+
+    def __init__(self, g, kind, steps):
+        self.g, self.x, self.y = g, g.x, g.y
+        self.kind = kind
+        self.steps = steps
+        self.acc = None
+        self.dots = 0
+        self.stem = None  # (x, yend, dir)
+        self.beams = 0
+        self.dur = None
+        self.tie_start = False
+        self.tie_stop = False
+        self.slur = None
+        self.slur_start = 0  # number of slurs starting / ending on this note (backends that output slurs)
+        self.slur_stop = 0
+        self.lyrics = {}
+        self.tuplet = None
+        self.artic = []
+        self.chord = [self]
+        self.beam_rects = []
+        self.beam_types = []
+
+
+class Staff:
+    def __init__(self, yb, x0, x1):
+        self.yb, self.x0, self.x1 = yb, x0, x1
+        self.clef = None
+        self.key = 0
+        self.items = []  # notes/rests
+
+    @property
+    def center(self):
+        return self.yb - 8
+
+
+def near(a, b, tol):
+    return abs(a - b) <= tol
+
+
+BASE_DUR = {'breve': F(8), 'whole': F(4), 'half': F(2), 'black': F(1)}
+
+
+def set_beam_types(chords):
+    """Beam types per level from the beam polygons each chord touches (h.beam_rects, primary first):
+    begin/continue/end, or hooks for single-stem stubs."""
+    members = collections.defaultdict(list)
+    for ch in chords:
+        for r in ch[0].beam_rects:
+            members[id(r)].append(ch[0])
+    for ch in chords:
+        h0 = ch[0]
+        for lvl, r in enumerate(h0.beam_rects, 1):
+            mem = sorted(members[id(r)], key=lambda h: h.x)
+            sx = h0.stem[0]
+            if len(mem) == 1:
+                typ = ('partial', 'right') if (r.x0 + r.x1) / 2 > sx else ('partial', 'left')
+            elif h0 is mem[0]:
+                typ = ('start', None)
+            elif h0 is mem[-1]:
+                typ = ('stop', None)
+            else:
+                typ = ('continue', None)
+            for h in ch:
+                h.beam_types.append(typ)
+
+
+def apply_tuplet(chs, n):
+    """Scale the durations of the chords `chs` for an n-tuplet."""
+    normal = 1 << (n.bit_length() - 1)
+    for ch in chs:
+        for h in ch:
+            h.dur = h.dur * F(normal, n)
+            h.tuplet = (n, normal)
+
+
+def align_lyrics(syl, heads, cost, log, where):
+    """Assign syllables to notes, keeping their order (DP minimising the total `cost(syl, head)`).
+    `syl`: dicts with text, hy_after (hyphen after it), optionally hy_before (hyphen before the
+    first syllable, continued from the previous system) and verse number `v`.
+    Returns False if there are more syllables than notes."""
+    if len(syl) > len(heads):
+        return False
+    INF = float('inf')
+    nS, nN = len(syl), len(heads)
+    f = [[INF] * (nN + 1) for _ in range(nS + 1)]
+    f[0] = [0.0] * (nN + 1)
+    for i in range(1, nS + 1):
+        for j in range(i, nN + 1):
+            f[i][j] = min(f[i][j - 1], f[i - 1][j - 1] + cost(syl[i - 1], heads[j - 1]))
+    j = nN
+    for i in range(nS, 0, -1):
+        while f[i][j] == f[i][j - 1] and j > i:
+            j -= 1
+        h = heads[j - 1]
+        s_ = syl[i - 1]
+        before = syl[i - 2]['hy_after'] if i > 1 else s_.get('hy_before', False)
+        after = s_['hy_after']
+        sy = {(False, False): 'single', (False, True): 'begin', (True, True): 'middle', (True, False): 'end'}[(before, after)]
+        h.lyrics[s_['v']] = (s_['text'], sy)
+        if cost(s_, h) > 30:
+            log(f"{where}: lyric {s_['text']!r} placed {cost(s_, h):.0f}pt from its note")
+        j -= 1
+    return True
+
+
+def read_hairpins(page, u=1.0):
+    """Hairpins: two long, slightly slanted stroked segments sharing one end (the tip), each its own
+    path or item. Tip on the left = crescendo, on the right = diminuendo.
+    Returns a list of (x_left, x_right, y_tip, kind)."""
+    segs = []
+    for d in page.get_drawings():
+        if d["type"] != 's':
+            continue
+        for it in d["items"]:
+            if it[0] == 'l':
+                a, b = it[1], it[2]
+                if abs(b.x - a.x) > 15 * u and 0.5 * u < abs(b.y - a.y) < abs(b.x - a.x) / 4:
+                    segs.append((a, b))
+    out, used = [], set()
+    for i, (a1, b1) in enumerate(segs):
+        for j in range(i + 1, len(segs)):
+            if i in used or j in used:
+                continue
+            a2, b2 = segs[j]
+            tip = next((p for p in (a1, b1) for q in (a2, b2) if abs(p.x - q.x) < 0.5 * u and abs(p.y - q.y) < 0.5 * u), None)
+            if tip is None:
+                continue
+            e1 = b1 if tip is a1 else a1
+            e2 = b2 if (abs(a2.x - tip.x) < 0.5 * u and abs(a2.y - tip.y) < 0.5 * u) else a2
+            if abs(e1.x - e2.x) > 1.5 * u or abs(e1.y - e2.y) < 2 * u:
+                continue  # open ends must be vertically aligned and apart
+            used.update((i, j))
+            kind = 'crescendo' if tip.x < e1.x else 'diminuendo'
+            out.append((min(tip.x, e1.x), max(tip.x, e1.x), tip.y, kind))
+    return out
+
+
+def build(systems_all, log, nparts=4):
+    """Turn parsed systems into per-part measure lists.
+
+    Each system is a list of per-staff dicts with: staff (Staff with x0, x1, key, clef), bars
+    (barline x positions, the last one closing the staff), chords, rests, times [(x, num, den[, symbol])],
+    keychanges [(x, fifths)], dyn [(x, name)], words [(x, text[, kind])], hairpins [(kind, xl, xr)],
+    page, sysno, and optionally `part` (part index, default: position in the system) and
+    `barstyles` {x: style}."""
+    parts = [[] for _ in range(nparts)]
+    curkey = [0] * nparts
+    times = [None] * nparts  # current time signature of each part
+    for sysdata in systems_all:
+        for pi_, sd in enumerate(sysdata):
+            pi = sd.get('part', pi_)
+            st = sd['staff']
+            bars = sd['bars']
+            # measure boundaries: start = after clef/key/time area
+            starts = [st.x0] + bars[:-1] if bars else [st.x0]
+            ends = bars if bars else [st.x1]
+            items = [('c', ch[0].x, ch) for ch in sd['chords']] + [('r', r['x'], r) for r in sd['rests']]
+            time = times[pi]
+            for mi, (a, b) in enumerate(zip(starts, ends)):
+                ts = [t for t in sd['times'] if a - 2 <= t[0] < b]
+                if ts:
+                    time = times[pi] = (ts[0][1], ts[0][2]) + tuple(ts[0][3:])
+                ev = sorted([it for it in items if a - 1 <= it[1] < b - 1], key=lambda it: it[1])
+                if not ev and mi == len(starts) - 1 and mi > 0:
+                    continue  # empty space after the last barline (e.g. cautionary key/time change)
+                dyn = [d for d in sd['dyn'] if a - 10 <= d[0] < b - 10]
+                words = [w for w in sd.get('words', []) if (a - 10 <= w[0] < b - 10) or (mi == 0 and w[0] < a)]
+                kc = [k for x, k in sd['keychanges'] if a - 2 <= x < b - 2]
+                if mi == 0:
+                    curkey[pi] = st.key
+                if kc:
+                    curkey[pi] = kc[-1]
+                # hairpin end points falling in this measure: (x, hairpin id, 0=start / 1=stop)
+                hpp = [(x_, id(hp), k_) for hp in sd['hairpins'] for k_, x_ in enumerate(hp[1:]) if a - 1 <= x_ < b - 1]
+                hpk = {id(hp): hp[0] for hp in sd['hairpins']}
+                if sd.get('time_on_change'):
+                    prev = next((m['meter'] for m in reversed(parts[pi])), None)
+                    show = time if prev is None or prev != time else None
+                else:
+                    show = time if ts or not parts[pi] else None
+                parts[pi].append(dict(hp_points=hpp, hp_kind=hpk, xa=a, xb=b, events=ev, time=show, key=curkey[pi],
+                                      clef=st.clef, dyn=dyn, words=words, meter=time, newsys=(mi == 0),
+                                      barstyle=sd.get('barstyles', {}).get(b),
+                                      page=sd['page'], where=f"p{sd['page']} s{sd['sysno']}"))
+    return parts
+
+
+def fix_ties(parts):
+    # propagate cross-system/same-pitch tie stops: next note after a tie_start with same steps
+    for ms in parts:
+        prev = None
+        for m in ms:
+            for kind, x, obj in m['events']:
+                if kind == 'r':
+                    prev = None
+                    continue
+                if prev is not None:
+                    for a in prev:
+                        if a.tie_start:
+                            for h in obj:
+                                if h.steps == a.steps:
+                                    h.tie_stop = True
+                prev = obj
+
+
+def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=False):
+    from music21 import (stream, note, chord, meter, key, tie, dynamics, metadata, pitch, expressions,
+                         spanner, articulations, bar, tempo, duration)
+    names = names or ['Soprano', 'Contralto', 'Tenor', 'Bass']
+    abbrevs = abbrevs or [n[0] for n in names]
+    sc = stream.Score()
+    sc.metadata = metadata.Metadata(title=title)
+    for pi, ms in enumerate(parts):
+        anchors = {}
+        p = stream.Part(id=names[pi])
+        p.partName = names[pi]
+        p.partAbbreviation = abbrevs[pi]
+        prevkey = None
+        prevclef = None
+        tied = {}
+        open_slurs = []
+        for mn, m in enumerate(ms, 1):
+            M = stream.Measure(number=mn)
+            if m['time']:
+                ts_ = meter.TimeSignature(f"{m['time'][0]}/{m['time'][1]}")
+                if len(m['time']) > 2 and m['time'][2]:
+                    ts_.symbol = m['time'][2]
+                M.append(ts_)
+            if m['clef'] != prevclef:
+                M.append(m21_clef(m['clef']))
+                prevclef = m['clef']
+            if m['key'] != prevkey:
+                M.append(key.KeySignature(m['key']))
+                prevkey = m['key']
+            ks = key.KeySignature(m['key'])
+            keyalt = {p_.step: p_.alter for p_ in ks.alteredPitches}
+            measure_acc = {}
+            mlen = F(m['meter'][0] * 4, m['meter'][1])
+            xt = []
+            total = F(0)
+            ev = m['events']
+            only_rest = len(ev) == 1 and ev[0][0] == 'r'
+            dyn_list = sorted(m['dyn'])
+            words_list = sorted(m['words'])
+            for kind, x, obj in ev:
+                if kind == 'r':
+                    dur = mlen if only_rest else obj['dur']
+                    n = note.Rest(quarterLength=dur)
+                    if only_rest:
+                        n.fullMeasure = True
+                else:
+                    pitches = []
+                    for h in obj:
+                        step, octv = note_name(m['clef'], h.steps)
+                        k = (step, octv)
+                        if h.acc is not None:
+                            measure_acc[k] = h.acc
+                        alter = measure_acc.get(k, keyalt.get(step, 0))
+                        if h.tie_stop and k in tied:
+                            alter = tied[k]
+                            measure_acc[k] = alter
+                        if h.tie_start:
+                            tied[k] = alter
+                        pitches.append((step, octv, alter, h))
+                    dur = obj[0].dur
+                    if len(pitches) == 1:
+                        step, octv, alter, h = pitches[0]
+                        n = note.Note(f"{step}{octv}", quarterLength=dur)
+                        n.pitch.accidental = None
+                        if alter:
+                            n.pitch.accidental = pitch.Accidental(alter)
+                    else:
+                        n = chord.Chord([f"{s}{o}" for s, o, _, _ in pitches], quarterLength=dur)
+                        for pp, (s, o, al, h) in zip(n.pitches, pitches):
+                            if al:
+                                pp.accidental = pitch.Accidental(al)
+
+                    def tie_of(h):
+                        if h.tie_start and h.tie_stop:
+                            return tie.Tie('continue')
+                        if h.tie_start:
+                            return tie.Tie('start')
+                        if h.tie_stop:
+                            return tie.Tie('stop')
+                    if len(pitches) == 1:
+                        n.tie = tie_of(pitches[0][3])
+                    else:
+                        for sub, (_, _, _, hh) in zip(n.notes, pitches):
+                            sub.tie = tie_of(hh)
+                    h = obj[0]
+                    for a in h.artic:
+                        if a == 'accent':
+                            n.articulations.append(articulations.Accent())
+                        elif a == 'tenuto':
+                            n.articulations.append(articulations.Tenuto())
+                        elif a == 'staccato':
+                            n.articulations.append(articulations.Staccato())
+                        elif a == 'staccatissimo':
+                            n.articulations.append(articulations.Staccatissimo())
+                        elif a == 'marcato':
+                            n.articulations.append(articulations.StrongAccent())
+                        elif a == 'breath':
+                            n.articulations.append(articulations.BreathMark())
+                        elif a == 'falloff':
+                            n.articulations.append(articulations.Falloff())
+                        elif a == 'fermata':
+                            n.expressions.append(expressions.Fermata())
+                    for typ, direction in h.beam_types:
+                        n.beams.append(typ, direction)
+                    for v, (t, sy) in sorted(h.lyrics.items()):
+                        n.addLyric(t, lyricNumber=v, applyRaw=True)
+                        n.lyrics[-1].syllabic = sy
+                    if slurs:
+                        for _ in range(sum(hh.slur_stop for hh in obj)):
+                            if open_slurs:
+                                open_slurs.pop(0).addSpannedElements(n)
+                            else:
+                                log(f"{m['where']} {names[pi]} m{mn}: slur end without a start")
+                        for _ in range(sum(hh.slur_start for hh in obj)):
+                            sl = spanner.Slur(n)
+                            p.insert(0, sl)
+                            open_slurs.append(sl)
+                while words_list and words_list[0][0] <= x + 8:
+                    M.insert(float(total), _text_element(words_list.pop(0), expressions, tempo, duration))
+                while dyn_list and dyn_list[0][0] <= x + 8:
+                    M.insert(float(total), dynamics.Dynamic(dyn_list.pop(0)[1]))
+                M.insert(float(total), n)
+                xt.append((x, total))
+                total += F(n.quarterLength).limit_denominator(64)
+            # hairpin ends: time offset interpolated from x between event onsets / barlines
+            pts = [(m['xa'], F(0))] + [(x_, t_) for x_, t_ in xt] + [(m['xb'], total)]
+            for xh, hid, k_ in m['hp_points']:
+                lo = max((p_ for p_ in pts if p_[0] <= xh), key=lambda p_: p_[0])
+                hi = min((p_ for p_ in pts if p_[0] > xh), key=lambda p_: p_[0], default=(m['xb'], total))
+                t = lo[1] + (hi[1] - lo[1]) * F(xh - lo[0]) / F(hi[0] - lo[0]) if hi[0] > lo[0] else lo[1]
+                t = F(round(float(t) * 16), 16)  # snap to 64th notes
+                anc = spanner.SpannerAnchor()
+                M.insert(float(t), anc)
+                anchors.setdefault(hid, [m['hp_kind'][hid], None, None])[1 + k_] = anc
+            for w in words_list:
+                M.insert(0, _text_element(w, expressions, tempo, duration))
+            if m.get('barstyle'):
+                M.rightBarline = bar.Barline(m['barstyle'])
+            if total != mlen:
+                log(f"{m['where']} {names[pi]} m{mn}: duration {total} != {mlen}  events={[(k, round(x)) for k, x, _ in ev]}")
+            p.append(M)
+        for sl in open_slurs:
+            if len(sl.getSpannedElements()) < 2:
+                log(f"{names[pi]}: slur without an end")
+                p.remove(sl)
+        for kind_, a1, a2 in anchors.values():
+            if a1 is None or a2 is None:
+                log(f"{names[pi]}: incomplete {kind_} hairpin")
+                continue
+            p.insert(0, (dynamics.Crescendo if kind_ == 'crescendo' else dynamics.Diminuendo)(a1, a2))
+        sc.append(p)
+    if group and len(group['staves']) > 1:
+        from music21 import layout
+        ps = list(sc.parts)
+        sg = layout.StaffGroup([ps[i] for i in group['staves']], symbol=group['symbol'],
+                               barTogether=group['barthrough'])
+        sc.insert(0, sg)
+    return sc
+
+
+def _text_element(w, expressions, tempo, duration):
+    """music21 object for a words entry (x, text[, kind[, extra]]): kind None = text expression,
+    'rehearsal' = rehearsal mark, 'tempo' = metronome mark with extra = (beat type, dots, number)."""
+    kind = w[2] if len(w) > 2 else None
+    if kind == 'rehearsal':
+        return expressions.RehearsalMark(w[1])
+    if kind == 'tempo':
+        typ, dots, num = w[3]
+        mm = tempo.MetronomeMark(number=num, referent=duration.Duration(type=typ, dots=dots))
+        if w[1]:
+            mm.text = w[1]
+        return mm
+    return expressions.TextExpression(w[1])
+
+
+HEADER_FIELDS = ('title', 'subtitle', 'composer', 'arranger', 'lyricist')
+
+
+def write_musicxml(sc, dst, info, log):
+    """Add metadata and header credits from `info` (title, subtitle, composer, arranger, lyricist),
+    then write `sc` to `dst` without music21's re-notation."""
+    from music21 import metadata
+    if 'composer' in info:
+        sc.metadata.composer = info['composer']
+    if 'arranger' in info:
+        sc.metadata.addContributor(metadata.Contributor(role='arranger', name=info['arranger']))
+    if 'lyricist' in info:
+        sc.metadata.addContributor(metadata.Contributor(role='lyricist', name=info['lyricist']))
+    # visible header (MusicXML <credit>): positions in tenths on an A4 page (1189 x 1682)
+    from music21 import text as m21text
+
+    def shown(key_):
+        return ('Arr.: ' if key_ == 'arranger' else '') + info[key_]
+    for key_, x, y, just, size in (('title', 595, 1600, 'center', 24), ('subtitle', 595, 1540, 'center', 16),
+                                   ('arranger', 70, 1530, 'left', 11), ('lyricist', 70, 1500, 'left', 11),
+                                   ('composer', 1120, 1530, 'right', 11)):
+        if key_ in info:
+            tb = m21text.TextBox(shown(key_), x, y)
+            tb.style.justify = just
+            tb.style.alignHorizontal = just
+            tb.style.fontSize = size
+            tb.page = 1
+            sc.insert(0, tb)
+    log(f"header: {info}")
+    # No automatic re-notation: it would re-split overfull measures (Encore allows them) and re-beam.
+    from music21.stream import makeNotation
+    for p in sc.parts:
+        p.makeAccidentals(inPlace=True, cautionaryNotImmediateRepeat=False)
+        for M in p.getElementsByClass('Measure'):
+            makeNotation.makeTupletBrackets(M, inPlace=True)
+    sc.write('musicxml', fp=dst, makeNotation=False)
+    # tag header credits with their role so MuseScore maps them to title/composer/arranger fields
+    with open(dst, encoding='utf-8') as f:
+        xml = f.read()
+    for key_ in HEADER_FIELDS:
+        if key_ in info:
+            i = xml.find('>' + shown(key_).replace('&', '&amp;') + '</credit-words>')
+            j = xml.rfind('<credit page="1">', 0, i)
+            if i > 0 and j >= 0:
+                k = j + len('<credit page="1">')
+                xml = xml[:k] + f'\n    <credit-type>{key_}</credit-type>' + xml[k:]
+    with open(dst, 'w', encoding='utf-8') as f:
+        f.write(xml)

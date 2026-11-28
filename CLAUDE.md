@@ -2,24 +2,39 @@
 
 Converts **vector** PDF scores to MusicXML by reading the music-font glyphs and vector paths
 directly (PyMuPDF). There is deliberately **no OCR or rasterization**; that is the point of the
-project. Output goes through music21. One backend per source program; only `encore` exists so far,
-and the owner wants to add other sources later.
+project. Output goes through music21. One backend per source program: `encore` and `musescore`
+so far, and the owner wants to add other sources later.
 
 ## Layout
 
 - `src/pdf2musicxml/__init__.py`: `BACKENDS` registry, `detect()`, `convert()` dispatch.
-- `src/pdf2musicxml/encore.py`: the Encore backend (everything else lives here for now).
-- `src/pdf2musicxml/cli.py`: `pdf2musicxml score.pdf [-o out] [-p 1-3] [-s encore]`.
+- `src/pdf2musicxml/common.py`: program-independent parts: `Note`/`Staff`/`Beam`, `build` (measure
+  assembly from per-staff dicts), beam types, tuplets, lyric DP, hairpins, `fix_ties`, `to_music21`,
+  `write_musicxml` (credits). Tolerances there are Encore's; functions taking `u` scale them (u = staff space/4).
+- `src/pdf2musicxml/encore.py`: the Encore backend.
+- `src/pdf2musicxml/musescore.py`: the MuseScore backend.
+- `src/pdf2musicxml/cli.py`: `pdf2musicxml score.pdf [-o out] [-p 1-3] [-s encore|musescore]`.
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
-- `scripts/inspect_staff.py`: dumps chords, rests, leftover glyphs and beams for one staff.
+- `scripts/inspect_staff.py`: dumps chords, rests, leftover glyphs and beams for one staff (either backend).
+- `scripts/compare.py`: note-by-note comparison of a conversion with a reference MusicXML/.mxl.
+- `tests/test_musescore.py`: `python -m unittest discover tests` (pytest isn't installed).
 
 Environment: `.venv` made with uv, package installed in editable mode with the `[render]` extra.
 Run things with `.venv/bin/python`, `.venv/bin/pdf2musicxml`.
 
-## Reference score and verification loop
+## Reference scores and verification loop
+
+MuseScore: `tests/Schütz die mit Tränen.pdf` with the `.mxl` it was exported from (SSATB, 6 pages,
+107 measures). The PDF is gitignored (`*.pdf`). The expected warnings are only the `header:` line,
+and `scripts/compare.py out.musicxml "tests/Schütz die mit Tränen.mxl"` must report 0/535
+measures differing (the unit test checks both). Encore has no ground truth, so it is checked by diffing against
+the previous output.
+
+Encore:
 
 The development PDF is *not* in the repo (copyrighted; `*.pdf` and `*.musicxml` are gitignored).
-It is an Encore 2012 SATB score, 8 pages, 114 measures.
+It is an Encore 2012 SATB score, 8 pages, 114 measures; its local path is in `CLAUDE.local.md`
+(gitignored).
 The expected warnings for it are exactly: the 4 parts' m114 `duration 5/2 != 2` (overfull in
 the source; keep as is), a handful of `lyric ... placed ~30-50pt from its note` (checked, they are
 right), and the `header:` line.
@@ -72,6 +87,32 @@ Coordinates are PDF points, y grows downward, on a 16pt staff: 4pt between lines
   last barline of a system is a cautionary one; the empty "measure" it creates is skipped.
 - The final barline uses other glyphs; the staff end is used as the closing barline.
 
+## MuseScore backend: how the PDF encodes music
+
+Creator metadata says "MuseScore Studio". Music font = Leland (SMuFL codepoints, U+E000 range); tempo
+note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt here; every tolerance is in `sp`.
+
+- Glyph origin = the staff position (noteheads at their line/space, clef origin on its reference line,
+  time-sig digits at center ∓ 1 sp). Pitch = round((yb - y)/(sp/2)) steps above the bottom line.
+- Stroked lines: staff lines are horizontal 0.4pt lines, **one segment per measure** (merge collinear
+  pieces; group 5 equally spaced lines with the same extent, comparing unrounded y). Stems are
+  vertical lines of the same thin width (up stem at the head's right edge, down stem at its left).
+  Barlines are thicker vertical lines (0.66; 0.76 for the double barline), drawn per staff
+  through the gap below. Ledger lines and lyric hyphens are short horizontal lines (~0.66); a hyphen is ~0.6 sp long
+  at x-height in the lyric row. Lyric extenders: thin lines at the baseline (ignored). The bracket: a thick vertical line.
+- Beams: filled black polygons. A beam belongs to a stem when it crosses the stem's x between head and tip.
+- Ties and slurs: one filled lens shape (`c` items) each; its first item's end points are the two tips.
+  A slur and a tie can both join the same two notes. Arcs running off a system end are resolved
+  across the break (`open_arcs` / `pending_cont` → tie if same pitch on the next chord, else slur).
+- Lyrics: one span per syllable, but PyMuPDF sometimes merges adjacent syllables into one span
+  ("denund", "ben,und"). They are split at character gaps > 0.04 em. A '-' typed inside a syllable
+  ("Trä-") is kept as text, as MuseScore stores it.
+- Header: title = largest text (lines joined), subtitle = other centred text, composer = right-hand
+  block, lyricist = left. The footer is the text below the last staff's lyrics. Rehearsal marks are boxed bold text.
+  Measure numbers are italic digits.
+- Courtesy time signatures: `build` emits `<time>` on change (`time_on_change`), because MuseScore doesn't
+  repeat the time signature at system starts.
+
 ## music21 gotchas
 
 - Write with `makeNotation=False`. Otherwise music21 re-beams, and it splits overfull measures
@@ -86,14 +127,15 @@ Coordinates are PDF points, y grows downward, on a 16pt staff: 4pt between lines
 
 ## Known limits / next steps
 
-- Assumes exactly 4 staves per system (SATB names, 3rd staff treble-8) and one voice per staff.
-  The PDF has S/C/T/B staff labels that could be read instead.
-- Tolerances are absolute, fitted to a 16pt staff; they should be scaled to the staff spacing.
-- Unknown glyphs are ignored without a warning. Add a warning (biggest risk on a new PDF).
-- Slurs were deliberately not output (the reference score has none). Repeats/voltas, segno/coda,
-  clef changes within a staff, grace notes, ottava lines and chord symbols are not handled.
-- When adding a non-Encore backend, factor the program-independent parts out of `encore.py`
-  (measure assembly, beams→durations, ties, lyric DP, hairpins, music21 output).
+- Encore: assumes exactly 4 staves per system (SATB names, 3rd staff treble-8) and one voice per staff.
+  The PDF has S/C/T/B staff labels that could be read instead (the MuseScore backend does).
+- Encore: tolerances are absolute, fitted to a 16pt staff; they should be scaled to the staff spacing.
+- Encore: unknown glyphs are ignored without a warning (MuseScore warns).
+- Encore: slurs are deliberately not output (`to_music21(slurs=False)`, the reference score has none).
+- Encore: `-p` starting after page 1 crashes (no time signature known yet). MuseScore avoids this by reading all pages and then filtering; Encore could do the same.
+- Both: repeats/voltas, segno/coda, clef changes within a staff, grace notes, ottava lines and chord
+  symbols are not handled. MuseScore: one voice and one staff per part. Hidden-staff handling
+  (`assign_parts`/`fill_hidden`), tuplets and dynamics are untested.
 
 ## Conventions
 
