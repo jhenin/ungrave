@@ -119,8 +119,15 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
   (Encore allows them; the reference score's last measure is 5/8 in 4/8). Accidental display and
   tuplet brackets are therefore made explicitly (`makeAccidentals`, `makeTupletBrackets`).
 - Beams are written explicitly from the PDF polygons (start/continue/stop/partial hooks).
+- Dynamics and hairpins carry an explicit `placement` ('above'/'below' relative to the staff they are
+  assigned to; backends pass it as the 3rd/4th tuple element). Without it MuseScore uses its own default.
+  A dynamic after a measure's last note gets a time offset interpolated from x, like hairpin ends.
+- `write_musicxml` strips `spread` from `<wedge>`: MuseScore 4.7 reads the crescendo start's `spread="0"`
+  as the hairpin height and draws a flat line.
 - Hairpins are anchored with `spanner.SpannerAnchor` at time offsets interpolated from x-positions,
   because they often start mid-note.
+- Page size, margins and staff size go in `<defaults>` (`page_layout` → `layout.ScoreLayout`), in tenths of
+  the PDF's staff space. Without them MuseScore uses its own defaults (Letter, 7 mm staves).
 - `<credit-type>` (title/composer/arranger) is added to the written XML afterwards by string
   editing, since music21 doesn't emit it; MuseScore needs it to recognise the header fields.
 - Ties are per note within chords, and a tied-over note keeps the accidental of the note it is tied from.

@@ -8,6 +8,7 @@ Tolerances given in points are those of Encore's 16pt staff (4pt staff space); f
 take a `u` argument scale them by u = staff space / 4.
 """
 import collections
+import re
 from fractions import Fraction as F
 
 DIATONIC = 'CDEFGAB'
@@ -209,7 +210,8 @@ def build(systems_all, log, nparts=4):
 
     Each system is a list of per-staff dicts with: staff (Staff with x0, x1, key, clef), bars
     (barline x positions, the last one closing the staff), chords, rests, times [(x, num, den[, symbol])],
-    keychanges [(x, fifths)], dyn [(x, name)], words [(x, text[, kind])], hairpins [(kind, xl, xr)],
+    keychanges [(x, fifths)], dyn [(x, name[, placement])], words [(x, text[, kind])],
+    hairpins [(kind, xl, xr[, placement])] (placement: 'above'/'below' the staff, None = reader's default),
     page, sysno, and optionally `part` (part index, default: position in the system) and
     `barstyles` {x: style}."""
     parts = [[] for _ in range(nparts)]
@@ -240,8 +242,8 @@ def build(systems_all, log, nparts=4):
                 if kc:
                     curkey[pi] = kc[-1]
                 # hairpin end points falling in this measure: (x, hairpin id, 0=start / 1=stop)
-                hpp = [(x_, id(hp), k_) for hp in sd['hairpins'] for k_, x_ in enumerate(hp[1:]) if a - 1 <= x_ < b - 1]
-                hpk = {id(hp): hp[0] for hp in sd['hairpins']}
+                hpp = [(x_, id(hp), k_) for hp in sd['hairpins'] for k_, x_ in enumerate(hp[1:3]) if a - 1 <= x_ < b - 1]
+                hpk = {id(hp): (hp[0], hp[3] if len(hp) > 3 else None) for hp in sd['hairpins']}
                 if sd.get('time_on_change'):
                     prev = next((m['meter'] for m in reversed(parts[pi])), None)
                     show = time if prev is None or prev != time else None
@@ -392,17 +394,23 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 while words_list and words_list[0][0] <= x + 8:
                     M.insert(float(total), _text_element(words_list.pop(0), expressions, tempo, duration))
                 while dyn_list and dyn_list[0][0] <= x + 8:
-                    M.insert(float(total), dynamics.Dynamic(dyn_list.pop(0)[1]))
+                    M.insert(float(total), _dynamic(dyn_list.pop(0), dynamics))
                 M.insert(float(total), n)
                 xt.append((x, total))
                 total += F(n.quarterLength).limit_denominator(64)
-            # hairpin ends: time offset interpolated from x between event onsets / barlines
+            # marks between notes (hairpin ends, dynamics after the last note): time offset
+            # interpolated from x between event onsets / barlines
             pts = [(m['xa'], F(0))] + [(x_, t_) for x_, t_ in xt] + [(m['xb'], total)]
-            for xh, hid, k_ in m['hp_points']:
-                lo = max((p_ for p_ in pts if p_[0] <= xh), key=lambda p_: p_[0])
+
+            def x_to_offset(xh):
+                lo = max((p_ for p_ in pts if p_[0] <= xh), key=lambda p_: p_[0], default=pts[0])
                 hi = min((p_ for p_ in pts if p_[0] > xh), key=lambda p_: p_[0], default=(m['xb'], total))
                 t = lo[1] + (hi[1] - lo[1]) * F(xh - lo[0]) / F(hi[0] - lo[0]) if hi[0] > lo[0] else lo[1]
-                t = F(round(float(t) * 16), 16)  # snap to 64th notes
+                return F(round(float(t) * 16), 16)  # snap to 64th notes
+            for d_ in dyn_list:
+                M.insert(float(x_to_offset(d_[0])), _dynamic(d_, dynamics))
+            for xh, hid, k_ in m['hp_points']:
+                t = x_to_offset(xh)
                 anc = spanner.SpannerAnchor()
                 M.insert(float(t), anc)
                 anchors.setdefault(hid, [m['hp_kind'][hid], None, None])[1 + k_] = anc
@@ -417,11 +425,14 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             if len(sl.getSpannedElements()) < 2:
                 log(f"{names[pi]}: slur without an end")
                 p.remove(sl)
-        for kind_, a1, a2 in anchors.values():
+        for (kind_, place), a1, a2 in anchors.values():
             if a1 is None or a2 is None:
                 log(f"{names[pi]}: incomplete {kind_} hairpin")
                 continue
-            p.insert(0, (dynamics.Crescendo if kind_ == 'crescendo' else dynamics.Diminuendo)(a1, a2))
+            hp = (dynamics.Crescendo if kind_ == 'crescendo' else dynamics.Diminuendo)(a1, a2)
+            if place:
+                hp.placement = place
+            p.insert(0, hp)
         sc.append(p)
     if group and len(group['staves']) > 1:
         from music21 import layout
@@ -450,24 +461,58 @@ def _text_element(w, expressions, tempo, duration):
 HEADER_FIELDS = ('title', 'subtitle', 'composer', 'arranger', 'lyricist')
 
 
-def write_musicxml(sc, dst, info, log):
+def _dynamic(d, dynamics):
+    """music21 Dynamic from a (x, name[, placement]) tuple."""
+    dy = dynamics.Dynamic(d[1])
+    if len(d) > 2 and d[2]:
+        dy.placement = d[2]
+    return dy
+
+
+def page_layout(page, sp):
+    """Page geometry of a PyMuPDF `page` for write_musicxml: size, staff space `sp` (all in pt) and
+    margins (left, top, right, bottom) from the extent of everything drawn on the page."""
+    import pymupdf
+    W, H = page.rect.width, page.rect.height
+    box = pymupdf.Rect()
+    for _, bb in page.get_bboxlog():
+        b = pymupdf.Rect(bb) & page.rect
+        if not b.is_empty and b.width < 0.99 * W:  # skip page-sized backgrounds
+            box |= b
+    if box.is_empty:
+        box = page.rect
+    return dict(width=W, height=H, sp=sp, margins=(box.x0, box.y0, W - box.x1, H - box.y1))
+
+
+def write_musicxml(sc, dst, info, log, page=None):
     """Add metadata and header credits from `info` (title, subtitle, composer, arranger, lyricist),
-    then write `sc` to `dst` without music21's re-notation."""
-    from music21 import metadata
+    then write `sc` to `dst` without music21's re-notation. `page` (from page_layout) sets the page
+    size, margins and staff size; without it, readers use their own defaults."""
+    from music21 import metadata, layout
+    if page:
+        k = 10 / page['sp']  # tenths per pt
+        W, H = round(page['width'] * k), round(page['height'] * k)
+        ml, mt, mr, mb = (round(v * k) for v in page['margins'])
+        sc.insert(0, layout.ScoreLayout(
+            scalingMillimeters=round(4 * page['sp'] * 25.4 / 72, 4), scalingTenths=40,
+            pageLayout=layout.PageLayout(pageWidth=W, pageHeight=H, leftMargin=ml, rightMargin=mr,
+                                         topMargin=mt, bottomMargin=mb)))
+    else:
+        W, H, ml, mr = 1189, 1682, 70, 69  # A4 at music21's default scaling
     if 'composer' in info:
         sc.metadata.composer = info['composer']
     if 'arranger' in info:
         sc.metadata.addContributor(metadata.Contributor(role='arranger', name=info['arranger']))
     if 'lyricist' in info:
         sc.metadata.addContributor(metadata.Contributor(role='lyricist', name=info['lyricist']))
-    # visible header (MusicXML <credit>): positions in tenths on an A4 page (1189 x 1682)
+    # visible header (MusicXML <credit>): positions in tenths from the bottom-left page corner
     from music21 import text as m21text
 
     def shown(key_):
         return ('Arr.: ' if key_ == 'arranger' else '') + info[key_]
-    for key_, x, y, just, size in (('title', 595, 1600, 'center', 24), ('subtitle', 595, 1540, 'center', 16),
-                                   ('arranger', 70, 1530, 'left', 11), ('lyricist', 70, 1500, 'left', 11),
-                                   ('composer', 1120, 1530, 'right', 11)):
+    for key_, x, y, just, size in (('title', W / 2, H - 82, 'center', 24), ('subtitle', W / 2, H - 142, 'center', 16),
+                                   ('arranger', ml, H - 152, 'left', 11), ('lyricist', ml, H - 182, 'left', 11),
+                                   ('composer', W - mr, H - 152, 'right', 11)):
         if key_ in info:
             tb = m21text.TextBox(shown(key_), x, y)
             tb.style.justify = just
@@ -493,5 +538,8 @@ def write_musicxml(sc, dst, info, log):
             if i > 0 and j >= 0:
                 k = j + len('<credit page="1">')
                 xml = xml[:k] + f'\n    <credit-type>{key_}</credit-type>' + xml[k:]
+    # music21 writes spread="0" on a crescendo's start wedge (valid MusicXML), but MuseScore takes it as
+    # the hairpin's height and draws a flat line. Without spread, readers use their default opening.
+    xml = re.sub(r'(<wedge\b[^>]*?) spread="[^"]*"', r'\1', xml)
     with open(dst, 'w', encoding='utf-8') as f:
         f.write(xml)

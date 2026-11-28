@@ -15,7 +15,7 @@ import pymupdf
 
 from . import common
 from .common import (Glyph, Beam, near, set_beam_types, apply_tuplet, align_lyrics, read_hairpins,
-                     build, fix_ties, to_music21, write_musicxml)
+                     build, fix_ties, to_music21, write_musicxml, page_layout)
 
 # ---------- SMuFL glyph tables ----------
 NOTEHEADS = {'': 'breve', '': 'breve', '': 'whole', '': 'half', '': 'black'}
@@ -349,12 +349,13 @@ def parse_page(page, pageno, log, pending=None):
             name = "".join(DYN[g.c] for g in r)
             st = min(system, key=lambda s: s.dist(r[0].y))
             sd = next(d for d in sysdata if d['staff'] is st)
-            sd['dyn'].append((r[0].x, name))
+            sd['dyn'].append((r[0].x, name, 'above' if r[0].y < st.center else 'below'))
         for xl, xr, y, kind in hairpins:
             if staff_of(y) not in system:
                 continue
             st = min(system, key=lambda s: s.dist(y))
-            next(d for d in sysdata if d['staff'] is st)['hairpins'].append((kind, xl, xr))
+            next(d for d in sysdata if d['staff'] is st)['hairpins'].append(
+                (kind, xl, xr, 'above' if y < st.center else 'below'))
         # tuplets: digit glyphs -> beam group containing them, else the nearest run of n notes/rests
         for st, sd in zip(system, sysdata):
             tg = sorted((g for g in sd['glyphs'] if g.c in TUPLET_DIGITS), key=lambda g: g.x)
@@ -932,5 +933,6 @@ def convert(src, dst, first_page=None, last_page=None):
                 ms[0]['time'] = ms[0]['meter']
     info = read_header(header, doc[0].rect.width)
     sc = to_music21(parts, info.get('title', ''), logs.append, group, names=names, abbrevs=abbrevs, slurs=True)
-    write_musicxml(sc, dst, info, logs.append)
+    sps = sorted(sd['staff'].sp for sy in allsys for sd in sy)
+    write_musicxml(sc, dst, info, logs.append, page=page_layout(doc[0], sps[len(sps) // 2]))
     return logs

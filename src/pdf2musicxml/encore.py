@@ -9,7 +9,7 @@ import pymupdf as fitz
 
 from . import common
 from .common import (Glyph, Beam, Staff, near, set_beam_types, apply_tuplet, align_lyrics,
-                     read_hairpins, build, fix_ties, to_music21, write_musicxml)
+                     read_hairpins, build, fix_ties, to_music21, write_musicxml, page_layout)
 
 # ---------- glyph tables (Sonata mapping) ----------
 NOTEHEADS = {'œ': 'black', 'ˆ': 'black', '˙': 'half', 'w': 'whole'}
@@ -241,28 +241,29 @@ def parse_page(page, pageno, log):
                     dots = len([d for d in gs if d.c == '.' and 3 < d.x - g.x < 14 and abs(d.y - g.y) < 6])
                     rests.append(dict(x=g.x, y=g.y, dur=RESTS[g.c] * (2 - F(1, 2 ** dots)), glyph=g.c))
             # dynamics (placed between staves; attach to staff above-or-own)
-            dyns = [(g.x, DYN[g.c]) for g in gs if g.c in DYN and g.y > st.yb + 2 or (g.c in DYN and g.y < st.yb - 20)]
+            dyns = [(g.x, DYN[g.c], g.y) for g in gs if g.c in DYN and g.y > st.yb + 2 or (g.c in DYN and g.y < st.yb - 20)]
             sysdata.append(dict(keychanges=keychanges, page=pageno, sysno=si, staff=st, bars=bars, chords=chords, rests=rests, times=times, dyn=dyns, glyphs=gs))
         # dynamics above a staff belong to that staff; reassign those below staff i (between staves) to staff i+1
         for i, sd in enumerate(sysdata):
             st = sd['staff']
             keep = []
-            for x, dname in sd['dyn']:
-                gy = next(g.y for g in sd['glyphs'] if g.x == x and g.c in DYN)
+            for x, dname, gy in sd['dyn']:
                 if gy > st.yb and i + 1 < len(sysdata):
-                    sysdata[i + 1].setdefault('dyn2', []).append((x, dname))
+                    sysdata[i + 1].setdefault('dyn2', []).append((x, dname, gy))
                 else:
-                    keep.append((x, dname))
+                    keep.append((x, dname, gy))
             sd['dyn'] = keep
         for sd in sysdata:
-            sd['dyn'] = sd['dyn'] + sd.get('dyn2', [])
+            # placement relative to the staff the dynamic now belongs to
+            sd['dyn'] = [(x, dname, 'above' if gy < sd['staff'].center else 'below')
+                         for x, dname, gy in sd['dyn'] + sd.get('dyn2', [])]
             sd['hairpins'] = []
         # hairpins: like dynamics, a hairpin printed between two staves belongs to the staff below it
         for xl, xr, y, kind in hairpins:
             if staff_of(y) not in system:
                 continue
             sd = next((d for d in sysdata if d['staff'].yb - 16 > y - 2), sysdata[-1])
-            sd['hairpins'].append((kind, xl, xr))
+            sd['hairpins'].append((kind, xl, xr, 'above' if y < sd['staff'].center else 'below'))
         # tuplets: numeral glyph -> nearest beam group containing it horizontally
         for g in mus:
             if g.c not in TUPLET or staff_of(g.y) not in system:
@@ -432,5 +433,6 @@ def convert(src, dst, first_page=None, last_page=None):
     fix_ties(parts)
     info = read_header(doc[0])
     sc = to_music21(parts, info.get('title', ''), log, group)
-    write_musicxml(sc, dst, info, log)
+    # staff space: this backend assumes 16pt staves (4pt between lines)
+    write_musicxml(sc, dst, info, log, page=page_layout(doc[0], 4.0))
     return logs
