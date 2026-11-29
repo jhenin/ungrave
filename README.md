@@ -19,10 +19,12 @@ ungrave needs Python 3.10 or later. Install it as a command-line tool with
 [pipx](https://pipx.pypa.io) or [uv](https://docs.astral.sh/uv/):
 
 ```sh
-pipx install git+https://github.com/jhenin/ungrave
+pipx install ungrave
 # or
-uv tool install git+https://github.com/jhenin/ungrave
+uv tool install ungrave
 ```
+
+Or, into the current Python environment, `pip install ungrave`.
 
 To try it without installing anything, open the
 [Colab notebook](https://colab.research.google.com/github/jhenin/ungrave/blob/master/examples/ungrave_colab.ipynb)
