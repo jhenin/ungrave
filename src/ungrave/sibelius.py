@@ -7,6 +7,8 @@ character layout as Finale's Maestro (U+F000 + byte, decoded as Mac Roman: 'œ' 
 OpusSpecial holds a few more symbols (rest dots, the treble-8 clef, braces, bracket ends), mapped
 here onto the Maestro characters.
 """
+from fractions import Fraction as F
+
 from . import finale, vector
 
 TUPLET_GLYPHS = [chr(0xE880 + i) for i in range(10)]  # (SMuFL's tuplet digits, as internal symbols)
@@ -14,7 +16,7 @@ MUSIC_FONTS = ('Opus', 'OpusStd')           # Sibelius 7 / Sibelius 2022
 SPECIAL_FONTS = ('OpusSpecial', 'OpusSpecialStd')
 TEXT_FONTS = ('OpusText', 'OpusTextStd')
 # OpusSpecial byte -> Maestro character, or a token of the profile (None: drawn, nothing to read)
-SPECIAL = {0xAA: '.', 0xDC: '⁸', 0x7B: '{', 0xA1: None, 0xA2: None,
+SPECIAL = {0xAA: '.', 0xDC: '⁸', 0x7B: '{', 0xA1: None, 0xA2: None, 0xF2: '▬',  # ▬: breve rest
            0x20: None, 0x3C: None, 0x3E: None}  # space, parentheses of a cautionary accidental
 
 
@@ -49,6 +51,7 @@ OPUS = vector.profile(
     finale.MAESTRO, decode=decode,
     extra_fonts=SPECIAL_FONTS, BRACE_GLYPHS='{', BRACE_HEIGHT=1.0, CLEF8='⁸',
     ACCID=dict(finale.ACCID, **{'∫': -2, '‹': 2}),  # Opus's double flat and double sharp
+    NOTEHEADS=dict(finale.NOTEHEADS, **{'›': 'breve'}), RESTS=dict(finale.RESTS, **{'▬': F(8)}),  # breves
     verticals=None,  # barlines are thicker than stems
     LYRIC_DASH_HYPHEN=True,  # "be-" then "lieve": the hyphen typed at the end of the syllable (Sibelius 2022)
     # the text font OpusText holds dynamics letters and tuplet numbers (mapped to tuplet digit glyphs)

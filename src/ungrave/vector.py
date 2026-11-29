@@ -303,6 +303,47 @@ def find_staves(hl):
     return staves
 
 
+VOLTA_NUMBER = re.compile(r'^\s*\d+\s*\.?(?:\s*[,.]\s*\d+\s*\.?)*\s*$')
+
+
+def read_voltas(system, P, texts, sp):
+    """Volta (first/second ending) brackets over a system: a horizontal line above its top staff with a
+    hook down at its start, the number ("1.", "1, 2.") inside after the hook, and a hook at its end when
+    the ending is closed. A bracket starting at the system's start without a number continues the
+    previous system's. Returns [(x0, x1, numbers or None, closed)]; the numbers' texts are used up."""
+    top = system[0]
+    out = []
+    for x0, x1, y, w in P['hl']:
+        if not (top.top - 7 * sp < y < top.top - 0.8 * sp and x1 - x0 > 3 * sp
+                and top.x0 - sp <= x0 and x1 <= top.x1 + sp):
+            continue
+
+        def hook(x):
+            return any(abs(vx - x) < 0.6 and abs(vy0 - y) < 0.6 and sp < vy1 - vy0 < 5 * sp
+                       for vx, vy0, vy1, vw in P['vl'])
+        if not hook(x0):
+            continue
+        num = [t for t in texts if t['kind'] is None and VOLTA_NUMBER.match(t['text'])
+               and x0 - 0.5 <= t['x0'] < x0 + 3 * sp and y < t['y'] < y + 4 * sp]
+        if num:
+            num[0]['kind'] = 'volta'
+            numbers = tuple(int(n) for n in re.findall(r'\d+', num[0]['text']))
+        elif x0 < top.x0 + 6 * sp:
+            numbers = None  # continued from the previous system
+        else:
+            continue
+        out.append((x0, x1, numbers, hook(x1)))
+    return sorted(out)
+
+
+def split_incipits(staves):
+    """(staves, incipits): an incipit is a short staff left of the first system's staves, at the same
+    height as one of them (the original clefs and notes of an early-music edition)."""
+    incipits = [s_ for s_ in staves if any(o is not s_ and abs(o.yb - s_.yb) < 0.5 and o.x0 > s_.x1
+                                            for o in staves)]
+    return [s_ for s_ in staves if s_ not in incipits], incipits
+
+
 def brace_span(g, fnt):
     """Vertical extent of a brace/bracket glyph."""
     if fnt.BRACE_HEIGHT:
@@ -346,6 +387,14 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
     staves = find_staves(hl)
     if not staves:
         return [], None, {}
+    staves, incipits = split_incipits(staves)
+    if incipits:
+        # what is drawn on an incipit (original clefs and first notes) is not part of the music
+        def on_incipit(x, y):
+            return any(s_.x0 - 0.5 * s_.sp <= x <= s_.x1 + 0.5 * s_.sp and s_.top - 4 * s_.sp <= y <= s_.yb + 4 * s_.sp
+                       for s_ in incipits)
+        mus[:] = [g for g in mus if not on_incipit(g.x, g.y)]
+        texts[:] = [t for t in texts if not on_incipit(t['x0'], t['y'])]
     systems = group_systems(staves, vl, mus, fnt)
     sp = sorted(s.sp for s in staves)[len(staves) // 2]
     u = sp / 4  # scale for tolerances in common (fitted to a 4pt staff space)
@@ -405,6 +454,15 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
     else:
         stems = [v for v in vl if v[3] <= stem_w + 0.05 and v[2] - v[1] > 1.5 * sp]
         barls = [v for v in vl if v[3] > stem_w + 0.05]
+        # barlines as thin as stems (Finale's drawing with another program's font: only its final barlines
+        # are thicker): a line running exactly from a staff's top line to its bottom line, with no notehead
+        # at either end (a stem as long reaches past the staff, to its notehead or beam)
+        thin_bars = [v for v in same_width_verticals([v for v in vl if v[3] <= stem_w + 0.05], staves, sp, mus, fnt)[1]
+                     if any(abs(v[1] - st.top) < 0.2 * st.sp and abs(v[2] - st.yb) < 0.2 * st.sp for st in staves)]
+        if thin_bars:
+            ids = {id(v) for v in thin_bars}
+            barls += thin_bars
+            stems = [v for v in stems if id(v) not in ids]
     # three voices at one x, two of them with stems the same way, drawn exactly like a chord (Sibelius
     # draws one stem per voice: two overlapping stems at one x) and a third one with its stem the other
     # way: only two voices are written, so the pair is read as a chord (its stems as one)
@@ -703,6 +761,7 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
         # lyrics
         for st, sd in zip(system, sysdata):
             lyrics_for_staff(st, sd, [t for t in texts if t.get('staff') is st], P['hl'], sp, where, log, fnt)
+        sysdata[0]['voltas'] = read_voltas(system, P, texts, sp)
         # expressions, rehearsal marks, tempo (texts nearest to this system): to the staff below them
         for sd in sysdata:
             sd['words'] = list(sd.get('unmatched_numbers', []))
@@ -785,6 +844,17 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
             barstyles[x] = 'heavy'
     if not bars or bars[-1] < st.x1 - sp:
         bars.append(st.x1)
+    # repeat barlines: two dots in the spaces either side of the middle line, before the barline (end of a
+    # repeat) or after it (start). The dots are not augmentation dots.
+    repeats, rdots = {}, set()
+    for c in cl:
+        for side, xs in (('backward', (c[0][0] - 1.5 * sp, c[0][0])), ('forward', (c[-1][0], c[-1][0] + 1.5 * sp))):
+            ds = [g for g in gs if g.c == fnt.DOT and xs[0] < g.x < xs[1] and abs(g.y - st.center) < 0.9 * sp]
+            if any(g.y < st.center for g in ds) and any(g.y > st.center for g in ds):
+                repeats.setdefault(c[-1][0], set()).add(side)
+                rdots.update(id(g) for g in ds)
+    if rdots:
+        gs = [g for g in gs if id(g) not in rdots]
     # clef
     clefg = [g for g in gs if g.c in fnt.CLEFS and g.x < st.x0 + 3 * sp]
     if clefg:
@@ -1066,7 +1136,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
     unknown = collections.Counter((f"U+{ord(g.c):04X}" if len(g.c) == 1 else repr(g.c)) for g in gs if g.c not in known)
     for c, n in sorted(unknown.items()):
         log(f"{where}: unknown glyph {c} x{n} ignored")
-    return dict(bars=bars, barstyles=barstyles, chords=chords, rests=rests, times=times, keychanges=keychanges,
+    return dict(bars=bars, barstyles=barstyles, repeats=repeats, chords=chords, rests=rests, times=times, keychanges=keychanges,
                 time_on_change=True)
 
 
@@ -1504,6 +1574,7 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     braces = braced_parts(allsys, len(names))
     groups = part_groups(allsys, len(names))
     parts = build(allsys, logs.append, nparts=len(names))
+    common.fill_unmetered(parts)
     single_voice_runs(parts)
     fix_ties(parts)
     resolve_open_arcs(parts)
@@ -1607,7 +1678,7 @@ def same_width_verticals(vl, staves, sp, mus, fnt):
         x, y0, y1, w = v
         bar = any(st.x0 - 0.5 <= x <= st.x1 + 0.5 and y0 <= st.top + 0.2 * st.sp and y1 >= st.yb - 0.2 * st.sp
                   for st in staves)
-        if bar and any((abs(x - g.x) < 0.8 or abs(x - g.bbox[2]) < 0.8)
+        if bar and any(g.x - 0.8 < x < g.bbox[2] + 0.8  # (at either edge of the head, or inside it: Sibelius)
                        and (abs(g.y - y0) < 0.6 * sp or abs(g.y - y1) < 0.6 * sp) for g in heads):
             bar = False
         if bar:

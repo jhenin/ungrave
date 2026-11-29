@@ -90,12 +90,14 @@ to the places worth checking in the result.
   breath marks, with their placement above or below the staff
 - Text expressions, dashed text lines ("rit. - - -"), rehearsal marks, metronome marks
 - Title, subtitle, composer, lyricist and arranger from the page-1 header
+- Repeat barlines and first/second endings (voltas)
+- Early-music editions: unmetered measures (senza misura), breves, incipits (left out)
 - Page size, margins, staff size, line and page breaks, and staves hidden in some systems, so that
   the result opens with a layout close to the PDF
 
 ## Current limits
 
-- Not handled: repeats and voltas, segno and coda, clef changes inside a staff, grace and cue
+- Not handled: segno and coda, D.C./D.S., clef changes inside a staff, grace and cue
   notes, ottava lines, chord symbols, multi-measure rests, lyric extender lines.
 - Slurs from one staff to another are dropped (with a warning). A dashed text line continued across
   a system break becomes two lines.

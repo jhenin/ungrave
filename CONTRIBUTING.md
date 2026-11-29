@@ -25,8 +25,9 @@ pip install --group dev     # pytest
   (PNG needs inkscape).
 - `python scripts/inspect_staff.py score.pdf PAGE SYSTEM STAFF [X0 X1]`: shows what the converter
   reads on one staff (chords with their voices, rests, beams, and glyphs left over).
-- `python scripts/compare.py out.musicxml ref.mxl`: compares the result note by note with a
-  reference MusicXML or `.mxl` file (for example the one the PDF was exported from).
+- `python scripts/compare.py out.musicxml ref.mxl [--no-lyrics]`: compares the result note by note with a
+  reference MusicXML or `.mxl` file (for example the one the PDF was exported from); `--no-lyrics` for a
+  reference exported without its lyrics.
 
 ## Testing
 
@@ -46,6 +47,8 @@ is absent. Every `X.pdf` + `X.mxl` pair in `tests/private/` (not versioned) gets
 | Vivaldi, *Dixit Dominus* RV 595, I | Finale 27 | 11 parts on 12 staves | 58 |
 | Brahms, *Neue Liebeslieder* op. 65 no. 15 | Sibelius 7.5 | SATB + piano four hands | 26 |
 | the same piece, *Zum Schluss* | Capella | SATB + piano four hands | 26 |
+| Blacking, *Te Deum* | Sibelius 2022 | 7 parts, solo staves hidden | 195 |
+| Grudencz, *Panis evus typicatus* | Finale 27 (Opus fonts) | 5 voices, unmetered, incipits | 46 |
 
 The Encore backend has no freely distributable reference score yet.
 
@@ -93,3 +96,7 @@ The reference scores in `tests/` come from the
 - Antonio Vivaldi, *Dixit Dominus* RV 595, first movement, typeset by jamc.
 - Johannes Brahms, *Neue Liebeslieder* op. 65 no. 15, *Zum Schluss*, in two engravings: one made
   with Sibelius, and one with Capella from James Gibb editions.
+- John Blacking, *Te Deum* (1963).
+- Petrus Wilhelmi de Grudencz, *Panis evus typicatus – Pange exsul typicalem – Panis ecce angelorum –
+  Patribus veteribus – Tantum ergo*, from the Codex Speciálník, edited by Michael Winter (2026), with
+  funding from the Cavalli Research Charity.

@@ -1,9 +1,10 @@
 """Compare a converted MusicXML file with a reference score (MusicXML or .mxl), measure by measure.
 
-Usage: python scripts/compare.py converted.musicxml reference.mxl [-v]
-Compares, per part and measure: time signature in force, key, and the sequence of notes/rests with their
-pitches, durations, ties and lyrics (voices one after the other, in a canonical order; hidden rests
+Usage: python scripts/compare.py converted.musicxml reference.mxl [-v] [--no-lyrics]
+Compares, per part and measure: time signature in force, key, repeat barlines and endings, and the
+sequence of notes/rests with their pitches, durations, ties and lyrics (voices one after the other, in a canonical order; hidden rests
 are skipped); and the slurs of each part (start/end measure and offset). Prints the differences and a summary.
+--no-lyrics: leave lyrics out (for a reference exported without them).
 """
 import sys
 from fractions import Fraction
@@ -16,16 +17,16 @@ def ql(n):
     return Fraction(round(float(n.duration.quarterLength) * 96), 96)
 
 
-def events(m):
+def events(m, lyrics=True):
     """Events of a measure; with several voices, the voices one after the other, in a canonical order
     (voice numbers are the program's choice, not something a reader can see)."""
     vs = list(m.voices)
     if len(vs) > 1:
-        return [e for seq in sorted((voice_events(v) for v in vs), key=repr) for e in seq]
-    return voice_events(m)
+        return [e for seq in sorted((voice_events(v, lyrics) for v in vs), key=repr) for e in seq]
+    return voice_events(m, lyrics)
 
 
-def voice_events(m):
+def voice_events(m, lyrics=True):
     out = []
     for n in m.recurse().notesAndRests:
         if n.isRest:
@@ -35,13 +36,14 @@ def voice_events(m):
             continue
         ps = tuple(sorted(p.nameWithOctave for p in n.pitches))
         ties = tuple(sorted((p.nameWithOctave, x.tie.type if x.tie else '-') for p, x in zip(n.pitches, n.notes if n.isChord else [n])))
-        lyr = tuple((l.number, l.text, l.syllabic) for l in n.lyrics)
+        lyr = tuple((l.number, l.text, l.syllabic) for l in n.lyrics) if lyrics else ()
         out.append(('N', ps, ql(n), ties, lyr))
     return out
 
 
-def compare(converted, reference, verbose=False, ignore=()):
+def compare(converted, reference, verbose=False, ignore=(), lyrics=True):
     """Returns (number of differing measures, number of measures compared, report lines).
+    `lyrics=False`: lyrics are not compared (a reference exported without them).
     `ignore`: (part index, measure number) pairs known to differ, or (part index, 'slurs'); not counted
     (reported as such)."""
     a, b = converter.parse(converted), converter.parse(reference)
@@ -66,9 +68,12 @@ def compare(converted, reference, verbose=False, ignore=()):
                 bad += 1
                 out.append(f"  slurs (measure, offset)->(measure, offset) differ:\n    {sx}\n    {sy}")
         cur1 = cur2 = None
+        r1, r2 = repeat_marks(x, mx), repeat_marks(y, my)
         for m1, m2 in zip(mx, my):
             total += 1
-            e1, e2 = events(m1), events(m2)
+            e1, e2 = events(m1, lyrics), events(m2, lyrics)
+            # repeat barlines and endings of the measure
+            e1, e2 = e1 + r1.get(id(m1), []), e2 + r2.get(id(m2), [])
             # the time signature in force (a repeated one, printed or not, carries no information)
             cur1 = ([t.ratioString for t in m1.recurse().getElementsByClass('TimeSignature')] or [cur1])[-1]
             cur2 = ([t.ratioString for t in m2.recurse().getElementsByClass('TimeSignature')] or [cur2])[-1]
@@ -90,6 +95,21 @@ def compare(converted, reference, verbose=False, ignore=()):
     return bad, total, out
 
 
+def repeat_marks(part, measures):
+    """{id(measure): [marks]}: repeat barlines ('repeat', start/end) and the ending ('ending', numbers)
+    each measure is under."""
+    from music21 import bar
+    out = {}
+    for m in measures:
+        for side, b in (('start', m.leftBarline), ('end', m.rightBarline)):
+            if isinstance(b, bar.Repeat):
+                out.setdefault(id(m), []).append(('repeat', side))
+    for rb in part.spanners.getElementsByClass('RepeatBracket'):
+        for m in rb.getSpannedElements():
+            out.setdefault(id(m), []).append(('ending', tuple(rb.numberRange)))
+    return out
+
+
 def slur_ends(sl, first=1):
     """(measure, offset, measure, offset) of a slur's ends, measures counted from 1."""
     f, l = sl.getFirst(), sl.getLast()
@@ -97,7 +117,7 @@ def slur_ends(sl, first=1):
 
 
 def main():
-    _, _, out = compare(sys.argv[1], sys.argv[2], '-v' in sys.argv)
+    _, _, out = compare(sys.argv[1], sys.argv[2], '-v' in sys.argv, lyrics='--no-lyrics' not in sys.argv)
     print("\n".join(out))
 
 

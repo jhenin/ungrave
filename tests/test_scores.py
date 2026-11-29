@@ -38,6 +38,8 @@ class Base:
     MAX_DIFFERING = None
     MAX_WARNINGS = None
     FERMATA_ANY_PART = False  # compare fermata positions without their part (when parts can't be told apart)
+    LYRICS = True  # False: the reference was exported without lyrics
+    FERMATAS = True  # False: the reference was exported without the printed fermatas
 
     @classmethod
     def setUpClass(cls):
@@ -65,7 +67,7 @@ class Base:
 
     def test_same_as_reference(self):
         from compare import compare
-        bad, total, report = compare(str(self.out), str(self.REF), ignore=set(self.KNOWN))
+        bad, total, report = compare(str(self.out), str(self.REF), ignore=set(self.KNOWN), lyrics=self.LYRICS)
         if self.TOTAL is not None:
             self.assertEqual(total, self.TOTAL)
         if self.MAX_DIFFERING is not None:
@@ -85,6 +87,8 @@ class Base:
 
         def types(xml):
             return sorted(re.findall(r'<fermata(?:\s[^>]*?type="(\w+)")?[^>]*?/?>', xml))
+        if not self.FERMATAS:
+            self.skipTest("the reference was exported without the printed fermatas")
         self.assertEqual(where(str(self.out)), where(str(self.REF)))
         self.assertEqual([t or 'upright' for t in types(self.xml)], [t or 'upright' for t in types(self.ref_xml)])
 
@@ -122,6 +126,25 @@ class Base:
             title = m and m.group(1).strip()
         if title:
             self.assertIn(title, self.xml)
+
+
+PANIS = HERE / "CS-015_Panis_ecce_panis_ewus_etc-v1.pdf"
+
+
+@unittest.skipUnless(PANIS.exists() and PANIS.with_suffix(".mxl").exists(), "test score not present")
+class TestPanis(Base, unittest.TestCase):
+    """Finale v27 with Sibelius's Opus fonts, through iLovePDF (no program metadata: read with the Opus
+    profile), CPDL. An early-music edition: incipits (original clefs) left of the first system, unmetered
+    measures (senza misura) of varying length, breves and breve rests, barlines as thin as stems, treble-8
+    clefs, the voices' ranges as small notes before the first note."""
+    PDF, REF = PANIS, PANIS.with_suffix(".mxl")
+    TOTAL, TITLE, BACKEND = 230, "Panis evus typicatus", "sibelius"
+    LYRICS = False  # the reference was exported without its lyrics
+    FERMATAS = False  # nor the fermatas printed over the breve rests of m37 (read here)
+    # m1: the reference has each voice's range (two small notes before the first note) as a quarter-note
+    # chord; they are ignored here (not part of the music)
+    KNOWN = [(p, 1) for p in range(5)]
+    KNOWN_WARNINGS = (r"small notehead \(grace/cue note\) at x\d+ ignored",)
 
 
 SCHUTZ = HERE / "Schütz die mit Tränen.pdf"

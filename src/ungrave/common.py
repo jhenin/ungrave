@@ -283,6 +283,12 @@ def build(systems_all, log, nparts=4):
                 ev = sorted([it for it in items if a - 1 <= it[1] < b - 1], key=lambda it: it[1])
                 if not ev and mi == len(starts) - 1 and mi > 0:
                     continue  # empty space after the last barline (e.g. cautionary key/time change)
+                reps = sd.get('repeats', {})
+                if not ev and mi == 0 and 'forward' in reps.get(b, ()):
+                    continue  # a start-repeat barline after the clef and key: not a measure
+                # a volta (ending) bracket over the middle of the measure: (bracket key, numbers, closed)
+                volta = next((((sd['page'], sd['sysno'], v[0]), v[2], v[3]) for v in sysdata[0].get('voltas', ())
+                              if v[0] - 2 <= (a + b) / 2 <= v[1] + 2), None)
                 dyn = [d for d in sd['dyn'] if a - 10 <= d[0] < b - 10]
                 words = [w for w in sd.get('words', []) if (a - 10 <= w[0] < b - 10) or (mi == 0 and w[0] < a)]
                 kc = [k for x, k in sd['keychanges'] if a - 2 <= x < b - 2]
@@ -302,10 +308,36 @@ def build(systems_all, log, nparts=4):
                 parts[pi].append(dict(hp_points=hpp, hp_kind=hpk, xa=a, xb=b, events=ev, time=show, key=curkey[pi],
                                       clef=st.clef, dyn=dyn, words=words, meter=time, newsys=(mi == 0),
                                       barstyle=sd.get('barstyles', {}).get(b),
+                                      repeat_start='forward' in reps.get(a, ()), repeat_end='backward' in reps.get(b, ()),
+                                      volta=volta,
                                       page=sd['page'], where=f"p{sd['page']} s{sd['sysno']}",
                                       # where the measure is printed (None for a hidden staff's filler)
                                       box=None if sd.get('filler') else (a, st.top, b, st.yb)))
     return parts
+
+
+def fill_unmetered(parts):
+    """Measures without a time signature (unmetered music, e.g. an early-music edition: senza misura) last
+    as long as their fullest voice, over all parts (a measure holding only a rest takes the others'
+    length): such a measure gets that length as its meter and is marked `senza`. A part whose measure
+    is shorter is then reported by the duration check."""
+    for mi in range(max((len(ms) for ms in parts), default=0)):
+        ms_ = [ms[mi] for ms in parts if mi < len(ms) and ms[mi]['meter'] is None]
+        if not ms_:
+            continue
+        best = F(0)
+        for m in ms_:
+            if len(m['events']) == 1 and m['events'][0][0] == 'r':
+                continue
+            tot = collections.defaultdict(F)
+            for k, _, o in m['events']:
+                tot[voice_of(k, o)] += o['dur'] if k == 'r' else o[0].dur
+            best = max([best] + list(tot.values()))
+        if not best:  # rests only
+            best = max(m['events'][0][2]['dur'] for m in ms_ if m['events'])
+        for m in ms_:
+            m['meter'] = (int(best * 8), 32)
+            m['senza'] = True
 
 
 def voice_of(kind, obj):
@@ -414,6 +446,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     sc = stream.Score()
     sc.metadata = metadata.Metadata(title=title)
     dash_texts = []  # ((part, measure, offset), text) of the dashed lines
+    open_endings = set()  # (measure number, ending numbers) of endings without a hook at their end
     # an upbeat: the first measure is short in every part (and not empty) -> measure 0, implicit
     def first_len(ms):
         ev = ms[0]['events'] if ms else []
@@ -456,6 +489,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
         was_hidden = False
         tied = {}
         open_slurs = []
+        volta_measures = []  # (Measure, (bracket key, numbers, closed)) in order
         for mn, m in enumerate(ms, 1):
             M = stream.Measure(number=mn - 1 if pickup else mn)
             if m['time']:
@@ -464,6 +498,9 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 ts_ = meter.TimeSignature(f"{beats}/{m['time'][1]}")
                 if len(m['time']) > 2 and m['time'][2]:
                     ts_.symbol = m['time'][2]
+                M.append(ts_)
+            if m.get('senza') and mn == 1:
+                ts_ = meter.SenzaMisuraTimeSignature()  # (written hidden: see write_musicxml)
                 M.append(ts_)
             if m['clef'] != prevclef:
                 M.append(m21_clef(m['clef']))
@@ -646,6 +683,12 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 M.insert(0, _text_element(w, expressions, tempo, duration))
             if m.get('barstyle'):
                 M.rightBarline = bar.Barline(m['barstyle'])
+            if m.get('repeat_end'):
+                M.rightBarline = bar.Repeat(direction='end')
+            if m.get('repeat_start'):
+                M.leftBarline = bar.Repeat(direction='start')
+            if m.get('volta'):
+                volta_measures.append((M, m['volta']))
             full = any(tv == mlen for tv in totals.values())
             if pickup and mn == 1:
                 M.paddingLeft = float(mlen - max(totals.values()))
@@ -664,6 +707,21 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 M.insert(0, layout.StaffLayout(hidden=hidden))
                 was_hidden = hidden
             p.append(M)
+        # endings: consecutive measures under one bracket (a bracket without a number continues the one
+        # before it, across a system break)
+        groups_v = []
+        for M_, (key_, nums, closed) in volta_measures:
+            g = groups_v[-1] if groups_v else None
+            if g and (g['key'] == key_ or (nums is None and not g['closed'])) \
+                    and g['measures'][-1].number + 1 == M_.number:
+                g['measures'].append(M_)
+                g['key'], g['closed'] = key_, closed
+            elif nums is not None:
+                groups_v.append(dict(key=key_, nums=nums, closed=closed, measures=[M_]))
+        for g in groups_v:
+            p.insert(0, spanner.RepeatBracket(g['measures'], number=','.join(str(n) for n in g['nums'])))
+            if not g['closed']:
+                open_endings.add((str(g['measures'][-1].number), ','.join(str(n) for n in g['nums'])))
         for sl in open_slurs:
             if len(sl.getSpannedElements()) < 2:
                 log(f"{names[pi]}: slur without an end")
@@ -692,6 +750,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
         sc.insert(0, sg)
     # texts of the dashed lines in the order their starts appear in the file (see write_musicxml)
     sc.dash_texts = [t for _, t in sorted(dash_texts, key=lambda d: d[0])]
+    sc.open_endings = open_endings
     return sc
 
 
@@ -832,10 +891,28 @@ def write_musicxml(sc, dst, info, log, page=None):
     xml = re.sub(r'<bracket\b([^>]*)/>', dashes, xml)
     xml = staff_details(xml)
     xml = tempo_directions(xml)
+    xml = open_endings(xml, getattr(sc, 'open_endings', ()))
+    xml = xml.replace('<time>\n          <senza-misura />', '<time print-object="no">\n          <senza-misura />')
     # name ungrave in the encoding: a file it wrote may be overwritten by the next conversion
     from . import __version__
     xml = xml.replace('<software>music21', f'<software>ungrave {__version__}</software>\n      <software>music21', 1)
     save_musicxml(dst, xml)
+
+
+def open_endings(xml, opened):
+    """music21 ends every ending with type="stop" (a hook down at its end): an ending drawn without that
+    hook (usually the last one) ends with type="discontinue". `opened`: (measure number, numbers)."""
+    if not opened:
+        return xml
+
+    def measure(mo):
+        num = re.search(r'number="([^"]*)"', mo.group(0)).group(1)
+        out = mo.group(0)
+        for n, nums in opened:
+            if n == num:
+                out = out.replace(f'<ending number="{nums}" type="stop"', f'<ending number="{nums}" type="discontinue"')
+        return out
+    return re.sub(r'<measure\b.*?</measure>', measure, xml, flags=re.S)
 
 
 def tempo_directions(xml):

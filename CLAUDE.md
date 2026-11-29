@@ -88,6 +88,11 @@ another engraving of the same piece when there is one.
   measures; staff labels only in the first system. A "fail reasonably" score: the solo staves can't be
   told from the tutti ones, so the test has ceilings (`MAX_DIFFERING`, `MAX_WARNINGS`) instead of KNOWN.
 
+- `CS-015_Panis_ecce_panis_ewus_etc-v1` (Finale 27 with Sibelius's Opus fonts, via iLovePDF, CPDL): an early-music
+  edition, 5 voices, 4 pages, 46 measures (5/230, all `KNOWN`: the reference has each voice's range, two small
+  notes before the first note, as a chord in m1). Its export has no lyrics and no fermatas (`LYRICS`,
+  `FERMATAS = False`). Read with the Opus profile (detected as `sibelius`: no program metadata).
+
 Aim for reasonable, general rules (engraving conventions), not a 100% match: the reference set is
 small and will grow; leftovers go to `KNOWN` with their reason. A byte-level check that the other
 scores' outputs don't change (except intended differences) is the regression test that matters; check
@@ -294,6 +299,21 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Three voices at one x: two with stems the same way drawn like a chord (two overlapping stems at one x,
   Sibelius) and a third with its stem the other way: the pair is read as a chord (only two voices are written).
   Without the third voice, overlapping stems stay two voices (Finale, Capella: the references agree).
+- Early music (learned with CS-015): an incipit (short staff left of the first system, at the height of one of
+  its staves: original clefs) is set aside with what is drawn on it (`split_incipits`). Without any time
+  signature, a measure lasts as long as its fullest voice over all parts (`common.fill_unmetered`, `senza`):
+  the duration check then reports a part that falls short; written as a hidden `<senza-misura/>`. Opus: `›`
+  breve head, OpusSpecial 0xF2 breve rest. Barlines as thin as stems are found when they run exactly from a
+  staff's top line to its bottom line with no notehead at either end (a head anywhere across the line's x).
+  The voices' ranges (small notes before the first note) are ignored with the grace/cue notes.
+- Repeats: a repeat barline is a barline with two dots (the augmentation-dot glyph) in the spaces either side of
+  the middle line, before it (end) or after it (start); the dots are removed from the staff's glyphs
+  (`sd['repeats']`). Voltas: a horizontal line above the system's top staff with a hook down at its start and
+  the number ("1.", "1, 2.") inside (`read_voltas`, `sysdata[0]['voltas']`); a bracket without a number at the
+  system start continues the previous one; no hook at its end = open (`type="discontinue"`, `open_endings`).
+  Written as music21 `bar.Repeat` and `RepeatBracket` in every part; `compare.py` compares them per measure.
+  Only seen in CS-015 (Opus dots): MuseScore's SMuFL repeat dots, forward repeats and open/continued endings
+  are untested.
 - Two rests at one x are one per voice, the upper one voice 1 (stacked rests of two voices, or Capella's
   rest printed twice at one place); height alone fails when the upper rest is near the middle line.
 - Header vs tempo: a text more than 6 sp above the first staff is a header line unless it sits over the music
@@ -374,7 +394,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Encore: one voice per staff; only one score seen, so its tolerances (now scaled by u) were fitted to
   a 16pt staff and its lyric/text rules to that score. Slurs are deliberately not output
   (`to_music21(slurs=False)`, the development score has none).
-- All: repeats/voltas, segno/coda, clef changes within a staff, grace notes, ottava lines and chord
+- All: segno/coda, D.C./D.S., clef changes within a staff, grace notes, ottava lines and chord
   symbols are not handled. MuseScore: one voice per staff (no `voices` hook yet); SMuFL brace glyphs
   join systems but don't make braced parts (no `BRACE_HEIGHT`). Dashed lines continuing across a system
   break become two separate lines. Slurs from one staff to another are dropped (warning).
