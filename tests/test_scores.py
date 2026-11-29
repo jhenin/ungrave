@@ -205,8 +205,8 @@ class TestTeDeum(Base, unittest.TestCase):
     Ceilings guard against regressions."""
     PDF, REF = TEDEUM, TEDEUM.with_suffix(".mxl")
     TOTAL, TITLE, BACKEND = 1365, "Te Deum", "sibelius"
-    MAX_DIFFERING = 593
-    MAX_WARNINGS = 25
+    MAX_DIFFERING = 591
+    MAX_WARNINGS = 5
     FERMATA_ANY_PART = True
 
 

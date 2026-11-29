@@ -288,6 +288,12 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   chord where an arc starts, either may hold the tie.
 - Staff space: averaged over the four gaps; a staff uses its own space when it differs by > 2%.
 - Dynamics must be valid MusicXML names, else warned and dropped.
+- Tuplet brackets: a bracket over two voices belongs to the voice on its side (above the staff: stems up and
+  rests above the middle line). Bracket halves drawn alone: slanted lines, or horizontal ones with a hook (a short
+  vertical line) touching one end. `makeTupletBrackets` runs per voice (music21 skips a measure's voices).
+- Three voices at one x: two with stems the same way drawn like a chord (two overlapping stems at one x,
+  Sibelius) and a third with its stem the other way: the pair is read as a chord (only two voices are written).
+  Without the third voice, overlapping stems stay two voices (Finale, Capella: the references agree).
 - Two rests at one x are one per voice, the upper one voice 1 (stacked rests of two voices, or Capella's
   rest printed twice at one place); height alone fails when the upper rest is near the middle line.
 - Header vs tempo: a text more than 6 sp above the first staff is a header line unless it sits over the music

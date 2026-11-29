@@ -790,7 +790,9 @@ def write_musicxml(sc, dst, info, log, page=None):
     for p in sc.parts:
         p.makeAccidentals(inPlace=True, cautionaryNotImmediateRepeat=False)
         for M in p.getElementsByClass('Measure'):
-            makeNotation.makeTupletBrackets(M, inPlace=True)
+            # (per voice: music21 doesn't look inside a measure's voices)
+            for v in (M.voices or [M]):
+                makeNotation.makeTupletBrackets(v, inPlace=True)
     # written to a temporary plain file first: the XML is edited below, and a .mxl is zipped at the end
     with tempfile.TemporaryDirectory() as tmp:
         plain = os.path.join(tmp, 'score.musicxml')

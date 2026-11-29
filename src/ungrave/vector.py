@@ -164,6 +164,7 @@ def read_page(page, fnt):
              and not s.get("symbols")
              and (not fnt.text_filter or fnt.text_filter(s))]
     hl, vl, beams, arcs, boxes, hooks, dashed, squares = [], [], [], [], [], [], [], []
+    flat, ticks = [], []  # horizontal lines and short vertical ones drawn alone: bracket halves and hooks
     for d in page.get_drawings():
         kinds = {it[0] for it in d["items"]}
         if d["type"] == 's':
@@ -176,6 +177,10 @@ def read_page(page, fnt):
                     # a slanted bracket half drawn alone, its hook apart (Sibelius); only used next to a
                     # tuplet number (horizontal ones are ledger lines, hyphens...)
                     hooks.append(d["rect"])
+                elif 3 < abs(b.x - a.x) < 80 and abs(b.y - a.y) <= 0.01:
+                    flat.append((a, b, d["rect"]))  # a bracket half if a hook touches one end (below)
+                elif abs(b.x - a.x) <= 0.01 and 1 < abs(b.y - a.y) < 10:
+                    ticks.append((a, b))
             if [it[0] for it in d["items"]] == ['l', 'l', 'l']:
                 # square bracket (Finale sub-group): vertical line with a hook at each end
                 squares.append(d["rect"])
@@ -231,6 +236,11 @@ def read_page(page, fnt):
                     r = d["rect"] if len(polys) == 1 else pymupdf.Rect(
                         min(p[0] for p in pp), min(p[1] for p in pp), max(p[0] for p in pp), max(p[1] for p in pp))
                     beams.append(Beam(r, pp))
+    # a horizontal bracket half drawn alone, with its hook (a short vertical line) touching one of its ends
+    for a, b, r in flat:
+        if any(abs(t[0].x - e.x) < 0.5 and min(abs(t[0].y - e.y), abs(t[1].y - e.y)) < 0.5
+               for t in ticks for e in (a, b)):
+            hooks.append(r)
     return dict(mus=mus, texts=texts, hl=hl, vl=vl, beams=beams, arcs=arcs, boxes=boxes, hooks=hooks, dashed=dashed, squares=squares,
                 width=page.rect.width, height=page.rect.height)
 
@@ -395,6 +405,29 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
     else:
         stems = [v for v in vl if v[3] <= stem_w + 0.05 and v[2] - v[1] > 1.5 * sp]
         barls = [v for v in vl if v[3] > stem_w + 0.05]
+    # three voices at one x, two of them with stems the same way, drawn exactly like a chord (Sibelius
+    # draws one stem per voice: two overlapping stems at one x) and a third one with its stem the other
+    # way: only two voices are written, so the pair is read as a chord (its stems as one)
+    heads_ = [g for g in mus if g.c in fnt.NOTEHEADS]
+
+    def head_at(x, y):
+        return any(abs(g.y - y) < 0.6 * sp and -2 * sp < g.x - x < sp for g in heads_)
+
+    def other_way(lo, hi, x):
+        # the pair's heads at its bottom end (stems up): a stem starting just below them, going down;
+        # at its top end (stems down): one ending just above them
+        up, down = head_at(x, hi), head_at(x, lo)
+        return any(abs(w[0] - x) < 2 * sp and ((up and not down and hi - sp < w[1] < hi + 3 * sp)
+                                               or (down and not up and lo - 3 * sp < w[2] < lo + sp))
+                   for w in stems)
+    merged = []
+    for v in sorted(stems, key=lambda v: (round(v[0], 1), v[1])):
+        if merged and abs(merged[-1][0] - v[0]) < 0.1 and v[1] < merged[-1][2] - 0.5 * sp \
+                and other_way(merged[-1][1], max(merged[-1][2], v[2]), v[0]):
+            merged[-1] = (merged[-1][0], merged[-1][1], max(merged[-1][2], v[2]), merged[-1][3])
+        else:
+            merged.append(v)
+    stems = merged
 
     # ---- text: labels, header/footer, lyrics, expressions ----
     for t in texts:
@@ -631,6 +664,13 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
                     bx0 = min(h.x0 for h in left if h.x1 == bx0)
                     bx1 = max(h.x1 for h in right if h.x0 == bx1)
                     win = [it for it in items if bx0 - 0.5 * sp <= it[0] < bx1 - 0.3 * sp]
+                    if len(win) != n:
+                        # two voices under one bracket's extent: the bracket is the one of the voice on its
+                        # side (above the staff: stems up and rests above the middle line)
+                        above = ny < st.center
+                        win = [it for it in win if (it[2]['y'] < st.center if it[1] == 'r' else
+                                                    (it[2][0].stem[2] < 0 if it[2][0].stem
+                                                     else min(h.y for h in it[2]) < st.center)) == above]
                     if len(win) == n:
                         apply_tuplet_items(win, n)
                         continue
