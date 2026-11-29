@@ -12,7 +12,8 @@ and `sibelius` so far, and the owner wants to add other sources later (Capella n
   assembly from per-staff dicts), beam types, tuplets, lyric DP, hairpins, `fix_ties`, `to_music21`
   (voices, multi-staff parts), `write_musicxml` (credits). Tolerances there are Encore's; functions taking
   `u` scale them (u = staff space/4).
-- `src/pdf2musicxml/encore.py`: the Encore backend (glyph-drawn staves and stems; shares only `common`).
+- `src/pdf2musicxml/encore.py`: the Encore backend: reads its glyph-drawn staves, stems and arcs itself;
+  shares staff labels and hidden staves (`vector.assign_parts`/`fill_hidden`/`part_groups`) and `common`.
 - `src/pdf2musicxml/vector.py`: the reading pipeline for PDFs with vector staff lines, stems and barlines
   and a music font (`read_page` ... `parse_page`/`parse_staff`, arcs, lyrics, labels, hidden staves,
   braces/groups, `layer_voices`, the generic `convert`). Its functions take a font profile `fnt`:
@@ -80,19 +81,24 @@ in their score folder can be opened there by them.
 
 ## Encore backend: how the PDF encodes music (learned the hard way)
 
-Coordinates are PDF points, y grows downward, on a 16pt staff: 4pt between lines, 2pt per diatonic step.
+Coordinates are PDF points, y grows downward. The development score has a 16pt staff: 4pt between
+lines, 2pt per diatonic step; tolerances fitted to it are written in units of u = staff space / 4.
 
 - Music font: the font holding the `=` glyphs (staff-line segments; glyph origin = bottom staff line).
-  Pitch = round((yb - y)/2) steps above the bottom line. Bottom line is E4 (treble), E3 (treble-8,
-  assumed for the 3rd staff), or G2 (bass).
+  The staff space is the `=` font size / 4, rounded to 1/8 pt (the size is 15.955 for a 16pt staff).
+  Pitch = round((yb - y)/(sp/2)) steps above the bottom line. Bottom line is E4 (treble), E3 (treble-8:
+  a `•` '8' under the clef), or G2 (bass).
+- Systems: consecutive staves joined by `l` barline glyphs in the gap between them. Staff labels (S, C,
+  T, B: text left of the staff) name the parts, through `vector.assign_parts`.
 - Sonata mapping as seen so far:
   - `œ` black notehead for stems down, `ˆ` black notehead for stems up; `˙` half; `w` whole (untested).
   - `»` stem segments going down; `«` stem segments going up. Up-stem glyphs share the notehead
     origin, but the stem itself is about +5.3pt to the right, which is where up-stem beams attach.
   - Flags: `j`/`J` eighth, `k`/`K` sixteenth (lowercase = stem up); flag origin = notehead origin.
   - Rests: `Ó` half (also a whole-measure rest in 4/8), `Œ` quarter, `‰` eighth, `≈` 16th, `®` 32nd.
-  - Accidentals: `b`, `n`, `#`. Clefs: `&` treble, `?` bass. `l` is a barline segment (repeated down
-    the whole system), and `[`/`¬`/`L` form the system bracket.
+  - Accidentals: `b`, `n`, `#`. Clefs: `&` treble, `?` bass, `•` = the '8' of an octave clef. `l` is a
+    barline segment (repeated down the whole system), and `[`/`“`/`¬`/`L` form the system bracket.
+    Other glyphs are warned about (`KNOWN` lists the understood ones).
   - Dynamics: `π` pp, `p`, `F` mf, `f`, `ƒ` ff, `S` sf. Articulations: `>` accent, `_` tenuto,
     `U` fermata, `,` breath mark.
   - `£` = tuplet 3, `∞` = tuplet 5. The `,` glyphs next to a tuplet numeral belong to it, not breath marks.
@@ -241,19 +247,16 @@ Seen: Sibelius 7.5 through a PostScript driver and Distiller (fonts named Opus, 
 
 ## Known limits / next steps
 
-- Encore: assumes exactly 4 staves per system (SATB names, 3rd staff treble-8) and one voice per staff.
-  The PDF has S/C/T/B staff labels that could be read instead (the MuseScore backend does).
-- Encore: tolerances are absolute, fitted to a 16pt staff; they should be scaled to the staff spacing.
-- Encore: unknown glyphs are ignored without a warning (MuseScore warns).
-- Encore: slurs are deliberately not output (`to_music21(slurs=False)`, the reference score has none).
-- Encore: `-p` starting after page 1 crashes (no time signature known yet). MuseScore avoids this by reading all pages and then filtering; Encore could do the same.
+- Encore: one voice per staff; only one score seen, so its tolerances (now scaled by u) were fitted to
+  a 16pt staff and its lyric/text rules to that score. Slurs are deliberately not output
+  (`to_music21(slurs=False)`, the development score has none).
 - All: repeats/voltas, segno/coda, clef changes within a staff, grace notes, ottava lines and chord
   symbols are not handled. MuseScore: one voice per staff (no `voices` hook yet); SMuFL brace glyphs
   join systems but don't make braced parts (no `BRACE_HEIGHT`). Dashed lines continuing across a system
   break become two separate lines. Slurs from one staff to another are dropped (warning).
-- Encore could join `vector` later with hooks for finding staves and stems (it draws them as glyphs),
-  gaining the shared lyrics, labels, hidden staves, voices and groups; it has no reference file, so
-  that is a separate, careful step.
+- Encore could join `vector` further with hooks for finding staves and stems (it draws them as glyphs),
+  gaining the shared lyrics, voices and arc matching; it has no reference file, so each step must keep
+  its output unchanged.
 - Finale: only one score seen (no slurs, tuplets, hairpins or key changes in it). Two stemless notes in
   two voices at one x come out as a chord. A third layer becomes voice 1 or 2. Header texts other than
   title/subtitle/composer/lyricist/arranger (movement title, part name, footer) are not written.
