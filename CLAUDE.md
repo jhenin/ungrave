@@ -27,6 +27,26 @@ project. Output goes through music21. One backend per source program: `encore`, 
   (setup, scripts, tests, architecture, adding a backend, test-score credits).
 - `examples/ungrave_colab.ipynb`: Colab notebook for users (install, upload, convert via `ungrave.convert`,
   download); linked from the README. Switch its install line to `pip install ungrave` once on PyPI.
+- `src/ungrave/proof.py`: `--proof` PDF: each source page with the warnings marked (located through
+  `Log.geometry`: system boxes, measure boxes by (part name, measure number); warning texts are parsed for
+  `pN sM [NAME mK]:` and `xN`/`arc A-B`), next to verovio's rendering (SVG -> PDF by MuPDF, with two
+  SVG fixes, see its docstring). Rendered pages are paired with source pages by their first measure
+  (`measure@n` in the SVG), not by position: a title page has no music. Hidden staves: verovio ignores
+  per-staff visibility (MusicXML `staff-details`, MEI `staffDef@visible`) but hides empty staves in a
+  score marked `optimize` in MEI; a score that hides staves (`geometry['hides_staves']`) is rendered
+  both ways and each page takes the rendering whose staff count is nearest the original's. Verovio's
+  default `condense: auto` must be turned off for the other rendering. Pages get the source page's shape
+  (`justifyVertically` spreads systems and staves), or the tallest content's height if larger (a fixed page
+  height cuts content off). MuPDF ignores verovio's CSS: polylines (hairpins) need a stroke colour and the
+  `placeholder` groups (one dot each) are dropped. Warning prefixes `pN sM`
+  (page and system, both from 1) are part of this interface: keep them.
+- Breaks: `to_music21` writes the source's system/page breaks (`<print new-system/new-page>`), so the
+  rendering follows the source pages; `--no-breaks` strips them (`common.strip_breaks`) after the proof is
+  made, so the proof always follows the source's pages. A break may share its `<print>` with a hidden staff.
+- Hidden staves: a part left out of a system (filler measures, `box` None) gets `<staff-details
+  print-object="no">` there and `"yes"` when it returns (music21 `StaffLayout(hidden=...)`; `staff_details`
+  adds the staff number in braced parts). MuseScore honours it; verovio doesn't (see proof.py). Page margins
+  come from the first page with music (a title page's are those of its text).
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
 - `scripts/inspect_staff.py`: dumps chords (with voices), rests, leftover glyphs and beams for one staff
   (any backend).
@@ -40,7 +60,7 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `tests/private/`: the owner's private test scores (gitignored). Don't name or describe them in versioned
   files (this one included); notes about them go in `CLAUDE.local.md`.
 
-Environment: `.venv` made with uv, package installed in editable mode with the `[render]` extra.
+Environment: `.venv` made with uv, package installed in editable mode (`uv sync`; verovio is a regular dependency).
 Run things with `.venv/bin/python`, `.venv/bin/ungrave`.
 
 ## Reference scores and verification loop
@@ -268,9 +288,17 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   chord where an arc starts, either may hold the tie.
 - Staff space: averaged over the four gaps; a staff uses its own space when it differs by > 2%.
 - Dynamics must be valid MusicXML names, else warned and dropped.
+- Two rests at one x are one per voice, the upper one voice 1 (stacked rests of two voices, or Capella's
+  rest printed twice at one place); height alone fails when the upper rest is near the middle line.
+- Header vs tempo: a text more than 6 sp above the first staff is a header line unless it sits over the music
+  (starts > 2 sp after the staff start, within 12 sp above, not centred/flush right): a tempo text. A text
+  just above a metronome mark that starts near it is the mark's label ("Joyfully..." over "(q=100)").
 
 ## Sibelius 2022 and parts without labels (learned with the Te Deum)
 
+- Sibelius dynamics may also be typed in the italic text font ("f" in Times): `ITALIC_DYNAMICS` reads an
+  italic span spelling exactly a dynamic as one. Metronome notes are OpusText letters (q, h, e, w, x):
+  `MET_NOTES` limited to those fonts by `MET_FONTS`, since they are ordinary letters.
 - Sibelius 2022 names its fonts OpusStd, OpusSpecialStd, OpusTextStd and maps them to Mac Roman text
   ('œ' as U+0153, not U+F0CF): `sibelius.byte_of` handles both encodings. OpusStd `∫`/`‹` are the double
   flat/sharp; OpusSpecialStd `<`/`>` the parentheses of a cautionary accidental. Tuplet numbers (and
@@ -302,6 +330,13 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   (Encore allows them; the reference score's last measure is 5/8 in 4/8). Accidental display and
   tuplet brackets are therefore made explicitly (`makeAccidentals`, `makeTupletBrackets`).
 - Beams are written explicitly from the PDF polygons (start/continue/stop/partial hooks).
+- Tempo marks are system marks: `to_music21` writes each once, in the top part (a mark in another part is shown
+  again by MuseScore). A tempo text ("Joyfully") is a separate words direction before the metronome's,
+  `placement="above" system="only-top"` (`tempo_directions`): in one direction with the metronome, MuseScore
+  and verovio carry the words over to the next metronome mark. Metric modulations ("(h = h.)": two notes,
+  no number) are music21 `MetricModulation`s. Text expressions carry a placement (above/below their staff's
+  middle line; readers put them below without one). The proof moves tempo marks of a hidden top staff to the
+  top visible part (verovio drops them) and draws verovio's SMuFL metronome notes as Unicode notes.
 - Dynamics and hairpins carry an explicit `placement` ('above'/'below' relative to the staff they are
   assigned to; backends pass it as the 3rd/4th tuple element). Without it MuseScore uses its own default.
   A dynamic after a measure's last note gets a time offset interpolated from x, like hairpin ends.
@@ -347,5 +382,8 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 ## Conventions
 
 - The repo is git-initialised. Commit only when the owner asks.
+- Output safety: `convert` refuses to replace a file ungrave didn't write (`ours`: `<software>ungrave` in the
+  MusicXML encoding, `creator` of a proof PDF) unless `overwrite`/`--force`. The default output `X.mxl` is
+  exactly a reference's name: in `tests/`, convert to `.musicxml` or elsewhere.
 - Keep fixes general: no score-specific hacks. Each change must keep the reference score's output
   unchanged except for the intended difference.

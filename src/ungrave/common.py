@@ -217,6 +217,34 @@ def read_hairpins(page, u=1.0):
     return out
 
 
+class Log(list):
+    """The warnings of a conversion (strings), with `geometry` (see `geometry`) to locate them."""
+    geometry = None
+
+
+def geometry(allsys, parts, names):
+    """Where things are printed, to mark warnings on the source pages: 'systems' {(page, sysno): box}
+    and 'measures' {(part name, measure number as in the warnings): [(page, box)...]} (a braced part
+    has a box per staff), and 'hides_staves': whether some systems leave out staves (empty ones).
+    Boxes are (x0, y0, x1, y1) in PDF points."""
+    systems = {}
+    for sy in allsys:
+        for sd in sy:
+            if sd.get('filler'):
+                continue
+            st, k = sd['staff'], (sd['page'], sd['sysno'])
+            b = systems.get(k)
+            systems[k] = (st.x0, st.top, st.x1, st.yb) if b is None else \
+                (min(b[0], st.x0), min(b[1], st.top), max(b[2], st.x1), max(b[3], st.yb))
+    measures = collections.defaultdict(list)
+    for pi, ms in enumerate(parts):
+        for mn, m in enumerate(ms, 1):
+            if m.get('box'):
+                measures[(names[pi], mn)].append((m['page'], m['box']))
+    hides = any(sd.get('filler') for sy in allsys for sd in sy)
+    return {'systems': systems, 'measures': dict(measures), 'hides_staves': hides}
+
+
 def build(systems_all, log, nparts=4):
     """Turn parsed systems into per-part measure lists.
 
@@ -225,7 +253,7 @@ def build(systems_all, log, nparts=4):
     keychanges [(x, fifths)], dyn [(x, name[, placement])], words [(x, text[, kind])],
     hairpins [(kind, xl, xr[, placement[, text]])] (placement: 'above'/'below' the staff, None = reader's
     default; kind 'crescendo'/'diminuendo', or 'dashes' for a dashed line after `text`, e.g. "rit. - - -"),
-    page, sysno, and optionally `part` (part index, default: position in the system) and
+    page, sysno (from 1), and optionally `part` (part index, default: position in the system) and
     `barstyles` {x: style}."""
     parts = [[] for _ in range(nparts)]
     curkey = [0] * nparts
@@ -274,7 +302,9 @@ def build(systems_all, log, nparts=4):
                 parts[pi].append(dict(hp_points=hpp, hp_kind=hpk, xa=a, xb=b, events=ev, time=show, key=curkey[pi],
                                       clef=st.clef, dyn=dyn, words=words, meter=time, newsys=(mi == 0),
                                       barstyle=sd.get('barstyles', {}).get(b),
-                                      page=sd['page'], where=f"p{sd['page']} s{sd['sysno']}"))
+                                      page=sd['page'], where=f"p{sd['page']} s{sd['sysno']}",
+                                      # where the measure is printed (None for a hidden staff's filler)
+                                      box=None if sd.get('filler') else (a, st.top, b, st.yb)))
     return parts
 
 
@@ -395,6 +425,27 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     lens = [(got, full) for got, full in lens if got > 0]  # (a hidden staff's filler rests last 0)
     pickup = bool(lens) and all(got < full for got, full in lens) and len({got for got, _ in lens}) == 1
     pickup_len = lens[0][0] if pickup else None
+    # tempo marks are system marks: written once, in the top part (readers show them where they place system
+    # marks; one in another part is shown again there). The source may print one over each staff group.
+    if parts and parts[0]:
+        for mn in range(max(len(ms) for ms in parts)):
+            marks = [w for ms in parts if mn < len(ms) for w in ms[mn]['words'] if len(w) > 2 and w[2] == 'tempo']
+            for ms in parts:
+                if mn < len(ms):
+                    ms[mn]['words'] = [w for w in ms[mn]['words'] if not (len(w) > 2 and w[2] == 'tempo')]
+            seen = set()
+            for w in sorted(marks):
+                if w[3] not in seen and mn < len(parts[0]):
+                    seen.add(w[3])
+                    parts[0][mn]['words'].append(w)
+    # the source's line and page breaks: measure number -> 'system' or 'page' (any part starting a system)
+    breaks = {}
+    for ms in parts:
+        for mn, m in enumerate(ms, 1):
+            if m['newsys'] and mn > 1:
+                kind = 'page' if m['page'] != ms[mn - 2]['page'] else 'system'
+                if breaks.get(mn) != 'page':
+                    breaks[mn] = kind
     for pi, ms in enumerate(parts):
         anchors = {}
         p = (stream.PartStaff if pi in in_brace else stream.Part)(id=f"{names[pi]}-{pi}" if pi in in_brace else names[pi])
@@ -402,6 +453,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
         p.partAbbreviation = abbrevs[pi]
         prevkey = None
         prevclef = None
+        was_hidden = False
         tied = {}
         open_slurs = []
         for mn, m in enumerate(ms, 1):
@@ -604,6 +656,13 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                     vev = [(k, round(x)) for k, x, o in ev if voice_of(k, o) == vi]
                     log(f"{m['where']} {names[pi]} m{mn}: duration {tv} != {mlen}"
                         f"{f' (voice {vi})' if multi else ''}  events={vev}")
+            if mn in breaks:
+                M.insert(0, layout.PageLayout(isNew=True) if breaks[mn] == 'page' else layout.SystemLayout(isNew=True))
+            # a staff left out of its system in the source (only rests there): not printed from here on
+            hidden = 'box' in m and m['box'] is None
+            if hidden != was_hidden:
+                M.insert(0, layout.StaffLayout(hidden=hidden))
+                was_hidden = hidden
             p.append(M)
         for sl in open_slurs:
             if len(sl.getSpannedElements()) < 2:
@@ -637,18 +696,29 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
 
 
 def _text_element(w, expressions, tempo, duration):
-    """music21 object for a words entry (x, text[, kind[, extra]]): kind None = text expression,
-    'rehearsal' = rehearsal mark, 'tempo' = metronome mark with extra = (beat type, dots, number)."""
+    """music21 object for a words entry (x, text[, kind[, extra[, placement]]]): kind None = text expression,
+    'rehearsal' = rehearsal mark, 'tempo' = metronome mark with extra = (beat type, dots, number), or a
+    metric modulation with extra = (old beat type, dots, None, new beat type, dots)."""
     kind = w[2] if len(w) > 2 else None
     if kind == 'rehearsal':
         return expressions.RehearsalMark(w[1])
+    if kind == 'tempo' and len(w[3]) == 5:  # a metric modulation: (old type, dots, None, new type, dots)
+        mm = tempo.MetricModulation()
+        mm.oldMetronome = tempo.MetronomeMark(referent=duration.Duration(type=w[3][0], dots=w[3][1]))
+        mm.newMetronome = tempo.MetronomeMark(referent=duration.Duration(type=w[3][3], dots=w[3][4]))
+        mm.placement = 'above'
+        return mm
     if kind == 'tempo':
         typ, dots, num = w[3]
         mm = tempo.MetronomeMark(number=num, referent=duration.Duration(type=typ, dots=dots))
+        mm.placement = 'above'
         if w[1]:
-            mm.text = w[1]
+            mm.text = w[1]  # written by music21 as a separate direction: joined in tempo_directions
         return mm
-    return expressions.TextExpression(w[1])
+    te = expressions.TextExpression(w[1])
+    if len(w) > 4 and w[4]:
+        te.placement = w[4]
+    return te
 
 
 HEADER_FIELDS = ('title', 'subtitle', 'composer', 'arranger', 'lyricist')
@@ -664,7 +734,8 @@ def _dynamic(d, dynamics):
 
 def page_layout(page, sp):
     """Page geometry of a PyMuPDF `page` for write_musicxml: size, staff space `sp` (all in pt) and
-    margins (left, top, right, bottom) from the extent of everything drawn on the page."""
+    margins (left, top, right, bottom) from the extent of everything drawn on the page. Give it a page
+    with music: a title page's margins are those of its few lines of text."""
     import pymupdf
     W, H = page.rect.width, page.rect.height
     box = pymupdf.Rect()
@@ -757,11 +828,70 @@ def write_musicxml(sc, dst, info, log, page=None):
                 el = f'<words>{t}</words>\n        </direction-type>\n        <direction-type>\n          ' + el
         return el
     xml = re.sub(r'<bracket\b([^>]*)/>', dashes, xml)
+    xml = staff_details(xml)
+    xml = tempo_directions(xml)
+    # name ungrave in the encoding: a file it wrote may be overwritten by the next conversion
+    from . import __version__
+    xml = xml.replace('<software>music21', f'<software>ungrave {__version__}</software>\n      <software>music21', 1)
+    save_musicxml(dst, xml)
+
+
+def tempo_directions(xml):
+    """A metronome mark with a text ("Joyfully" over "q = 100"): music21 writes the text as a direction
+    (words with default-y="45", bold) after the metronome's, with no placement: readers print it below the
+    staff. It is written first, above the staff, as a system mark (`system="only-top"`: MuseScore makes it
+    a system text, shown even when the top part's staff is hidden). (Not in the metronome's direction, as
+    MuseScore exports it: MuseScore and verovio then carry the words over to the next metronome mark.)"""
+    def fix(mo):
+        met, ind, text, staff = mo.group(1), mo.group(2), mo.group(3), mo.group(4) or ''
+        return (f'<direction placement="above" system="only-top">{ind}<direction-type>{ind}'
+                f'  <words font-weight="bold">{text}'
+                f'</words>{ind}</direction-type>{staff}{ind[:-2]}</direction>{ind[:-2]}{met}')
+    return re.sub(
+        r'(<direction placement="above">(\s*)<direction-type>\s*<metronome\b.*?</direction>)'
+        r'\s*<direction>\s*<direction-type>\s*<words default-y="45" font-weight="bold">([^<]*)</words>'
+        r'\s*</direction-type>(\s*<staff>\d+</staff>)?\s*</direction>', fix, xml, flags=re.S)
+
+
+def staff_details(xml):
+    """Hidden staves (music21 `StaffLayout(hidden=...)`): music21 writes an empty <staff-layout> in a
+    <print> (dropped here, with the <print> if nothing else is in it) and, in a part of several staves
+    (braced), <staff-details> without the staff number: it gets the number of the next note's staff."""
+    xml = re.sub(r'\n\s*<staff-layout />', '', xml)
+    xml = re.sub(r'\n\s*<print>\s*</print>', '', xml)
+    xml = re.sub(r'<print( [^>]*)>\s*</print>', r'<print\1 />', xml)  # (a break with it)
+
+    def number(mo):
+        rest = xml[mo.end():xml.find('</measure>', mo.end())]
+        st = re.search(r'<staff>(\d+)</staff>', rest)
+        return f'<staff-details number="{st.group(1)}"{mo.group(1)}' if st else mo.group(0)
+    return re.sub(r'<staff-details( print-object="(?:yes|no)" />)', number, xml)
+
+
+def save_musicxml(dst, xml):
+    """Write MusicXML text: compressed when `dst` ends in .mxl, else plain."""
     if str(dst).lower().endswith('.mxl'):
         write_mxl(dst, xml)
     else:
         with open(dst, 'w', encoding='utf-8') as f:
             f.write(xml)
+
+
+def read_musicxml(path):
+    """MusicXML text of a plain (.musicxml, .xml) or compressed (.mxl) file."""
+    if not str(path).lower().endswith('.mxl'):
+        with open(path, encoding='utf-8') as f:
+            return f.read()
+    with zipfile.ZipFile(path) as z:
+        root = re.search(r'full-path="([^"]+)"', z.read('META-INF/container.xml').decode()).group(1)
+        return z.read(root).decode('utf-8')
+
+
+def strip_breaks(xml):
+    """MusicXML text without the system and page breaks (`<print new-system/new-page>`), for a new
+    layout in the reading program."""
+    xml = re.sub(r'(<print\b[^>]*?) new-(?:system|page)="yes"', r'\1', xml)
+    return re.sub(r'\n\s*<print\s*/>|\n\s*<print>\s*</print>', '', xml)
 
 
 MXL_CONTAINER = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'

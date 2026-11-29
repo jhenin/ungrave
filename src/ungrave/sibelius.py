@@ -54,6 +54,9 @@ OPUS = vector.profile(
     # the text font OpusText holds dynamics letters and tuplet numbers (mapped to tuplet digit glyphs)
     TEXT_SYMBOLS=r'^(?:[pfmszr]+|[0-9]+)$', TEXT_SYMBOL_FONTS=TEXT_FONTS,
     TEXT_SYMBOL_MAP={str(i): TUPLET_GLYPHS[i] for i in range(10)},
+    ITALIC_DYNAMICS=True,  # dynamics may be typed in the italic text font ("f" in Times, Sibelius 2022)
+    # metronome mark notes are letters of OpusText: "(q=100)"
+    MET_NOTES={'w': 'whole', 'h': 'half', 'q': 'quarter', 'e': 'eighth', 'x': '16th'}, MET_FONTS=TEXT_FONTS,
     TUPLET_DIGITS={TUPLET_GLYPHS[i]: i for i in range(10)},
     text_filter=lambda s: font_name(s['font']) not in TEXT_FONTS or s['text'].strip() not in ('', ' '))
 PROFILE = OPUS

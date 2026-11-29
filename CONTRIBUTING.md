@@ -5,13 +5,13 @@
 ```sh
 git clone https://github.com/jhenin/ungrave
 cd ungrave
-uv sync --extra render      # .venv with ungrave (editable), pytest and verovio
+uv sync                    # .venv with ungrave (editable) and pytest
 ```
 
 Or with pip (25.1 or later for `--group`):
 
 ```sh
-pip install -e '.[render]'  # the extra adds verovio, for scripts/render.py
+pip install -e .
 pip install --group dev     # pytest
 ```
 
@@ -19,8 +19,10 @@ pip install --group dev     # pytest
 
 ## Helper scripts
 
+- `ungrave score.pdf --proof` (a user option, but the first thing to look at): `score.proof.pdf` shows each
+  source page with the warnings marked, next to the result rendered by verovio.
 - `python scripts/render.py out.musicxml`: renders the result to SVG/PNG pages with verovio
-  (PNG needs inkscape), to compare it visually with the PDF.
+  (PNG needs inkscape).
 - `python scripts/inspect_staff.py score.pdf PAGE SYSTEM STAFF [X0 X1]`: shows what the converter
   reads on one staff (chords with their voices, rests, beams, and glyphs left over).
 - `python scripts/compare.py out.musicxml ref.mxl`: compares the result note by note with a

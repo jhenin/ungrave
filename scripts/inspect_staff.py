@@ -1,7 +1,7 @@
 """Debugging aid: dump what the converter sees on one staff of one system.
 
 Usage: python scripts/inspect_staff.py input.pdf PAGE SYSTEM STAFF [X0 X1]
-       (PAGE is 1-based; SYSTEM and STAFF are 0-based; X0/X1 restrict to a horizontal range in pt)
+       (PAGE, SYSTEM and STAFF count from 1, as in the warnings; X0/X1 restrict to a horizontal range in pt)
 The backend is detected from the PDF (encore, or one of the vector backends: musescore, finale,
 sibelius...).
 Prints chords (position, glyph, stem, beams, duration, beam types), rests, the remaining glyphs
@@ -35,7 +35,7 @@ def main():
 
         def show(c):
             return c
-    sd = systems[sysi][staffi]
+    sd = systems[sysi - 1][staffi - 1]
     st = sd['staff']
     print('backend', backend, ' staff bottom line y =', round(st.yb, 1), ' barlines x =', [round(b, 1) for b in sd['bars']],
           ' key =', st.key, ' clef =', st.clef, ' label =', sd.get('label'))

@@ -25,16 +25,13 @@ classifiers = [
 dependencies = [
     "pymupdf>=1.24",
     "music21>=9.1",
+    "verovio>=4.0",  # renders the result in the proof PDF (--proof)
 ]
 
 [project.urls]
 Homepage = "https://github.com/jhenin/ungrave"
 Source = "https://github.com/jhenin/ungrave"
 Issues = "https://github.com/jhenin/ungrave/issues"
-
-[project.optional-dependencies]
-# rendering of the result for visual comparison (scripts/render.py)
-render = ["verovio>=4.0"]
 
 [dependency-groups]
 # test runner (installed by `uv sync`; with pip >= 25.1: `pip install --group dev`)

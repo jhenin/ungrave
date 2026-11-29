@@ -156,7 +156,7 @@ def parse_page(page, pageno, log):
                                   default=system[-1])
     out = []
     for si, system in enumerate(systems):
-        where = f"p{pageno} s{si}"
+        where = f"p{pageno} s{si + 1}"
         sysdata = []
         # bracket: '[' glyph segments at the left edge; which staves do they cover?
         br = [g for g in mus if g.c == '[' and system[0].yb - 20 * u <= g.y <= system[-1].yb + 2 * u]
@@ -292,7 +292,7 @@ def parse_page(page, pageno, log):
             unknown = collections.Counter(g.c for g in gs if g.c not in KNOWN)
             for c, n in sorted(unknown.items()):
                 log(f"{where}: unknown glyph {c!r} (U+{ord(c):04X}) x{n} ignored")
-            sysdata.append(dict(keychanges=keychanges, page=pageno, sysno=si, staff=st, bars=bars, chords=chords,
+            sysdata.append(dict(keychanges=keychanges, page=pageno, sysno=si + 1, staff=st, bars=bars, chords=chords,
                                 rests=rests, times=times, dyn=dyns, glyphs=gs,
                                 label=" ".join(t['text'].strip() for t in sorted(labels.get(id(st), []), key=lambda t: t['y']))))
         sysdata[0]['groups'] = groups
@@ -476,7 +476,7 @@ def convert(src, dst, first_page=None, last_page=None):
     only the measures of the requested pages are written."""
     doc = fitz.open(src)
     p0, p1 = first_page or 1, last_page or len(doc)
-    logs = []
+    logs = common.Log()
     allsys = []
     for pn in range(1, len(doc) + 1):
         allsys += parse_page(doc[pn - 1], pn, logs.append if p0 <= pn <= p1 else (lambda *_: None))
@@ -494,6 +494,7 @@ def convert(src, dst, first_page=None, last_page=None):
                 ms[0]['time'] = ms[0]['meter']
     info = read_header(doc[0])
     sc = to_music21(parts, info.get('title', ''), logs.append, names=names, abbrevs=abbrevs, groups=groups)
+    logs.geometry = common.geometry(allsys, parts, names)
     sps = sorted(sd['staff'].sp for sy in allsys for sd in sy)
-    write_musicxml(sc, dst, info, logs.append, page=page_layout(doc[0], sps[len(sps) // 2]))
+    write_musicxml(sc, dst, info, logs.append, page=page_layout(doc[allsys[0][0]['page'] - 1], sps[len(sps) // 2]))
     return logs

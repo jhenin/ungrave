@@ -19,6 +19,8 @@ from . import common
 from .common import (Glyph, Beam, near, set_beam_types, apply_tuplet, align_lyrics, read_hairpins,
                      build, single_voice_runs, fix_ties, to_music21, write_musicxml, page_layout)
 
+# the dynamics a text span may spell (ITALIC_DYNAMICS)
+DYNAMIC_WORD = re.compile(r'^(?:p{1,4}|f{1,4}|mp|mf|sf|sfz|sffz|sfp|fp|fz|rf|rfz)$')
 C_CLEF_BY_LINE = {1: 'soprano', 2: 'mezzo', 3: 'alto', 4: 'tenor', 5: 'baritone'}
 # MusicXML dynamics
 VALID_DYNAMICS = {'pppppp', 'ppppp', 'pppp', 'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'ffff', 'fffff', 'ffffff',
@@ -38,6 +40,8 @@ BASE = types.SimpleNamespace(
     TEXT_SYMBOL_MAP={},  # their characters -> characters of the tables
     TEXT_SYMBOL_FONTS=(),  # only spans of these fonts (names without subset prefix); () = any font
     TEXT_SYMBOL_FONT='(text symbols)',  # the font name given to them
+    ITALIC_DYNAMICS=False,  # a span of an italic text font spelling exactly a dynamic (f, mf, sfz...) is one
+    MET_FONTS=(),        # metronome notes (MET_NOTES) only in these fonts (letters in a text font); () = any
     DOT_IN_BOX=None,     # (left, right) of the drawn dot, in font sizes left of its box's right end (Capella)
     BRACE_HEIGHT=None,   # brace glyph height / font size, origin at its bottom (None: use the glyph bbox)
     DYN_EXTRA='',        # glyphs that may be part of a dynamic run without naming it (e.g. parentheses)
@@ -131,7 +135,8 @@ def read_page(page, fnt):
         for s in spans:
             fname = s["font"].split('+')[-1]
             if tsym.match(s["text"].strip()) and fname not in fnt.extra_fonts \
-                    and (not fnt.TEXT_SYMBOL_FONTS or fname in fnt.TEXT_SYMBOL_FONTS):
+                    and (not fnt.TEXT_SYMBOL_FONTS or fname in fnt.TEXT_SYMBOL_FONTS
+                         or (fnt.ITALIC_DYNAMICS and s["flags"] & 2 and DYNAMIC_WORD.match(s["text"].strip()))):
                 s["symbols"] = True
                 for c, x, xe in s["chars"]:
                     if c.strip():
@@ -399,12 +404,18 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
     def header_aligned(t):
         return abs((t['x0'] + t['x1']) / 2 - P['width'] / 2) < 0.05 * P['width'] \
             or t['x1'] > top_staff.x1 - 2 * sp or t['x1'] < top_staff.x0
+
+    def over_music(t):
+        # a tempo text set high above the first staff ("Joyfully" over a metronome mark): it starts after
+        # the staff's beginning and is not laid out like a header line
+        return t['y'] > top_staff.top - 12 * sp and t['x0'] > top_staff.x0 + 2 * sp and not header_aligned(t)
     for t in texts:
         near_st = min(staves, key=lambda s: abs(s.center - t['y']))
         if t['x1'] < near_st.x0 + 0.5 and near_st.top - 2 * sp <= t['y'] <= near_st.yb + 3 * sp:
             t['kind'] = 'label'
             t['label_staff'] = near_st
-        elif t['y'] < top_staff.top - 6 * sp or (t['y'] < top_staff.top - 2.5 * sp and header_aligned(t)):
+        elif (t['y'] < top_staff.top - 6 * sp and not over_music(t)) \
+                or (t['y'] < top_staff.top - 2.5 * sp and header_aligned(t)):
             # the header: well above the first staff, or a little above it but laid out like a header line
             # (centred on the page, flush right, or left of the staves), unlike a tempo mark over the music
             t['kind'] = 'header'
@@ -438,28 +449,57 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
     for t in texts:
         if t['kind'] is None and t['y'] > low + 2 * sp and t['y'] > bottom_staff.yb + 5 * sp:
             t['kind'] = 'footer'
-    # metronome marks: note glyph (in the text music font) followed by "= N"
-    for t in texts:
-        if t['kind'] is None and any(c in fnt.MET_NOTES for c in t['text']):
-            t['kind'] = 'tempo'
-            nt = next(c for c in t['text'] if c in fnt.MET_NOTES)
-            dots = t['text'].count(fnt.MET_DOT)
-            rest = [u_ for u_ in texts if u_ is not t and u_['kind'] is None and abs(u_['y'] - t['y']) < 2
-                    and -sp <= u_['x0'] - t['x1'] < 3 * sp]
-            num = None
-            for r in rest:
-                m = re.search(r'=\s*(\d+(?:\.\d+)?)', r['text'])
-                if m:
-                    num = float(m.group(1))
-                    num = int(num) if num == int(num) else num
-                    r['kind'] = 'tempo-part'
-            before = [u_ for u_ in texts if u_ is not t and u_['kind'] is None and abs(u_['y'] - t['y']) < 2
-                      and -sp <= t['x0'] - u_['x1'] < 3 * sp]
-            label = " ".join(b['text'].strip() for b in before).strip()
-            for b in before:
-                b['kind'] = 'tempo-part'
-            x0 = min([t['x0']] + [b['x0'] for b in before])
-            t['tempo'] = (x0, label.rstrip('(').strip(), (fnt.MET_NOTES[nt], dots, num))
+    # metronome marks: note glyph (in the text music font) followed by "= N", or a metric modulation:
+    # two notes and no number ("(h = h.)"). The run of texts on the line from the first note is read
+    # as one mark: notes (a dot right after one, in its text or as a "." of its own), "=", the number.
+    def met_note(t):
+        return any(c in fnt.MET_NOTES for c in t['text']) \
+            and (not fnt.MET_FONTS or t['font'].split('+')[-1] in fnt.MET_FONTS)
+    for t in sorted(texts, key=lambda t: (round(t['y']), t['x0'])):
+        if t['kind'] is not None or not met_note(t):
+            continue
+        t['kind'] = 'tempo'
+        run, last = [t], t
+        while True:
+            nxt = [u_ for u_ in texts if u_['kind'] is None and abs(u_['y'] - t['y']) < 2
+                   and -sp <= u_['x0'] - last['x1'] < 3 * sp]
+            if not nxt:
+                break
+            last = min(nxt, key=lambda u_: u_['x0'])
+            last['kind'] = 'tempo-part'
+            run.append(last)
+        notes, num = [], None  # notes: [beat type, dots]
+        for u_ in run:
+            txt = u_['text']
+            for k, c in enumerate(txt):
+                if c in fnt.MET_NOTES and (u_ is t or met_note(u_)):
+                    notes.append([fnt.MET_NOTES[c], 0])
+                elif notes and (c == fnt.MET_DOT or (c == '.' and not txt[:k].strip('.'))):
+                    notes[-1][1] += 1  # a dot after a note ("h." or "h" then ".")
+            m = re.search(r'=\s*(\d+(?:\.\d+)?)', txt)
+            if m:
+                num = float(m.group(1))
+                num = int(num) if num == int(num) else num
+        before = [u_ for u_ in texts if u_ is not t and u_['kind'] is None and abs(u_['y'] - t['y']) < 2
+                  and -sp <= t['x0'] - u_['x1'] < 3 * sp]
+        label = " ".join(b['text'].strip() for b in before).strip()
+        for b in before:
+            b['kind'] = 'tempo-part'
+        x0 = min([t['x0']] + [b['x0'] for b in before])
+        label = label.rstrip('(').strip()
+        if not label:
+            # a tempo text set on the line just above the metronome mark, starting near it, is its label
+            above = [u_ for u_ in texts if u_['kind'] is None and 0 < t['y'] - u_['y'] < 2 * u_['size']
+                     and abs(u_['x0'] - x0) < 3 * sp]
+            if above:
+                u_ = max(above, key=lambda u_: u_['y'])
+                u_['kind'] = 'tempo-part'
+                label = u_['text'].strip()
+        if num is None and len(notes) >= 2:
+            t['tempo'] = (x0, label, tuple(notes[0]) + (None,) + tuple(notes[1]))  # metric modulation
+        else:
+            # (with a number, the note just before it: "q = q: q = 100" is read as q = 100)
+            t['tempo'] = (x0, label, tuple(notes[-1 if num is not None else 0]) + (num,))
     for t in texts:
         if t['kind'] is None:
             t['boxed'] = any(b.x0 - 1 <= t['x0'] and t['x1'] <= b.x1 + 1 and b.y0 - 1 <= t['y'] <= b.y1 + 1
@@ -472,7 +512,7 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
     out = []
     groups = []
     for si, system in enumerate(systems):
-        where = f"p{pageno} s{si}"
+        where = f"p{pageno} s{si + 1}"
         # bracket over the staves (MuseScore: thick vertical line, or bracket glyphs)
         brk = [v for v in vl if v[3] > 3 * stem_w and v[0] < system[0].x0 and v[1] <= system[0].yb]
         if brk and len(system) > 1:
@@ -488,7 +528,7 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
             # a staff of another size (e.g. a smaller one) is read with its own staff space
             ssp = st.sp if abs(st.sp - sp) > 0.02 * sp else sp
             sdata = parse_staff(st, gs, stems, barls, beams, ssp, hsize, where, log, fnt)
-            sdata.update(page=pageno, sysno=si, staff=st, glyphs=gs)
+            sdata.update(page=pageno, sysno=si + 1, staff=st, glyphs=gs)
             if fnt.voices:
                 fnt.voices(st, sdata, ssp, log, where)
             sysdata.append(sdata)
@@ -652,7 +692,9 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
                     sd['hairpins'].append(('dashes', t['x0'], d[1], 'above' if t['y'] < st.center else 'below',
                                            t['text'].strip()))
                 else:
-                    sd['words'].append((t['x0'], t['text'].strip()))
+                    # (x, text, kind, extra, placement): readers put a text without placement below the staff
+                    sd['words'].append((t['x0'], t['text'].strip(), None, None,
+                                        'above' if t['y'] < st.center else 'below'))
             t['kind'] = 'used'
         # dashed lines without text (e.g. continued from the previous system)
         for x0, x1, y in [d for d in P['dashed'] if staff_of(d[2]) in system]:
@@ -1407,7 +1449,7 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     only the measures of the requested pages are written."""
     doc = pymupdf.open(src)
     p0, p1 = first_page or 1, last_page or len(doc)
-    logs = []
+    logs = common.Log()
     allsys = []
     header = None
     for pn in range(1, len(doc) + 1):
@@ -1434,8 +1476,9 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     info = read_header(header or [], doc[0].rect.width)
     sc = to_music21(parts, info.get('title', ''), logs.append, names=names, abbrevs=abbrevs, slurs=True,
                     braces=braces, groups=groups)
+    logs.geometry = common.geometry(allsys, parts, names)
     sps = sorted(sd['staff'].sp for sy in allsys for sd in sy)
-    write_musicxml(sc, dst, info, logs.append, page=page_layout(doc[0], sps[len(sps) // 2]))
+    write_musicxml(sc, dst, info, logs.append, page=page_layout(doc[allsys[0][0]['page'] - 1], sps[len(sps) // 2]))
     return logs
 
 
@@ -1495,14 +1538,13 @@ def layer_voices(st, sd, sp, log, where):
                 for ch in g:
                     for h in ch:
                         h.voice = v
-        twins = collections.defaultdict(list)
         for r in rs:
-            twins[(round(r['x'], 1), round(r['y'], 1), r['dur'])].append(r)
-        for r in rs:
-            same_place = twins[(round(r['x'], 1), round(r['y'], 1), r['dur'])]
-            if len(same_place) == 2:
-                # one rest printed for each voice at the same place (Capella)
-                r['voice'] = same_place.index(r) + 1
+            # two rests at one x are one per voice: the upper one is voice 1 (one above the other,
+            # or the same rest printed twice at one place: Capella)
+            pair = [r2 for r2 in rs if abs(r2['x'] - r['x']) < 0.5 * sp]
+            if len(pair) == 2:
+                pair.sort(key=lambda r2: r2['y'])
+                r['voice'] = 1 + next(i for i, r2 in enumerate(pair) if r2 is r)
                 continue
             # a rest where one voice has a chord is the other voice's; else its height tells
             other = {getattr(ch[0], 'voice', 1) for ch in chs if abs(ch[0].x - r['x']) < 0.5 * sp}

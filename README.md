@@ -35,6 +35,8 @@ ungrave score.pdf                    # writes score.mxl
 ungrave score.pdf -o out.musicxml    # plain (uncompressed) MusicXML, or another name
 ungrave score.pdf -p 1-2             # only pages 1 to 2
 ungrave score.pdf --source finale    # don't guess the source program
+ungrave score.pdf --proof            # also writes score.proof.pdf, to check the result
+ungrave score.pdf --no-breaks        # let the notation program lay the score out anew
 ```
 
 Open the resulting `.mxl` file (compressed MusicXML) in MuseScore, Sibelius, Finale, Dorico or any
@@ -43,6 +45,18 @@ program that reads MusicXML.
 The program that made the PDF is detected automatically; `--source` (`-s`) overrides it. With
 `-p`, the whole PDF is still read (for time signatures, part names and ties across pages), but
 only the requested pages are written.
+
+ungrave never replaces a file it didn't write: if `score.mxl` already exists (for example the
+MusicXML exported with the PDF), it stops and asks for another name (`-o`), or `--force`.
+
+The result keeps the PDF's line and page breaks, so that it opens looking like the original.
+`--no-breaks` leaves them out, for a new layout (other page size, larger staves, parts). Use it too
+when the result lays out badly: a notation program may need more room than the original's program
+for the same measures, and then splits systems and pushes pages.
+
+`--proof` writes a PDF to check the result with: each page of the original, with the places
+that raised a warning marked in red, next to the same page rendered from the result, and the
+page's warnings listed below.
 
 ### Warnings
 
@@ -76,7 +90,8 @@ to the places worth checking in the result.
   breath marks, with their placement above or below the staff
 - Text expressions, dashed text lines ("rit. - - -"), rehearsal marks, metronome marks
 - Title, subtitle, composer, lyricist and arranger from the page-1 header
-- Page size, margins and staff size, so that the result opens with a layout close to the PDF
+- Page size, margins, staff size, line and page breaks, and staves hidden in some systems, so that
+  the result opens with a layout close to the PDF
 
 ## Current limits
 

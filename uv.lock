@@ -1971,10 +1971,6 @@ dependencies = [
     { name = "music21", version = "10.5.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "pymupdf", version = "1.28.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "pymupdf", version = "2.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-]
-
-[package.optional-dependencies]
-render = [
     { name = "verovio" },
 ]
 
@@ -1987,9 +1983,8 @@ dev = [
 requires-dist = [
     { name = "music21", specifier = ">=9.1" },
     { name = "pymupdf", specifier = ">=1.24" },
-    { name = "verovio", marker = "extra == 'render'", specifier = ">=4.0" },
+    { name = "verovio", specifier = ">=4.0" },
 ]
-provides-extras = ["render"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=9.2.0" }]
