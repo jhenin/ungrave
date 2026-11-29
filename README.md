@@ -1,26 +1,18 @@
-# pdf2musicxml
+# ungrave
 
-Convert vector PDF scores to **MusicXML** without optical recognition.
+Convert vector PDF scores to **MusicXML** without optical recognition, by reversing the engraving process.
 
 PDFs exported from notation programs are vector files. Notes, clefs and accidentals are
 characters of an embedded music font placed at exact coordinates, and staff lines, stems, beams,
-ties and hairpins are vector paths. This tool reads those glyphs and paths directly, with PyMuPDF,
-and rebuilds the notation from them. Nothing is rasterized. Pitches come exactly from staff
-positions, and rhythms from notehead types, beams, flags, dots and tuplet numbers. The result is
-written through music21.
+ties and hairpins are vector paths.
+Music OCR tools (OMR) rasterize the vector file and then decode it using image recognition technology.
+ungrave reads those glyphs and paths directly from the PDF and rebuilds the notation from them.
+This is a much simpler task that runs quickly on any computer.
 
-Each source program has its own backend, because every program draws differently. Currently supported:
-
-| backend     | source program | how it is recognised |
-|-------------|----------------|----------------------|
-| `encore`    | Encore | a music font with the Sonata character mapping that draws the staff lines as glyphs |
-| `musescore` | MuseScore 4 | creator metadata, or a SMuFL music font (Leland, Bravura) with vector staff lines |
-| `finale`    | Finale | Finale creator or a `.musx`/`.mus` title, and Maestro noteheads |
-| `sibelius`  | Sibelius (7.5 and 2022+) | the Opus / OpusStd music font |
-| `capella`   | Capella | a `.cap`/`.capx` title, or Capella as creator or producer |
-
+Each source program has its own backend, because every program draws slightly differently.
+Currently supported: Capella, Encore, Finale, MuseScore, and Sibelius.
 The backend is detected automatically from the PDF, or chosen with `--source`. The PDF must come
-straight from the notation program (exported, or printed to a PDF printer). A scanned score has no
+straight from the notation program (exported, or printed to a PDF printer): a scanned score has no
 glyphs to read.
 
 ## Install
@@ -33,10 +25,10 @@ pip install -e '.[render]'  # optional: verovio, for scripts/render.py
 ## Use
 
 ```sh
-pdf2musicxml score.pdf                    # writes score.musicxml
-pdf2musicxml score.pdf -o out.musicxml -p 1-2
-pdf2musicxml score.pdf --source finale
-python -m pdf2musicxml score.pdf
+ungrave score.pdf                    # writes score.musicxml
+ungrave score.pdf -o out.musicxml -p 1-2
+ungrave score.pdf --source finale
+python -m ungrave score.pdf
 ```
 
 With `-p`, the whole PDF is still read (for time signatures, part names and ties across pages),
@@ -124,7 +116,7 @@ The Encore backend has no freely distributable reference score yet.
 
 ## How it works, and adding a backend
 
-- `src/pdf2musicxml/__init__.py`: the `BACKENDS` registry, `detect()` and `convert()`.
+- `src/ungrave/__init__.py`: the `BACKENDS` registry, `detect()` and `convert()`.
 - `vector.py`: the reading pipeline for PDFs with vector staff lines, stems and barlines and a music
   font. A backend describes its program with a font profile (`vector.profile(...)`): glyph tables
   (noteheads, rests, clefs, accidentals...), how characters are decoded, and hooks for the program's
@@ -144,7 +136,7 @@ For a program that draws its staves as vector lines, this is usually a profile f
 
 ## License
 
-pdf2musicxml is free software, released under the GNU General Public License, version 3 or
+ungrave is free software, released under the GNU General Public License, version 3 or
 (at your option) any later version. See [LICENSE](LICENSE).
 
 ## Credits

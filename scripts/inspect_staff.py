@@ -11,8 +11,8 @@ import sys
 
 import pymupdf
 
-from pdf2musicxml import BACKENDS, detect, vector
-from pdf2musicxml import encore as E
+from ungrave import BACKENDS, detect, vector
+from ungrave import encore as E
 
 
 def main():

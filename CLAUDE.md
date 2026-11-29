@@ -1,4 +1,4 @@
-# pdf2musicxml
+# ungrave
 
 Converts **vector** PDF scores to MusicXML by reading the music-font glyphs and vector paths
 directly (PyMuPDF). There is deliberately **no OCR or rasterization**; that is the point of the
@@ -7,22 +7,22 @@ project. Output goes through music21. One backend per source program: `encore`, 
 
 ## Layout
 
-- `src/pdf2musicxml/__init__.py`: `BACKENDS` registry, `detect()`, `convert()` dispatch.
-- `src/pdf2musicxml/common.py`: program-independent parts: `Note`/`Staff`/`Beam`, `build` (measure
+- `src/ungrave/__init__.py`: `BACKENDS` registry, `detect()`, `convert()` dispatch.
+- `src/ungrave/common.py`: program-independent parts: `Note`/`Staff`/`Beam`, `build` (measure
   assembly from per-staff dicts), beam types, tuplets, lyric DP, hairpins, `fix_ties`, `to_music21`
   (voices, multi-staff parts), `write_musicxml` (credits). Tolerances there are Encore's; functions taking
   `u` scale them (u = staff space/4).
-- `src/pdf2musicxml/encore.py`: the Encore backend: reads its glyph-drawn staves, stems and arcs itself;
+- `src/ungrave/encore.py`: the Encore backend: reads its glyph-drawn staves, stems and arcs itself;
   shares staff labels and hidden staves (`vector.assign_parts`/`fill_hidden`/`part_groups`) and `common`.
-- `src/pdf2musicxml/vector.py`: the reading pipeline for PDFs with vector staff lines, stems and barlines
+- `src/ungrave/vector.py`: the reading pipeline for PDFs with vector staff lines, stems and barlines
   and a music font (`read_page` ... `parse_page`/`parse_staff`, arcs, lyrics, labels, hidden staves,
   braces/groups, `layer_voices`, the generic `convert`). Its functions take a font profile `fnt`:
   `vector.BASE` holds the defaults of every attribute (glyph tables, hooks, conventions; see the comments
   there), `vector.profile(base, **changes)` makes one.
-- `src/pdf2musicxml/musescore.py`, `finale.py`, `sibelius.py`, `capella.py`: thin backends: a profile
+- `src/ungrave/musescore.py`, `finale.py`, `sibelius.py`, `capella.py`: thin backends: a profile
   (`PROFILE`: SMuFL, Maestro, Opus, Capella), its hooks, `detect`, `convert` (= `vector.convert`).
 - Boundary: `vector` reads PDFs into per-staff dicts; `common` builds measures and writes MusicXML.
-- `src/pdf2musicxml/cli.py`: `pdf2musicxml score.pdf [-o out] [-p 1-3] [-s <backend>]`.
+- `src/ungrave/cli.py`: `ungrave score.pdf [-o out] [-p 1-3] [-s <backend>]`.
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
 - `scripts/inspect_staff.py`: dumps chords (with voices), rests, leftover glyphs and beams for one staff
   (any backend).
@@ -37,7 +37,7 @@ project. Output goes through music21. One backend per source program: `encore`, 
   files (this one included); notes about them go in `CLAUDE.local.md`.
 
 Environment: `.venv` made with uv, package installed in editable mode with the `[render]` extra.
-Run things with `.venv/bin/python`, `.venv/bin/pdf2musicxml`.
+Run things with `.venv/bin/python`, `.venv/bin/ungrave`.
 
 ## Reference scores and verification loop
 

@@ -3,7 +3,7 @@ requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "pdf2musicxml"
+name = "ungrave"
 version = "0.1.0"
 description = "Convert vector PDF scores to MusicXML by reading glyphs and paths (no OCR); Encore, MuseScore, Finale, Sibelius and Capella backends"
 readme = "README.md"
@@ -21,7 +21,7 @@ dependencies = [
 render = ["verovio>=4.0"]
 
 [project.scripts]
-pdf2musicxml = "pdf2musicxml.cli:main"
+ungrave = "ungrave.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

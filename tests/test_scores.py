@@ -41,7 +41,7 @@ class Base:
 
     @classmethod
     def setUpClass(cls):
-        from pdf2musicxml import convert, detect
+        from ungrave import convert, detect
         cls.backend = detect(str(cls.PDF))
         cls.tmp = tempfile.TemporaryDirectory()
         cls.out = pathlib.Path(cls.tmp.name) / "out.musicxml"
