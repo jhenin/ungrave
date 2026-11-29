@@ -4,6 +4,9 @@ __pycache__/
 *_render/
 *.musicxml
 *.pdf
+# the reference scores (PDF + the .mxl exported with it) are versioned; generated proofs are not
+!tests/*.pdf
+tests/*.proof.pdf
 *.swp
 *.swo
 *~
