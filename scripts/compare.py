@@ -1,7 +1,7 @@
 """Compare a converted MusicXML file with a reference score (MusicXML or .mxl), measure by measure.
 
 Usage: python scripts/compare.py converted.musicxml reference.mxl [-v]
-Compares, per part and measure: time signature, key, and the sequence of notes/rests with their
+Compares, per part and measure: time signature in force, key, and the sequence of notes/rests with their
 pitches, durations, ties and lyrics (voices one after the other, in a canonical order; hidden rests
 are skipped); and the slurs of each part (start/end measure and offset). Prints the differences and a summary.
 """
@@ -58,11 +58,14 @@ def compare(converted, reference, verbose=False, ignore=()):
             else:
                 bad += 1
                 out.append(f"  slurs (measure, offset)->(measure, offset) differ:\n    {sx}\n    {sy}")
+        cur1 = cur2 = None
         for m1, m2 in zip(mx, my):
             total += 1
             e1, e2 = events(m1), events(m2)
-            t1 = [t.ratioString for t in m1.recurse().getElementsByClass('TimeSignature')]
-            t2 = [t.ratioString for t in m2.recurse().getElementsByClass('TimeSignature')]
+            # the time signature in force (a repeated one, printed or not, carries no information)
+            cur1 = ([t.ratioString for t in m1.recurse().getElementsByClass('TimeSignature')] or [cur1])[-1]
+            cur2 = ([t.ratioString for t in m2.recurse().getElementsByClass('TimeSignature')] or [cur2])[-1]
+            t1, t2 = cur1, cur2
             if e1 != e2 or t1 != t2:
                 if (i, m2.number) in ignore:
                     out.append(f"  m{m2.number}: known difference, ignored")

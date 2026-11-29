@@ -53,6 +53,17 @@ class Beam:
 
     def ymid_at(self, x):
         """Vertical centre of the polygon at abscissa x."""
+        ys = self._ys_at(x)
+        if not ys:
+            return (self.y0 + self.y1) / 2
+        return (min(ys) + max(ys)) / 2
+
+    def thickness_at(self, x):
+        """Vertical extent of the polygon at abscissa x (a steep beam's box is much taller)."""
+        ys = self._ys_at(x)
+        return max(ys) - min(ys) if ys else self.height
+
+    def _ys_at(self, x):
         ys = []
         n = len(self.pts)
         for i in range(n):
@@ -61,9 +72,7 @@ class Beam:
                 continue
             if min(ax, bx) - 0.01 <= x <= max(ax, bx) + 0.01:
                 ys.append(ay + (by - ay) * (x - ax) / (bx - ax))
-        if not ys:
-            return (self.y0 + self.y1) / 2
-        return (min(ys) + max(ys)) / 2
+        return ys
 
 
 class Note:
@@ -424,7 +433,12 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             vids = sorted({voice_of(k_, o_) for k_, _, o_ in ev}) or [1]
             multi = len(vids) > 1
             totals = {}
-            first_t = []  # (x, onset) of the first voice's events
+            # the timeline comes from the fullest voice (voice 1 may be a few sparse notes, Capella); the
+            # other voices are placed on it by x
+            raw = {v: sum((o['dur'] if k_ == 'r' else o[0].dur) for k_, _, o in ev if voice_of(k_, o) == v) for v in vids}
+            ref_v = max(vids, key=lambda v: (raw[v], -v))
+            first_t = []  # (x, onset) of the reference voice's events
+            voices_ = {}
 
             def hidden_rest(C, at, dur):
                 # in note values MusicXML can write (whole, dotted half, half...), largest first
@@ -436,13 +450,13 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                     r_.style.hideObjectOnPrint = True
                     C.insert(float(at), r_)
                     at, dur = at + q, dur - q
-            for vi in vids:
+            for vi in [ref_v] + [v for v in vids if v != ref_v]:
                 C = stream.Voice(id=str(vi)) if multi else M
                 vev = [e for e in ev if voice_of(e[0], e[2]) == vi]
                 total = F(0)
                 only_rest = len(vev) == 1 and vev[0][0] == 'r' and (not multi or vev[0][2]['dur'] >= mlen)
                 for kind, x, obj in vev:
-                    if vi != vids[0]:
+                    if vi != ref_v:
                         # a later voice may start after the measure start or pause (Finale layers: hidden
                         # rests): its onset is that of the first voice's event at the same x, if any
                         near_ = [p_ for p_ in first_t if abs(p_[0] - x) < 8]
@@ -522,22 +536,24 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                                 sl = spanner.Slur(n)
                                 p.insert(0, sl)
                                 open_slurs.append(sl)
-                    if vi == vids[0]:
-                        # texts and dynamics go with the first voice's timeline
+                    if vi == ref_v:
+                        # texts and dynamics go with the reference voice's timeline
                         while words_list and words_list[0][0] <= x + 8:
                             M.insert(float(total), _text_element(words_list.pop(0), expressions, tempo, duration))
                         while dyn_list and dyn_list[0][0] <= x + 8:
                             M.insert(float(total), _dynamic(dyn_list.pop(0), dynamics))
                     C.insert(float(total), n)
                     xt.append((x, total))
-                    if vi == vids[0]:
+                    if vi == ref_v:
                         first_t.append((x, total))
                     total += F(n.quarterLength).limit_denominator(64)
                 totals[vi] = total
                 if multi:
                     if total < mlen:
                         hidden_rest(C, total, mlen - total)
-                    M.insert(0, C)
+                    voices_[vi] = C
+            for vi in sorted(voices_):
+                M.insert(0, voices_[vi])
             total = max(totals.values()) if multi else totals[vids[0]]
             # marks between notes (hairpin ends, dynamics after the last note): time offset
             # interpolated from x between event onsets / barlines
@@ -565,7 +581,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             for vi, tv in totals.items():
                 # a voice may stop early or start late (Finale layers, Sibelius voices, padded with hidden
                 # rests): an error when no voice fills the measure, or when one is overfull
-                if tv > mlen or (tv != mlen and not full and vi == vids[0]):
+                if tv > mlen or (tv != mlen and not full and vi == ref_v):
                     vev = [(k, round(x)) for k, x, o in ev if voice_of(k, o) == vi]
                     log(f"{m['where']} {names[pi]} m{mn}: duration {tv} != {mlen}"
                         f"{f' (voice {vi})' if multi else ''}  events={vev}")

@@ -19,6 +19,9 @@ from .common import (Glyph, Beam, near, set_beam_types, apply_tuplet, align_lyri
                      build, single_voice_runs, fix_ties, to_music21, write_musicxml, page_layout)
 
 C_CLEF_BY_LINE = {1: 'soprano', 2: 'mezzo', 3: 'alto', 4: 'tenor', 5: 'baritone'}
+# MusicXML dynamics
+VALID_DYNAMICS = {'pppppp', 'ppppp', 'pppp', 'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'ffff', 'fffff', 'ffffff',
+                  'fp', 'fz', 'pf', 'rf', 'rfz', 'sf', 'sfp', 'sfpp', 'sfz', 'sfzp', 'sffz', 'n'}
 
 # Defaults of a font profile: the glyph tables of a music font and the drawing conventions of a program.
 BASE = types.SimpleNamespace(
@@ -27,12 +30,18 @@ BASE = types.SimpleNamespace(
     ARTIC={}, DYN={}, IGNORED=set(), MET_NOTES={}, MET_DOT='\0',
     BRACE_GLYPHS='',     # brace/bracket glyphs joining the staves of a system
     CLEF8='',            # glyph of a separate '8' under a clef (octave clef)
+    LYRIC_DASH_HYPHEN=False,  # a syllable ending in '-' is hyphenated (Capella); else the '-' is text (MuseScore)
+    TEXT_SYMBOLS=None,   # regex: text spans made only of symbols set in a text font (e.g. dynamics letters)
+    TEXT_SYMBOL_MAP={},  # their characters -> characters of the tables
+    TEXT_SYMBOL_FONT='(text symbols)',  # the font name given to them
+    DOT_IN_BOX=None,     # (left, right) of the drawn dot, in font sizes left of its box's right end (Capella)
     BRACE_HEIGHT=None,   # brace glyph height / font size, origin at its bottom (None: use the glyph bbox)
     DYN_EXTRA='',        # glyphs that may be part of a dynamic run without naming it (e.g. parentheses)
     decode=None,         # (glyph character, font name) -> character of the tables (None: as is)
     extra_fonts=(),      # names of other fonts whose glyphs are music symbols too
+    music_fonts_by_heads=0,  # n > 0: also every font with at least n noteheads (font names vary per PDF)
     text_tuplets=True,   # italic digits that aren't measure numbers are tuplet numbers
-    verticals=None,      # (vl, staves, sp, mus) -> (stems, barlines); None: barlines are thicker lines
+    verticals=None,      # (vl, staves, sp, mus, fnt) -> (stems, barlines); None: barlines are thicker lines
     voices=None,         # (st, sdata, sp, log, where) -> assign 'voice' to chords/rests; None: one voice
     dyn_above_bias=0,    # a dynamic goes to the nearest staff, the one above it counting this many sp nearer
     text_filter=None,    # text span -> False to drop it (e.g. symbols of another font)
@@ -63,9 +72,10 @@ class Arc:
     """A tie or slur: filled lens shape; (xa, ya) and (xb, yb) are its two tips."""
 
     def __init__(self, d):
-        it = d["items"]
-        p0, p1 = it[0][1], it[0][-1]
-        a, b = (p0, p1) if p0.x <= p1.x else (p1, p0)
+        # the tips: leftmost and rightmost on-curve points (the shape may start with a short end cap,
+        # Capella; control points are left out, they can reach beyond the tips)
+        pts = [p for it in d["items"] for p in (it[1], it[-1]) if hasattr(p, 'x')]
+        a, b = min(pts, key=lambda p: p.x), max(pts, key=lambda p: p.x)
         self.xa, self.ya, self.xb, self.yb = a.x, a.y, b.x, b.y
         self.rect = d["rect"]
 
@@ -104,10 +114,42 @@ def read_page(page, fnt):
                                   flags=s["flags"],
                                   chars=[(c["c"], c["origin"][0], c["bbox"][2]) for c in s["chars"]]))
                 for c in s["chars"]:
-                    glyphs.append(Glyph(fnt.decode(c["c"], s["font"]) if fnt.decode else c["c"], c["origin"][0], c["origin"][1], s["size"], s["font"], c["bbox"]))
+                    ch = fnt.decode(c["c"], s["font"]) if fnt.decode else c["c"]
+                    x, bb = c["origin"][0], c["bbox"]
+                    if fnt.DOT_IN_BOX and ch == fnt.DOT:
+                        # the dot is drawn at the right end of a wide box whose origin is at the note
+                        x = bb[2] - fnt.DOT_IN_BOX[0] * s["size"]
+                        bb = (x, bb[1], bb[2] - fnt.DOT_IN_BOX[1] * s["size"], bb[3])
+                    glyphs.append(Glyph(ch, x, c["origin"][1], s["size"], s["font"], bb))
+    if fnt.TEXT_SYMBOLS:
+        # symbols set as text (dynamics letters in a text font: Capella, Sibelius's OpusText): glyphs
+        tsym = re.compile(fnt.TEXT_SYMBOLS)
+        for s in spans:
+            if tsym.match(s["text"].strip()) and s["font"] not in fnt.extra_fonts:
+                s["symbols"] = True
+                for c, x, xe in s["chars"]:
+                    if c.strip():
+                        glyphs.append(Glyph(fnt.TEXT_SYMBOL_MAP.get(c, c), x, s["y"], s["size"], fnt.TEXT_SYMBOL_FONT,
+                                            (x, s["y"] - s["size"], xe, s["y"])))
     musfont = music_font(glyphs, fnt)
-    mus = [g for g in glyphs if g.font == musfont or g.font in fnt.extra_fonts]
-    texts = [s for s in spans if s["font"] != musfont and s["font"] not in fnt.extra_fonts and s["text"].strip()
+    extra = set(fnt.extra_fonts)
+    if fnt.music_fonts_by_heads:
+        # every font with noteheads is a music font (Capella: one subset font per staff size)
+        heads = collections.Counter(g.font for g in glyphs if g.c in fnt.NOTEHEADS)
+        extra |= {f for f, n in heads.items() if n >= fnt.music_fonts_by_heads}
+    extra.add(fnt.TEXT_SYMBOL_FONT)
+    mus, seen = [], set()
+    for g in glyphs:
+        if g.font == musfont or g.font in extra:
+            # a symbol drawn twice at one place (Capella: clef, key and time of the piano staves) is one
+            # symbol; a notehead or rest drawn twice belongs to two voices (Finale, Capella)
+            k = (g.c, round(g.x, 2), round(g.y, 2))
+            if g.c not in fnt.NOTEHEADS and g.c not in fnt.RESTS and k in seen:
+                continue
+            seen.add(k)
+            mus.append(g)
+    texts = [s for s in spans if s["font"] != musfont and s["font"] not in extra and s["text"].strip()
+             and not s.get("symbols")
              and (not fnt.text_filter or fnt.text_filter(s))]
     hl, vl, beams, arcs, boxes, hooks, dashed, squares = [], [], [], [], [], [], [], []
     for d in page.get_drawings():
@@ -133,6 +175,15 @@ def read_page(page, fnt):
                 elif it[0] in ('re', 'qu'):
                     boxes.append(d["rect"])
         elif 'f' in d["type"] and d.get("fill") == (0.0, 0.0, 0.0):
+            r = d["rect"]
+            if kinds == {'re'} and len(d["items"]) == 1 and min(r.width, r.height) < 0.8 \
+                    and max(r.width, r.height) > 4 * min(r.width, r.height):
+                # a thin filled rectangle is a line (Capella stems and barlines)
+                if r.height > r.width:
+                    vl.append(((r.x0 + r.x1) / 2, r.y0, r.y1, r.width))
+                else:
+                    hl.append((r.x0, r.x1, (r.y0 + r.y1) / 2, r.height))
+                continue
             if 'c' in kinds:
                 arcs.append(Arc(d))
             elif kinds <= {'l', 're', 'qu'}:
@@ -217,7 +268,8 @@ def find_staves(hl):
                 run.append(nxt)
             if len(run) == 5:
                 used.update(run)
-                staves.append(MStaff(lines[run[-1]][2], x0, x1, sp))
+                # the staff space over the four gaps (one gap alone carries the rounding of the lines)
+                staves.append(MStaff(lines[run[-1]][2], x0, x1, (lines[run[-1]][2] - lines[run[0]][2]) / 4))
                 break
     staves.sort(key=lambda s: s.yb)
     return staves
@@ -321,7 +373,7 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
     stem_w = collections.Counter(round(w, 2) for x, y0, y1, w in vl if y1 - y0 < 4.5 * sp).most_common(1)
     stem_w = stem_w[0][0] if stem_w else 0.1 * sp
     if fnt.verticals:
-        stems, barls = fnt.verticals(vl, staves, sp, mus)
+        stems, barls = fnt.verticals(vl, staves, sp, mus, fnt)
     else:
         stems = [v for v in vl if v[3] <= stem_w + 0.05 and v[2] - v[1] > 1.5 * sp]
         barls = [v for v in vl if v[3] > stem_w + 0.05]
@@ -330,16 +382,29 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
     for t in texts:
         t['kind'] = None
     top_staff, bottom_staff = staves[0], staves[-1]
+
+    def header_aligned(t):
+        return abs((t['x0'] + t['x1']) / 2 - P['width'] / 2) < 0.05 * P['width'] \
+            or t['x1'] > top_staff.x1 - 2 * sp or t['x1'] < top_staff.x0
     for t in texts:
         near_st = min(staves, key=lambda s: abs(s.center - t['y']))
         if t['x1'] < near_st.x0 + 0.5 and near_st.top - 2 * sp <= t['y'] <= near_st.yb + 3 * sp:
             t['kind'] = 'label'
             t['label_staff'] = near_st
-        elif t['y'] < top_staff.top - 5 * sp:
+        elif t['y'] < top_staff.top - 6 * sp or (t['y'] < top_staff.top - 2.5 * sp and header_aligned(t)):
+            # the header: well above the first staff, or a little above it but laid out like a header line
+            # (centred on the page, flush right, or left of the staves), unlike a tempo mark over the music
             t['kind'] = 'header'
         elif t['text'].strip().isdigit() and t['flags'] & 2:
             # italic digits: measure number at the start of a system, else a tuplet number
             t['kind'] = 'measure-number' if t['x0'] < near_st.x0 + 2 * sp or not fnt.text_tuplets else 'tuplet'
+    # a line right under a header line, aligned with it, continues it ("(1833-97)" under the composer)
+    for t in sorted(texts, key=lambda t: t['y']):
+        if t['kind'] is None and t['y'] < top_staff.top and any(
+                h['kind'] == 'header' and 0 < t['y'] - h['y'] <= 1.5 * h['size']
+                and min(abs(t['x0'] - h['x0']), abs(t['x1'] - h['x1']),
+                        abs(t['x0'] + t['x1'] - h['x0'] - h['x1']) / 2) < sp for h in texts):
+            t['kind'] = 'header'
     # lyrics: text in the band below a staff, in the dominant (font, size) of such bands
     band = {}
     for sys_ in systems:
@@ -408,7 +473,7 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
         for pi, st in enumerate(system):
             gs = sorted(by_staff[id(st)], key=lambda g: g.x)
             # a staff of another size (e.g. a smaller one) is read with its own staff space
-            ssp = st.sp if abs(st.sp - sp) > 0.05 * sp else sp
+            ssp = st.sp if abs(st.sp - sp) > 0.02 * sp else sp
             sdata = parse_staff(st, gs, stems, barls, beams, ssp, hsize, where, log, fnt)
             sdata.update(page=pageno, sysno=si, staff=st, glyphs=gs)
             if fnt.voices:
@@ -470,6 +535,9 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
             if not r:
                 continue
             name = "".join(fnt.DYN[g.c] for g in r)
+            if name not in VALID_DYNAMICS:
+                log(f"{where}: dynamic {name!r} at x{r[0].x:.0f} not recognised; ignored")
+                continue
             st = min(system, key=lambda s: s.dist(r[0].y) - (fnt.dyn_above_bias * s.sp if s.yb < r[0].y else 0))
             sd = next(d for d in sysdata if d['staff'] is st)
             sd['dyn'].append((r[0].x, name, 'above' if r[0].y < st.center else 'below'))
@@ -534,7 +602,7 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
                    system, sysdata, sp, where, log)
         # lyrics
         for st, sd in zip(system, sysdata):
-            lyrics_for_staff(st, sd, [t for t in texts if t.get('staff') is st], P['hl'], sp, where, log)
+            lyrics_for_staff(st, sd, [t for t in texts if t.get('staff') is st], P['hl'], sp, where, log, fnt)
         # expressions, rehearsal marks, tempo (texts nearest to this system): to the staff below them
         for sd in sysdata:
             sd['words'] = []
@@ -551,6 +619,8 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
             if t['kind'] == 'tempo':
                 x0, label, extra = t['tempo']
                 sd['words'].append((x0, label, 'tempo', extra))
+            elif t['boxed'] and t['text'].strip().isdigit():
+                pass  # a measure number in a box (Capella), not a rehearsal mark
             elif t['boxed']:
                 sd['words'].append((t['x0'], t['text'].strip(), 'rehearsal'))
             else:
@@ -811,11 +881,21 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
             hy = max(h.y for h in ch) if d < 0 else min(h.y for h in ch)
             ylo, yhi = min(hy, ye) - 0.5 * sp, max(hy, ye) + 0.5 * sp
             for r in beams:
-                if r.x0 - 0.5 <= sx <= r.x1 + 0.5 and r.height < 3 * sp:
+                if r.x0 - 0.5 <= sx <= r.x1 + 0.5 and r.thickness_at(min(max(sx, r.x0), r.x1)) < 3 * sp:
                     ym = r.ymid_at(min(max(sx, r.x0), r.x1))
                     if ylo <= ym <= yhi and abs(ym - ye) < 3.5 * sp:
                         ch_beams.append(r)
             ch_beams.sort(key=lambda r: -d * r.ymid_at(min(max(sx, r.x0), r.x1)))
+            # beams start at the stem's tip and stack toward the head: one crossing the stem further
+            # in belongs to another stem at the same x (two voices)
+            kept, prev = [], ye
+            for r in ch_beams:
+                ym = r.ymid_at(min(max(sx, r.x0), r.x1))
+                if abs(ym - prev) > 1.5 * sp:
+                    break
+                kept.append(r)
+                prev = ym
+            ch_beams = kept
             nbeam = len(ch_beams)
             for g in gs:
                 if g.c in fnt.FLAGS and abs(g.x - sx) < 1 and abs(g.y - ye) < 1.5 * sp:
@@ -828,6 +908,19 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
             h.beams, h.dur, h.chord = nbeam, dur, ch
             h.beam_rects = ch_beams
             h.beam_types = []
+            h.flag_beams = nbeam if not ch_beams else 0
+    # a long beam reaching a single chord of this staff belongs to another staff (a stem of this staff
+    # ending on a beam of the next one, Capella)
+    usage = collections.Counter(id(r) for ch in chords for r in ch[0].beam_rects)
+    for ch in chords:
+        lone = [r for r in ch[0].beam_rects if usage[id(r)] == 1 and r.x1 - r.x0 > 2.5 * sp]
+        if lone:
+            rects = [r for r in ch[0].beam_rects if r not in lone]
+            nbeam = max(len(rects), ch[0].flag_beams)
+            dots = max(h.dots for h in ch)
+            dur = common.BASE_DUR[ch[0].kind] / (2 ** nbeam) * (2 - F(1, 2 ** dots))
+            for h in ch:
+                h.beams, h.dur, h.beam_rects = nbeam, dur, rects
     set_beam_types(chords)
     # articulations: glyph horizontally aligned with a chord; breath marks after the preceding chord
     for g in gs:
@@ -882,6 +975,20 @@ def match_arcs(arcs, system, sysdata, sp, where, log):
             return getattr(ch[0], 'voice', 1)
         # with several voices, chords at the same x are told apart by height
         wy = 0.3 if len({vo(ch) for ch in chords}) > 1 else 0
+
+        def tie_targets(L_, a):
+            """Chords a tie from L_ may end on: the next chord of its voice (near the arc end); with
+            several voices also another voice's chord at the very next onset."""
+            same_v = [ch for ch in ordered if vo(ch) == vo(L_)]
+            i = same_v.index(L_)
+            nxt = [same_v[i + 1]] if i + 1 < len(same_v) else []
+            if not wy:
+                return [ch for ch in nxt if abs(cx(ch) - a.xb) < 3 * sp]
+            nxt_own = cx(nxt[0]) if nxt else float('inf')
+            nxt_any = min((cx(ch) for ch in ordered if cx(ch) > cx(L_) + 0.5), default=float('inf'))
+            return [ch for ch in nxt if abs(cx(ch) - a.xb) < 3 * sp] + [
+                ch for ch in ordered if vo(ch) != vo(L_) and cx(L_) + 0.5 < cx(ch) <= min(nxt_own, nxt_any + 0.5 * sp) + 0.5
+                and abs(cx(ch) - a.xb) < 3 * sp]
         # chord at each end: nearest by x (tips are near the head or its stem)
         L = min(chords, key=lambda ch: abs(cx(ch) - a.xa) + wy * min(abs(h.y - a.ya) for h in ch))
         R = min(chords, key=lambda ch: abs(cx(ch) - a.xb) + wy * min(abs(h.y - a.yb) for h in ch))
@@ -919,30 +1026,25 @@ def match_arcs(arcs, system, sysdata, sp, where, log):
         if L is R:
             log(f"{where}: arc {a.xa:.0f}-{a.xb:.0f} starts and ends on one chord")
             continue
-        # tie: R is the chord right after L (in its voice) and shares a pitch near the arc ends
-        same_v = [ch for ch in ordered if vo(ch) == vo(L)]
-        i = same_v.index(L)
-        targets = [same_v[i + 1]] if i + 1 < len(same_v) else []
-        if wy:
-            # several voices: the chord nearest to the arc end may be the other voice's; the note tied
-            # to may also be in another voice (two-voice chord of stemless notes)
-            nxt_own = cx(same_v[i + 1]) if i + 1 < len(same_v) else float('inf')
-            targets = [ch for ch in targets if abs(cx(ch) - a.xb) < 3 * sp] + [
-                ch for ch in ordered if vo(ch) != vo(L) and cx(L) + 0.5 < cx(ch) <= nxt_own + 0.5
-                and abs(cx(ch) - a.xb) < 3 * sp]
-        elif targets and targets[0] is not R:
-            targets = []
+        # tie: a level arc from a notehead to the notehead of the same pitch in the next chord (of its
+        # voice), each end at its own notehead (the one of its chord nearest to it); when two voices
+        # have a chord where the arc starts, either may hold the tie
         tied = False
-        for T in targets:
-            same = [(x, y) for x in L for y in T if x.steps == y.steps and not x.tie_start]
-            if same:
-                x, y = min(same, key=lambda p: abs(p[0].y - a.ya) + abs(p[1].y - a.yb))
-                # (an arc between consecutive equal pitches is a tie, even when drawn high above the
-                # heads, e.g. on the stem side: Sibelius)
-                if abs(x.y - a.ya) < 2.5 * sp:
-                    x.tie_start = True
-                    y.tie_stop = True
-                    tied = True
+        if abs(a.ya - a.yb) < 0.5 * sp:
+            dmin = min(abs(cx(ch) - a.xa) for ch in chords)
+            starts = sorted((ch for ch in chords if abs(cx(ch) - a.xa) <= dmin + 0.5 * sp),
+                            key=lambda ch: min(abs(h.y - a.ya) for h in ch))
+            for L_ in starts:
+                for T in tie_targets(L_, a):
+                    x = min(L_, key=lambda h: abs(h.y - a.ya))
+                    y = min(T, key=lambda h: abs(h.y - a.yb))
+                    # (the arc may stand well above or below the heads, e.g. on the stem side: Sibelius)
+                    if x.steps == y.steps and not x.tie_start and abs(x.y - a.ya) < 2.5 * sp:
+                        x.tie_start = True
+                        y.tie_stop = True
+                        tied = True
+                        break
+                if tied:
                     break
         if tied:
             continue
@@ -988,7 +1090,7 @@ def resolve_open_arcs(parts):
                             h.slur_start += 1
 
 
-def lyrics_for_staff(st, sd, lt, hl, sp, where, log):
+def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
     """Syllables of each lyric line under this staff, aligned with the notes in order. Hyphens are short
     horizontal lines between syllables (a trailing '-' in the text also counts)."""
     rows = collections.defaultdict(list)
@@ -1029,8 +1131,9 @@ def lyrics_for_staff(st, sd, lt, hl, sp, where, log):
             # the text is kept as printed (a '-' typed in a syllable is part of it); hyphens drawn
             # by MuseScore between syllables are lines
             txt = "".join(c for c, _, _ in w)
-            syl.append(dict(text=txt, x0=w[0][1], x1=w[-1][2], cx=(w[0][1] + w[-1][2]) / 2,
-                            hy_after=False, v=vi))
+            dash = bool(fnt.LYRIC_DASH_HYPHEN and len(txt) > 1 and txt.endswith('-'))
+            syl.append(dict(text=txt[:-1] if dash else txt, x0=w[0][1], x1=w[-1][2], cx=(w[0][1] + w[-1][2]) / 2,
+                            hy_after=dash, v=vi))
         # hyphens typed as text (Finale): a token of only '-' between two syllables
         for s_ in [s_ for s_ in syl if set(s_['text']) == {'-'}]:
             i = syl.index(s_)
@@ -1251,6 +1354,7 @@ def layer_voices(st, sd, sp, log, where):
         two = any(abs(off(r)) > 1.5 for r in rs) or any(together(u, d) for u in ups for d in downs)
         if not two:
             continue
+        strong = set()  # chords whose voice comes from another chord at the same x
         for col in cluster([ch[0].x for ch in chs], 0.5 * sp):
             at = [ch for ch in chs if col[0] <= ch[0].x <= col[-1]]
             dirs = {ch[0].stem[2] if ch[0].stem else 0 for ch in at}
@@ -1258,13 +1362,36 @@ def layer_voices(st, sd, sp, log, where):
                 # two chords at one x with their stems the same way: the upper one is voice 1
                 at.sort(key=lambda ch: min(h.y for h in ch))
                 vs = [1, 2]
+                strong.update(id(ch) for ch in at)
             else:
                 vs = [(1 if ch[0].stem[2] < 0 else 2) if ch[0].stem else (1 if min(h.y for h in ch) < st.center else 2)
                       for ch in at]
+                if len(at) == 2:
+                    strong.update(id(ch) for ch in at)
             for ch, v in zip(at, vs):
                 for h in ch:
                     h.voice = v
+        # chords joined by a beam are one voice: the others follow a chord placed by its neighbour
+        groups = collections.defaultdict(list)
+        for ch in chs:
+            if ch[0].beam_rects:
+                groups[id(ch[0].beam_rects[0])].append(ch)
+        for g in groups.values():
+            vs = {getattr(ch[0], 'voice', 1) for ch in g if id(ch) in strong}
+            if len(vs) == 1:
+                v = vs.pop()
+                for ch in g:
+                    for h in ch:
+                        h.voice = v
+        twins = collections.defaultdict(list)
         for r in rs:
+            twins[(round(r['x'], 1), round(r['y'], 1), r['dur'])].append(r)
+        for r in rs:
+            same_place = twins[(round(r['x'], 1), round(r['y'], 1), r['dur'])]
+            if len(same_place) == 2:
+                # one rest printed for each voice at the same place (Capella)
+                r['voice'] = same_place.index(r) + 1
+                continue
             # a rest where one voice has a chord is the other voice's; else its height tells
             other = {getattr(ch[0], 'voice', 1) for ch in chs if abs(ch[0].x - r['x']) < 0.5 * sp}
             same = sorted((ch for ch in chs if ch[0].dur == r['dur']), key=lambda ch: (ch[0].x < r['x'], abs(ch[0].x - r['x'])))
@@ -1275,3 +1402,22 @@ def layer_voices(st, sd, sp, log, where):
                 r['voice'] = getattr(same[0][0], 'voice', 1)
             else:
                 r['voice'] = 2 if off(r) > 0.5 else 1
+
+
+def same_width_verticals(vl, staves, sp, mus, fnt):
+    """Stems and barlines when they have the same line width (Finale, Capella): a barline covers a whole
+    staff and has no notehead at either end."""
+    heads = [g for g in mus if g.c in fnt.NOTEHEADS]
+    stems, barls = [], []
+    for v in vl:
+        x, y0, y1, w = v
+        bar = any(st.x0 - 0.5 <= x <= st.x1 + 0.5 and y0 <= st.top + 0.2 * st.sp and y1 >= st.yb - 0.2 * st.sp
+                  for st in staves)
+        if bar and any((abs(x - g.x) < 0.8 or abs(x - g.bbox[2]) < 0.8)
+                       and (abs(g.y - y0) < 0.6 * sp or abs(g.y - y1) < 0.6 * sp) for g in heads):
+            bar = False
+        if bar:
+            barls.append(v)
+        elif y1 - y0 > 1.5 * sp:
+            stems.append(v)
+    return stems, barls

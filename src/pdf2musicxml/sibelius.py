@@ -26,6 +26,7 @@ def decode(c, font=None):
 OPUS = vector.profile(
     finale.MAESTRO, decode=decode, extra_fonts=('OpusSpecial',), BRACE_GLYPHS='{', BRACE_HEIGHT=1.0, CLEF8='⁸',
     verticals=None,  # barlines are thicker than stems
+    TEXT_SYMBOLS=r'^[pfmszr]+$',  # dynamics: letters of the text font OpusText
     text_filter=lambda s: s['font'] != 'OpusText' or s['text'].strip() not in ('', ' '))
 PROFILE = OPUS
 

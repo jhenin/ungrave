@@ -157,6 +157,32 @@ class TestNeueLiebeslieder(Base, unittest.TestCase):
                       r"unmatched arc start")   # slurs from one staff to another: not handled
 
 
+SCHLUSS = HERE / "Zum_schluss,_op.65_no.15_Brahms.pdf"
+
+
+@unittest.skipUnless(SCHLUSS.exists() and SCHLUSS.with_suffix(".mxl").exists(), "test score not present")
+class TestZumSchluss(Base, unittest.TestCase):
+    """Capella (CPDL), the same piece as TestNeueLiebeslieder: music font in anonymous subset fonts (one
+    per staff size), stems as filled rectangles, dots drawn at the right of their box, dynamics and
+    fermatas as text, a hyphen typed at the end of a syllable, two rests for two voices."""
+    PDF, REF = SCHLUSS, SCHLUSS.with_suffix(".mxl")
+    TOTAL, TITLE, BACKEND = 208, "Neue Liebeslieder", "capella"
+    # The reference keeps a syllable's hyphen as text ("Mu-", single) in the vocal measures listed
+    # here; Capella ties a whole chord, so the reference ties notes that continue nowhere (Piano m1,
+    # m9, m11, m15, m24, m25); its voice split of Piano II m24 differs; the last chord of Piano II is
+    # two stemless voices; a slur of Piano I m22 ends at the same note, moved by an eighth rest the
+    # reference has and the PDF doesn't print.
+    KNOWN = [(0, m) for m in (2, 4, 5, 6, 8, 11, 16, 17, 18, 19, 20, 21)] \
+        + [(1, m) for m in (3, 6, 7, 8, 11, 15, 16, 17, 18, 19, 20, 24)] \
+        + [(2, m) for m in (7, 8, 15, 16, 17, 18, 19, 22)] + [(3, m) for m in (8, 16, 17, 18, 19, 20)] \
+        + [(4, m) for m in (1, 9, 15)] + [(5, m) for m in (1, 9, 24)] + [(6, m) for m in (24, 26)] \
+        + [(7, 11), (7, 25), (4, 'slurs')]
+    KNOWN_WARNINGS = (r"m26: duration 6 != 9",  # as in the Sibelius engraving: a 6-beat last measure in 9/4
+                      r"m22: duration 17/2 != 9",  # an eighth rest the source doesn't print
+                      r"dynamic 's'",  # "sf" whose f isn't extractable text
+                      r"incomplete diminuendo hairpin", r"slur end without a start")
+
+
 # one test class per private reference pair
 for _pdf in sorted(PRIVATE.glob("*.pdf")):
     _ref = _pdf.with_suffix(".mxl")

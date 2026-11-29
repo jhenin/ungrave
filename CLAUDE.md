@@ -2,8 +2,8 @@
 
 Converts **vector** PDF scores to MusicXML by reading the music-font glyphs and vector paths
 directly (PyMuPDF). There is deliberately **no OCR or rasterization**; that is the point of the
-project. Output goes through music21. One backend per source program: `encore`, `musescore`, `finale`
-and `sibelius` so far, and the owner wants to add other sources later (Capella next).
+project. Output goes through music21. One backend per source program: `encore`, `musescore`, `finale`,
+`sibelius` and `capella` so far, and the owner wants to add other sources later.
 
 ## Layout
 
@@ -19,8 +19,8 @@ and `sibelius` so far, and the owner wants to add other sources later (Capella n
   braces/groups, `layer_voices`, the generic `convert`). Its functions take a font profile `fnt`:
   `vector.BASE` holds the defaults of every attribute (glyph tables, hooks, conventions; see the comments
   there), `vector.profile(base, **changes)` makes one.
-- `src/pdf2musicxml/musescore.py`, `finale.py`, `sibelius.py`: thin backends: a profile (`PROFILE`: SMuFL,
-  Maestro, Opus), its hooks, `detect`, `convert` (= `vector.convert` with the profile).
+- `src/pdf2musicxml/musescore.py`, `finale.py`, `sibelius.py`, `capella.py`: thin backends: a profile
+  (`PROFILE`: SMuFL, Maestro, Opus, Capella), its hooks, `detect`, `convert` (= `vector.convert`).
 - Boundary: `vector` reads PDFs into per-staff dicts; `common` builds measures and writes MusicXML.
 - `src/pdf2musicxml/cli.py`: `pdf2musicxml score.pdf [-o out] [-p 1-3] [-s <backend>]`.
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
@@ -55,7 +55,14 @@ another engraving of the same piece when there is one.
   voices), 6 pages, 26 measures (27/208 measures + slurs of 3 parts, all `KNOWN` reference quirks: hyphens
   kept as lyric text, an invisible 6/4 in m26, ties encoded as slurs and the reverse, no slurs on the
   pianos' lower staves).
-- `Zum_schluss,_op.65_no.15_Brahms` (Capella, CPDL): the same piece; not handled yet.
+- `Zum_schluss,_op.65_no.15_Brahms` (Capella, CPDL): the same piece (49/208 measures + slurs of Piano I,
+  all `KNOWN`: the reference keeps typed hyphens as text, ties whole chords, splits voices
+  its own way).
+
+Aim for reasonable, general rules (engraving conventions), not a 100% match: the reference set is
+small and will grow; leftovers go to `KNOWN` with their reason. A byte-level check that the other
+scores' outputs don't change (except intended differences) is the regression test that matters; check
+that a conversion actually ran before trusting an "unchanged" result.
 `compare.py` doesn't check other directions/dynamics/articulations; compare those separately when touching
 them. `<sound tempo>` values that aren't printed can't be recovered.
 
@@ -212,6 +219,46 @@ Seen: Sibelius 7.5 through a PostScript driver and Distiller (fonts named Opus, 
   rows of one staff side by side are one verse. A notehead between two staves goes to the staff whose
   ledger lines it needs are drawn.
 - Ties: an arc between consecutive equal pitches is a tie, even drawn ~2 sp above the heads (stem side).
+
+## Capella backend: how the PDF encodes music
+
+Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.capx`).
+
+- The music font is embedded as anonymous TrueType subsets (TT12o00, TT14o00...), one per staff size,
+  in Capella's own Latin-1 encoding: `Â` black, `‰` half, `„` whole notehead; rests `I` whole, `J` half,
+  `K` quarter, `L` eighth; `Q` flat, `R` natural, `S` sharp; `A` treble, `E` bass clef, `˛` the '8' of an
+  octave clef; `Ê`/`Í` eighth flag up/down; `.` dot and staccato; time digits. Subset names change per
+  PDF, so every font with noteheads is a music font (`music_fonts_by_heads`).
+- The dot glyph's origin is at its note; the dot is drawn at the right end of its wide box
+  (`DOT_IN_BOX`, applied at read time).
+- Stems and barlines are thin filled rectangles of the same width (read as lines; told apart by
+  `vector.same_width_verticals`). Beams: filled rectangles or 4-point polygons, steep ones included
+  (a beam's thickness at the stem is measured, not its box).
+- Ties/slurs: filled-and-stroked lens shapes starting with a short end cap: an arc's tips are its
+  leftmost/rightmost on-curve points.
+- The clef, key and time of the piano staves are drawn twice: duplicate glyphs (other than noteheads
+  and rests) are dropped. Two identical rests at one place are one per voice.
+- Dynamics (`f`, `p`, `s`...) and fermatas (`u`) are letters of a text font: `TEXT_SYMBOLS` turns such
+  spans into glyphs. Measure numbers are boxed digits (not rehearsal marks).
+- Lyrics: a hyphen is typed at the end of a syllable ("A-" then "mor"): `LYRIC_DASH_HYPHEN`.
+- Header lines sit close to the first staff: header = more than 6 sp above it, or more than 2.5 sp and
+  aligned like a header line (centred, flush right, left of the staves); a line aligned right under a
+  header line continues it.
+
+## Shared rules learned with Capella (vector)
+
+- Beams belong to a stem from its tip inward (a beam crossing a stem further in is another voice's);
+  a long beam reaching only one chord of a staff belongs to another staff.
+- Chords joined by a beam are one voice (following a chord placed by a neighbour at the same x).
+- In a measure with voices, the timeline comes from the fullest voice; the others, voice 1 included,
+  are placed on it by x (`common.to_music21`).
+- A tie into another voice goes only to the very next chord.
+- A tie is a level arc whose two ends are at the tied noteheads themselves (the head of each chord
+  nearest to the arc's end), each pair of consecutive equal notes being a tie; an arc from the top of
+  one chord to the top of the next is a slur even if both chords share a pitch. When two voices have a
+  chord where an arc starts, either may hold the tie.
+- Staff space: averaged over the four gaps; a staff uses its own space when it differs by > 2%.
+- Dynamics must be valid MusicXML names, else warned and dropped.
 
 ## music21 gotchas
 

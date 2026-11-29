@@ -7,7 +7,7 @@ and a few hooks (see vector.BASE):
 - Maestro is a symbol font: its characters come as U+F000 + the font's byte, which is decoded as
   Mac Roman to get the usual Maestro/Sonata characters ('œ' black notehead, '&' treble clef...).
 - Stems and barlines are lines of the same width: a barline covers a whole staff and has no notehead
-  at either end.
+  at either end (`vector.same_width_verticals`).
 - Two voices on a staff (Finale layers): the first voice has its stems up and its rests above the
   staff center, the second its stems down and its rests below.
 """
@@ -34,30 +34,11 @@ def decode(c, font=None):
     return bytes([o - 0xF000]).decode('mac_roman') if 0xF000 <= o <= 0xF0FF else c
 
 
-def verticals(vl, staves, sp, mus):
-    """Stems and barlines (same line width in Finale): a barline covers a whole staff and has no
-    notehead at either end."""
-    heads = [g for g in mus if g.c in NOTEHEADS]
-    stems, barls = [], []
-    for v in vl:
-        x, y0, y1, w = v
-        bar = any(st.x0 - 0.5 <= x <= st.x1 + 0.5 and y0 <= st.top + 0.2 * st.sp and y1 >= st.yb - 0.2 * st.sp
-                  for st in staves)
-        if bar and any((abs(x - g.x) < 0.8 or abs(x - g.bbox[2]) < 0.8)
-                       and (abs(g.y - y0) < 0.6 * sp or abs(g.y - y1) < 0.6 * sp) for g in heads):
-            bar = False
-        if bar:
-            barls.append(v)
-        elif y1 - y0 > 1.5 * sp:
-            stems.append(v)
-    return stems, barls
-
-
 MAESTRO = vector.profile(
     NOTEHEADS=NOTEHEADS, RESTS=RESTS, ACCID=ACCID, ACC_PAREN='', CLEFS=CLEFS,
     TIME_DIGITS=TIME_DIGITS, TIME_SYMBOLS=TIME_SYMBOLS, FLAGS=FLAGS, DOT=DOT, TUPLET_DIGITS={},
     ARTIC=ARTIC, DYN=DYN, IGNORED=set(' ()'), MET_NOTES={}, MET_DOT='\0', BRACE_GLYPHS='', DYN_EXTRA='() ',
-    decode=decode, text_tuplets=False, verticals=verticals, voices=vector.layer_voices,
+    decode=decode, text_tuplets=False, verticals=vector.same_width_verticals, voices=vector.layer_voices,
     # dynamics are placed below their staff by default (about 4 sp under it, as far above the next one)
     dyn_above_bias=0.5,
     # symbols of other fonts (e.g. the system separator) are not text
