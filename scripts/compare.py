@@ -2,7 +2,7 @@
 
 Usage: python scripts/compare.py converted.musicxml reference.mxl [-v]
 Compares, per part and measure: time signature, key, and the sequence of notes/rests with their
-pitches, durations, ties and lyrics; and the slurs of each part (start/end measure and offset). Prints the differences and a summary.
+pitches, durations, ties and lyrics (voices one after the other; hidden rests are skipped); and the slurs of each part (start/end measure and offset). Prints the differences and a summary.
 """
 import sys
 
@@ -13,6 +13,8 @@ def events(m):
     out = []
     for n in m.recurse().notesAndRests:
         if n.isRest:
+            if n.style.hideObjectOnPrint:
+                continue  # invisible padding of a voice (how it is split is arbitrary)
             out.append(('R', n.duration.quarterLength))
             continue
         ps = tuple(sorted(p.nameWithOctave for p in n.pitches))
@@ -22,8 +24,9 @@ def events(m):
     return out
 
 
-def compare(converted, reference, verbose=False):
-    """Returns (number of differing measures, number of measures compared, report lines)."""
+def compare(converted, reference, verbose=False, ignore=()):
+    """Returns (number of differing measures, number of measures compared, report lines).
+    `ignore`: (part index, measure number) pairs known to differ; not counted (reported as such)."""
     a, b = converter.parse(converted), converter.parse(reference)
     pa, pb = list(a.parts), list(b.parts)
     out = []
@@ -47,6 +50,9 @@ def compare(converted, reference, verbose=False):
             t1 = [t.ratioString for t in m1.recurse().getElementsByClass('TimeSignature')]
             t2 = [t.ratioString for t in m2.recurse().getElementsByClass('TimeSignature')]
             if e1 != e2 or t1 != t2:
+                if (i, m2.number) in ignore:
+                    out.append(f"  m{m2.number}: known difference, ignored")
+                    continue
                 bad += 1
                 out.append(f"  m{m2.number}: ")
                 if t1 != t2:

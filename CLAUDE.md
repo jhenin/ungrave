@@ -2,42 +2,55 @@
 
 Converts **vector** PDF scores to MusicXML by reading the music-font glyphs and vector paths
 directly (PyMuPDF). There is deliberately **no OCR or rasterization**; that is the point of the
-project. Output goes through music21. One backend per source program: `encore` and `musescore`
-so far, and the owner wants to add other sources later.
+project. Output goes through music21. One backend per source program: `encore`, `musescore` and
+`finale` so far, and the owner wants to add other sources later.
 
 ## Layout
 
 - `src/pdf2musicxml/__init__.py`: `BACKENDS` registry, `detect()`, `convert()` dispatch.
 - `src/pdf2musicxml/common.py`: program-independent parts: `Note`/`Staff`/`Beam`, `build` (measure
-  assembly from per-staff dicts), beam types, tuplets, lyric DP, hairpins, `fix_ties`, `to_music21`,
-  `write_musicxml` (credits). Tolerances there are Encore's; functions taking `u` scale them (u = staff space/4).
+  assembly from per-staff dicts), beam types, tuplets, lyric DP, hairpins, `fix_ties`, `to_music21`
+  (voices, multi-staff parts), `write_musicxml` (credits). Tolerances there are Encore's; functions taking
+  `u` scale them (u = staff space/4).
 - `src/pdf2musicxml/encore.py`: the Encore backend.
-- `src/pdf2musicxml/musescore.py`: the MuseScore backend.
-- `src/pdf2musicxml/cli.py`: `pdf2musicxml score.pdf [-o out] [-p 1-3] [-s encore|musescore]`.
+- `src/pdf2musicxml/musescore.py`: the MuseScore backend, and the pipeline for PDFs with stroked staff
+  lines/stems (Finale too). Its functions take a font profile `fnt` (default `SMUFL`: glyph tables plus
+  hooks, see the comments there).
+- `src/pdf2musicxml/finale.py`: the Finale backend: the `MAESTRO` profile and its hooks, run through
+  `musescore.parse_page`.
+- `src/pdf2musicxml/cli.py`: `pdf2musicxml score.pdf [-o out] [-p 1-3] [-s encore|musescore|finale]`.
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
 - `scripts/inspect_staff.py`: dumps chords, rests, leftover glyphs and beams for one staff (either backend).
-- `scripts/compare.py`: note-by-note comparison of a conversion with a reference MusicXML/.mxl.
-- `tests/test_musescore.py`: `python -m unittest discover tests` (pytest isn't installed).
+- `scripts/compare.py`: note-by-note comparison of a conversion with a reference MusicXML/.mxl (voices one
+  after the other, hidden rests skipped; `ignore=` known differing (part, measure) pairs).
+- `tests/test_scores.py`: `.venv/bin/python -m pytest -q tests` (or `-m unittest discover tests`). One class
+  per reference score (`Base` subclass); every `X.pdf` + `X.mxl` pair in `tests/private/` gets one automatically.
+- `tests/private/`: the owner's private test scores (gitignored). Don't name or describe them in versioned
+  files (this one included); notes about them go in `CLAUDE.local.md`.
 
 Environment: `.venv` made with uv, package installed in editable mode with the `[render]` extra.
 Run things with `.venv/bin/python`, `.venv/bin/pdf2musicxml`.
 
 ## Reference scores and verification loop
 
-MuseScore: `tests/Schütz die mit Tränen.pdf` with the `.mxl` it was exported from (SSATB, 6 pages,
-107 measures). The PDF is gitignored (`*.pdf`). The expected warnings are only the `header:` line,
-and `scripts/compare.py out.musicxml "tests/Schütz die mit Tränen.mxl"` must report 0/535
-measures differing (the unit test checks both). Encore has no ground truth, so it is checked by diffing against
-the previous output.
+MuseScore and Finale: each PDF in `tests/` and `tests/private/` with the `.mxl` it was exported from. The
+PDFs are gitignored (`*.pdf`). For each, the expected warnings are only the `header:` line, and
+`scripts/compare.py out.musicxml ref.mxl` must report 0 measures differing apart from the test's `KNOWN`
+ones (the unit test checks both, plus fermatas, text lines and the title):
+- `Schütz die mit Tränen` (MuseScore): SSATB, 6 pages, 107 measures (0/535).
+- `1.DixitDominus-RV595` (Finale, CPDL): 11 parts on 12 staves (B.C. braced), 19 pages, 58 measures
+  (16/696, all `KNOWN`: the reference's lyric syllable types contradict the printed hyphens in m35/48/49;
+  Oboe m51-53 are two whole notes in two voices, printed exactly like a chord). Its dynamics, texts,
+  fermatas and dynamic placements also match the reference exactly.
+`compare.py` doesn't check other directions/dynamics/articulations; compare those separately when touching
+them. `<sound tempo>` values that aren't printed can't be recovered.
+
+Encore has no ground truth, so it is checked by diffing against the previous output.
 
 Encore:
 
-The development PDF is *not* in the repo (copyrighted; `*.pdf` and `*.musicxml` are gitignored).
-It is an Encore 2012 SATB score, 8 pages, 114 measures; its local path is in `CLAUDE.local.md`
-(gitignored).
-The expected warnings for it are exactly: the 4 parts' m114 `duration 5/2 != 2` (overfull in
-the source; keep as is), a handful of `lyric ... placed ~30-50pt from its note` (checked, they are
-right), and the `header:` line.
+The development PDF is *not* in the repo (it is in `tests/private/`); its description and expected
+warnings are in `CLAUDE.local.md` (gitignored).
 
 How to work on it:
 1. Convert, then read the warnings. The per-measure duration check is the main self-test: almost
@@ -109,9 +122,52 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
   ("Trä-") is kept as text, as MuseScore stores it.
 - Header: title = largest text (lines joined), subtitle = other centred text, composer = right-hand
   block, lyricist = left. The footer is the text below the last staff's lyrics. Rehearsal marks are boxed bold text.
-  Measure numbers are italic digits.
+  Measure numbers are italic digits at the start of a system; italic digits elsewhere are tuplet
+  numbers (MuseScore 4 writes them as text, not SMuFL tuplet glyphs). A tuplet bracket is two stroked
+  2-segment paths (a line plus an end hook) on either side of the number; the notes/rests between the
+  hooks are the tuplet. Without a bracket: the beam group, else the nearest run of n notes/rests.
+- Text lines ("rit. - - -"): a stroked line with a dash pattern (`dashes` not `[] 0`) right after a text.
+  They go through the hairpin plumbing as kind `'dashes'` (with the text as 5th element); MuseScore
+  extends the line past the barline up to the next note, so an end before a measure's first note ends
+  the previous measure.
 - Courtesy time signatures: `build` emits `<time>` on change (`time_on_change`), because MuseScore doesn't
   repeat the time signature at system starts.
+- Each staff is read with its own staff space when it differs from the page's (smaller staves).
+
+## Finale backend: how the PDF encodes music
+
+Seen: Finale v27 printed with "Microsoft: Print To PDF" (title metadata ends in `.musx`; fonts are
+anonymous `CIDFont+Fn`). Same layout ideas as MuseScore, so `finale.py` only supplies the `MAESTRO`
+profile for `musescore.parse_page`.
+
+- Maestro is a symbol font: glyphs come as U+F000 + byte; decoded as Mac Roman they are the usual
+  Maestro/Sonata characters (`œ` black, `˙` half, `w` whole; rests `∑ Ó Œ ‰ ≈`; clefs `& ? B V`
+  (`V` = treble-8); `c` common time; flags `j/J`; `U/u` fermata above/below; dynamics `f p` with `( )`
+  and spaces around them). Glyph bboxes are line-height tall: only their x extent is usable.
+- Staff lines, stems and barlines are all 0.72pt stroked lines (a smaller staff: 0.6). A barline covers
+  a whole staff and has no notehead at either end (`finale.verticals`); segments of two staff groups may
+  overlap at one x (same barline). The end of a bracket touches the top/bottom staff line: segments
+  shorter than 5pt are left out of the staff-line merge.
+- Beams: filled paths, often two rectangles in one path: one beam per subpath.
+- Ties: filled lens shapes (as MuseScore). Braces: two filled `clcl` halves left of the staves, > 2.5 sp
+  wide (merged); brackets: narrower `cclccl` shapes. Curves left of the system are never ties.
+- Staff groups: brackets are narrow filled shapes left of the staves (`cclccl`), square brackets
+  (sub-groups) stroked 3-line paths; a bracket may hold a single staff. `parse_page` stores each system's
+  groups (system staff indices, also MuseScore's thick-line bracket) in `sysdata[0]['groups']`;
+  `part_groups` maps those of a full system to part indices for `to_music21(groups=...)`. The test
+  `test_groups` compares the part-list grouping with the reference.
+- Braced staves are one part: the label beside the brace names all of them, each gets `staffno`;
+  `assign_parts` matches staves by (label, staffno), and `to_music21(braces=...)` writes PartStaffs in a
+  brace StaffGroup (one `<part>` with `<staves>`).
+- Two voices (Finale layers) on a staff: rests ~3 sp above/below the center, or up- and down-stem chords
+  at one x (`finale.voices`). Voice 1 = stem up / rest above; two chords with stems the same way at one
+  x: the upper one. A note shared by both voices is printed twice at one place, one copy per stem. A
+  stem that ends at a head beats one that only passes through it or whose tip is within 2 sp of it.
+- Lyric hyphens are text tokens `-` between syllables. Measure numbers are italic digits (also mid-system).
+- Dynamics and text expressions sit ~4 sp below their staff, about as far above the next one: they go to
+  the nearest staff with the staff above counted 0.5 sp nearer (`dyn_above_bias`).
+- The page-1 header has "Score" (part name) and the movement title at the left, larger than the
+  composer line: they are not the lyricist.
 
 ## music21 gotchas
 
@@ -131,6 +187,19 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
 - `<credit-type>` (title/composer/arranger) is added to the written XML afterwards by string
   editing, since music21 doesn't emit it; MuseScore needs it to recognise the header fields.
 - Ties are per note within chords, and a tied-over note keeps the accidental of the note it is tied from.
+  But an arc to a note on the same staff position with a printed accidental giving another pitch is a
+  slur, not a tie (`untie_pitch_changes`, run at the start of `to_music21`).
+- music21's `Fermata()` defaults to `type="inverted"` (below the note): set the type from the glyph
+  (articulation `'fermata'` = upright, `'fermata-below'` = inverted).
+- Voices: chords/rests carry a `voice` (`common.voice_of`); a measure with several becomes music21 Voices.
+  Accidentals are spelled in x order over all voices. A later voice starting late or pausing is padded
+  with hidden rests (`print-object="no"`), its events placed at the first voice's onset at the same x
+  (within 6pt); `fix_ties`, tie matching and `resolve_open_arcs` work per voice, with a fallback to
+  another voice (a tie may go from one Finale layer to the other).
+- Dashed lines are music21 `spanner.Line`s, which it writes as `<bracket>`; `write_musicxml` rewrites them
+  as `<dashes>` and puts the line's text (`sc.dash_texts`, in file order) as `<words>` in the same
+  direction, as MuseScore exports text lines. music21 reads such a start back onto the next note, so
+  re-parsed start measures can look one measure late; the XML positions are right.
 
 ## Known limits / next steps
 
@@ -140,9 +209,13 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
 - Encore: unknown glyphs are ignored without a warning (MuseScore warns).
 - Encore: slurs are deliberately not output (`to_music21(slurs=False)`, the reference score has none).
 - Encore: `-p` starting after page 1 crashes (no time signature known yet). MuseScore avoids this by reading all pages and then filtering; Encore could do the same.
-- Both: repeats/voltas, segno/coda, clef changes within a staff, grace notes, ottava lines and chord
-  symbols are not handled. MuseScore: one voice and one staff per part. Hidden-staff handling
-  (`assign_parts`/`fill_hidden`), tuplets and dynamics are untested.
+- All: repeats/voltas, segno/coda, clef changes within a staff, grace notes, ottava lines and chord
+  symbols are not handled. MuseScore: one voice per staff (no `voices` hook yet); braces drawn as SMuFL
+  glyphs aren't read (only filled-curve braces). Dashed lines continuing across a system break become
+  two separate lines.
+- Finale: only one score seen (no slurs, tuplets, hairpins or key changes in it). Two stemless notes in
+  two voices at one x come out as a chord. A third layer becomes voice 1 or 2. Header texts other than
+  title/subtitle/composer/lyricist/arranger (movement title, part name, footer) are not written.
 
 ## Conventions
 

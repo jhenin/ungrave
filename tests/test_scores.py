@@ -1,0 +1,139 @@
+"""Convert the test PDFs (MuseScore, Finale) and compare them with the scores they were exported from.
+
+Run with `python -m unittest discover tests` (or pytest). Skipped when the test files are absent.
+Besides the score in this directory, every `X.pdf` + `X.mxl` pair in `tests/private/` (not versioned)
+is tested the same way, with the expected values taken from the reference.
+"""
+import pathlib
+import re
+import sys
+import tempfile
+import unittest
+import zipfile
+
+HERE = pathlib.Path(__file__).parent
+PRIVATE = HERE / "private"
+sys.path.insert(0, str(HERE.parent / "scripts"))
+
+
+def reference_xml(path):
+    """MusicXML text of a .mxl (compressed) or .musicxml/.xml reference."""
+    if path.suffix != ".mxl":
+        return path.read_text(encoding="utf-8")
+    with zipfile.ZipFile(path) as z:
+        root = re.search(r'full-path="([^"]+)"', z.read("META-INF/container.xml").decode()).group(1)
+        return z.read(root).decode("utf-8")
+
+
+class Base:
+    """Converts PDF once and compares it with REF. TOTAL (measures in all parts) and TITLE are
+    checked when given; KNOWN: (part index, measure) pairs that differ for a known reason."""
+    PDF = REF = TITLE = None
+    TOTAL = None
+    BACKEND = "musescore"
+    KNOWN = ()
+
+    @classmethod
+    def setUpClass(cls):
+        from pdf2musicxml import convert, detect
+        cls.backend = detect(str(cls.PDF))
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.out = pathlib.Path(cls.tmp.name) / "out.musicxml"
+        cls.warnings = convert(str(cls.PDF), str(cls.out))
+        cls.xml = cls.out.read_text(encoding="utf-8")
+        cls.ref_xml = reference_xml(cls.REF)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_detected(self):
+        self.assertEqual(self.backend, self.BACKEND)
+
+    def test_no_warnings(self):
+        self.assertEqual([w for w in self.warnings if not w.startswith("header:")], [])
+
+    def test_same_as_reference(self):
+        from compare import compare
+        bad, total, report = compare(str(self.out), str(self.REF), ignore=set(self.KNOWN))
+        if self.TOTAL is not None:
+            self.assertEqual(total, self.TOTAL)
+        self.assertEqual(bad, 0, "\n".join(report))
+
+    def test_fermatas(self):
+        from music21 import converter
+
+        def fermatas(f):
+            return sorted((pi, n.measureNumber, float(n.offset), e.type)
+                          for pi, p in enumerate(converter.parse(f).parts)
+                          for n in p.recurse().notesAndRests for e in n.expressions if e.classes[0] == 'Fermata')
+        self.assertEqual(fermatas(str(self.out)), fermatas(str(self.REF)))
+
+    def test_dashes(self):
+        """Text lines ("rit. - - -"): same texts and number of dashed lines as the reference."""
+        def lines(xml):
+            starts = re.findall(r'(?:<words[^>]*>([^<]*)</words>\s*</direction-type>\s*<direction-type>\s*)?'
+                                r'<dashes type="start"', xml)
+            return sorted(starts), xml.count('<dashes type="stop"')
+        self.assertEqual(lines(self.xml), lines(self.ref_xml))
+
+    def test_groups(self):
+        """Staff groups (brackets...) around the same parts as in the reference."""
+        def groups(xml):
+            pl = re.search(r'<part-list>(.*?)</part-list>', xml, re.S).group(1)
+            out = []
+            for m in re.finditer(r'<part-group[^>]*type="(start|stop)"[^>]*?(/>|>(.*?)</part-group>)|<score-part ', pl, re.S):
+                if m.group(1) is None:
+                    out.append('part')
+                elif m.group(1) == 'start':
+                    sym = re.search(r'<group-symbol[^>]*>([^<]*)<', m.group(3) or '')
+                    out.append('start ' + (sym.group(1) if sym else 'none'))
+                else:
+                    out.append('stop')
+            return out
+        self.assertEqual(groups(self.xml), groups(self.ref_xml))
+
+    def test_header(self):
+        self.assertIn("<credit-type>title</credit-type>", self.xml)
+        title = self.TITLE
+        if title is None:
+            m = re.search(r'<credit-type>title</credit-type>.*?<credit-words[^>]*>([^<]+)<', self.ref_xml, re.S)
+            title = m and m.group(1).strip()
+        if title:
+            self.assertIn(title, self.xml)
+
+
+SCHUTZ = HERE / "Schütz die mit Tränen.pdf"
+
+
+@unittest.skipUnless(SCHUTZ.exists() and SCHUTZ.with_suffix(".mxl").exists(), "test score not present")
+class TestSchutz(Base, unittest.TestCase):
+    PDF, REF = SCHUTZ, SCHUTZ.with_suffix(".mxl")
+    TOTAL, TITLE = 535, "HEINRICH SCHÜTZ"
+
+
+DIXIT = HERE / "1.DixitDominus-RV595.pdf"
+
+
+@unittest.skipUnless(DIXIT.exists() and DIXIT.with_suffix(".mxl").exists(), "test score not present")
+class TestDixitDominus(Base, unittest.TestCase):
+    """Finale (CPDL): 11 parts, one of them on two staves (brace), hidden empty staves, two voices
+    (Finale layers) on a staff, ties between voices, Finale's lyric hyphens as text."""
+    PDF, REF = DIXIT, DIXIT.with_suffix(".mxl")
+    TOTAL, TITLE, BACKEND = 696, "Dixit Dominus", "finale"
+    # The reference's lyric syllable types contradict the printed hyphens ("Se - de a", "is." then
+    # "Se") in m35, m48, m49; Oboe m51-53: two whole notes in two voices, printed like a chord.
+    KNOWN = [(p, m) for p in (2, 3, 4, 5, 6) for m in (48, 49)] + [(p, 35) for p in (4, 5, 6)] \
+        + [(0, m) for m in (51, 52, 53)]
+
+
+# one test class per private reference pair
+for _pdf in sorted(PRIVATE.glob("*.pdf")):
+    _ref = _pdf.with_suffix(".mxl")
+    if _ref.exists():
+        _name = "TestPrivate_" + re.sub(r"\W", "_", _pdf.stem)
+        globals()[_name] = type(_name, (Base, unittest.TestCase), dict(PDF=_pdf, REF=_ref))
+
+
+if __name__ == "__main__":
+    unittest.main()

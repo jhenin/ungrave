@@ -16,7 +16,7 @@ NOTEHEADS = {'œ': 'black', 'ˆ': 'black', '˙': 'half', 'w': 'whole'}
 RESTS = {'Ó': F(2), 'Œ': F(1), '‰': F(1, 2), '≈': F(1, 4), '®': F(1, 8), '∑': F(4), 'î': F(4)}
 ACCID = {'b': -1, 'n': 0, '#': 1, 'º': -2, 'Ü': 2}
 TUPLET = {'£': 3, '∞': 5, '§': 6, '¶': 7}
-ARTIC = {'>': 'accent', '_': 'tenuto', 'U': 'fermata', 'u': 'fermata', ',': 'breath'}
+ARTIC = {'>': 'accent', '_': 'tenuto', 'U': 'fermata', 'u': 'fermata-below', ',': 'breath'}
 DYN = {'S': 'sf', 'π': 'pp', 'p': 'p', 'P': 'mp', 'F': 'mf', 'f': 'f', 'ƒ': 'ff', 'Ï': 'fff', '∏': 'ppp'}
 FLAGS = {'j': 1, 'J': 1, 'k': 2, 'K': 2}  # eighth / sixteenth flags (lowercase: stem up)
 STEM = '»«'
@@ -225,7 +225,7 @@ def parse_page(page, pageno, log):
                         max(prev, key=lambda ch: ch[0].x)[0].artic.append('breath')
                     continue
                 cand = [ch for ch in chords if abs(ch[0].x - g.x) < 4]
-                if not cand and ARTIC[g.c] == 'fermata':
+                if not cand and ARTIC[g.c].startswith('fermata'):
                     # fermata at the end of a line (e.g. after a glissando): goes to the preceding chord
                     cand = [ch for ch in chords if ch[0].x < g.x][-1:]
                 if cand:

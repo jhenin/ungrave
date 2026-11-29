@@ -211,7 +211,8 @@ def build(systems_all, log, nparts=4):
     Each system is a list of per-staff dicts with: staff (Staff with x0, x1, key, clef), bars
     (barline x positions, the last one closing the staff), chords, rests, times [(x, num, den[, symbol])],
     keychanges [(x, fifths)], dyn [(x, name[, placement])], words [(x, text[, kind])],
-    hairpins [(kind, xl, xr[, placement])] (placement: 'above'/'below' the staff, None = reader's default),
+    hairpins [(kind, xl, xr[, placement[, text]])] (placement: 'above'/'below' the staff, None = reader's
+    default; kind 'crescendo'/'diminuendo', or 'dashes' for a dashed line after `text`, e.g. "rit. - - -"),
     page, sysno, and optionally `part` (part index, default: position in the system) and
     `barstyles` {x: style}."""
     parts = [[] for _ in range(nparts)]
@@ -227,6 +228,14 @@ def build(systems_all, log, nparts=4):
             ends = bars if bars else [st.x1]
             items = [('c', ch[0].x, ch) for ch in sd['chords']] + [('r', r['x'], r) for r in sd['rests']]
             time = times[pi]
+            # a dashed line ending after a barline but before the measure's first note ends the measure
+            # before it (MuseScore draws it up to the next note)
+            for k, hp in enumerate(sd['hairpins']):
+                if hp[0] != 'dashes':
+                    continue
+                mi = next((i for i, (a, b) in enumerate(zip(starts, ends)) if a - 1 <= hp[2] < b - 1), None)
+                if mi and not any(starts[mi] - 1 <= it[1] <= hp[2] for it in items):
+                    sd['hairpins'][k] = (hp[0], hp[1], ends[mi - 1] - 1.5) + tuple(hp[3:])
             for mi, (a, b) in enumerate(zip(starts, ends)):
                 ts = [t for t in sd['times'] if a - 2 <= t[0] < b]
                 if ts:
@@ -243,7 +252,8 @@ def build(systems_all, log, nparts=4):
                     curkey[pi] = kc[-1]
                 # hairpin end points falling in this measure: (x, hairpin id, 0=start / 1=stop)
                 hpp = [(x_, id(hp), k_) for hp in sd['hairpins'] for k_, x_ in enumerate(hp[1:3]) if a - 1 <= x_ < b - 1]
-                hpk = {id(hp): (hp[0], hp[3] if len(hp) > 3 else None) for hp in sd['hairpins']}
+                hpk = {id(hp): (hp[0], hp[3] if len(hp) > 3 else None, hp[4] if len(hp) > 4 else None)
+                       for hp in sd['hairpins']}
                 if sd.get('time_on_change'):
                     prev = next((m['meter'] for m in reversed(parts[pi])), None)
                     show = time if prev is None or prev != time else None
@@ -256,34 +266,78 @@ def build(systems_all, log, nparts=4):
     return parts
 
 
+def voice_of(kind, obj):
+    """Voice number of an event (chord: list of Notes, rest: dict); 1 unless a backend set one."""
+    return obj.get('voice', 1) if kind == 'r' else getattr(obj[0], 'voice', 1)
+
+
 def fix_ties(parts):
-    # propagate cross-system/same-pitch tie stops: next note after a tie_start with same steps
+    # propagate cross-system/same-pitch tie stops: next note (of the same voice) after a tie_start with same steps
     for ms in parts:
-        prev = None
+        prev = {}
         for m in ms:
             for kind, x, obj in m['events']:
+                v = voice_of(kind, obj)
                 if kind == 'r':
-                    prev = None
+                    prev[v] = None
                     continue
-                if prev is not None:
-                    for a in prev:
+                if prev.get(v) is not None:
+                    for a in prev[v]:
                         if a.tie_start:
                             for h in obj:
                                 if h.steps == a.steps:
                                     h.tie_stop = True
-                prev = obj
+                prev[v] = obj
 
 
-def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=False):
+def untie_pitch_changes(parts):
+    """A 'tie' whose second note carries a printed accidental giving another pitch than the first note
+    is a slur between two notes on the same staff position (e.g. A natural -> A flat)."""
+    from music21 import key
+    for ms in parts:
+        tied = {}
+        for m in ms:
+            keyalt = {p_.step: p_.alter for p_ in key.KeySignature(m['key']).alteredPitches}
+            measure_acc = {}
+            for kind, x, obj in m['events']:
+                if kind != 'c':
+                    continue
+                for h in obj:
+                    step, octv = note_name(m['clef'], h.steps)
+                    k = (step, octv)
+                    if h.tie_stop and k in tied:
+                        alter, a = tied[k]
+                        if h.acc is not None and h.acc != alter:
+                            a.tie_start = h.tie_stop = False
+                            a.slur_start += 1
+                            h.slur_stop += 1
+                    if h.acc is not None:
+                        measure_acc[k] = h.acc
+                    alter = measure_acc.get(k, keyalt.get(step, 0))
+                    if h.tie_stop and k in tied:
+                        alter = tied[k][0]
+                        measure_acc[k] = alter
+                    if h.tie_start:
+                        tied[k] = (alter, h)
+
+
+def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=False, braces=(), groups=()):
+    """music21 Score of `parts` (see build). Events with several voices (`voice_of`) are written as
+    music21 Voices. `braces`: lists of part indices that are the staves of one part (e.g. keyboard).
+    `group`: one staff group (dict: symbol, staves = part indices, barthrough) of two staves or more;
+    `groups`: any number of them, single parts included (e.g. a bracket around one instrument)."""
     from music21 import (stream, note, chord, meter, key, tie, dynamics, metadata, pitch, expressions,
-                         spanner, articulations, bar, tempo, duration)
+                         spanner, articulations, bar, tempo, duration, layout)
+    untie_pitch_changes(parts)
+    in_brace = {i for b in braces for i in b}
     names = names or ['Soprano', 'Contralto', 'Tenor', 'Bass']
     abbrevs = abbrevs or [n[0] for n in names]
     sc = stream.Score()
     sc.metadata = metadata.Metadata(title=title)
+    dash_texts = []  # ((part, measure, offset), text) of the dashed lines
     for pi, ms in enumerate(parts):
         anchors = {}
-        p = stream.Part(id=names[pi])
+        p = (stream.PartStaff if pi in in_brace else stream.Part)(id=f"{names[pi]}-{pi}" if pi in in_brace else names[pi])
         p.partName = names[pi]
         p.partAbbreviation = abbrevs[pi]
         prevkey = None
@@ -308,96 +362,138 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             measure_acc = {}
             mlen = F(m['meter'][0] * 4, m['meter'][1])
             xt = []
-            total = F(0)
             ev = m['events']
-            only_rest = len(ev) == 1 and ev[0][0] == 'r'
             dyn_list = sorted(m['dyn'])
             words_list = sorted(m['words'])
+            # pitches in x order over all voices (accidentals hold for the whole staff)
+            spelled = {}
             for kind, x, obj in ev:
-                if kind == 'r':
-                    dur = mlen if only_rest else obj['dur']
-                    n = note.Rest(quarterLength=dur)
-                    if only_rest:
-                        n.fullMeasure = True
-                else:
-                    pitches = []
-                    for h in obj:
-                        step, octv = note_name(m['clef'], h.steps)
-                        k = (step, octv)
-                        if h.acc is not None:
-                            measure_acc[k] = h.acc
-                        alter = measure_acc.get(k, keyalt.get(step, 0))
-                        if h.tie_stop and k in tied:
-                            alter = tied[k]
-                            measure_acc[k] = alter
-                        if h.tie_start:
-                            tied[k] = alter
-                        pitches.append((step, octv, alter, h))
-                    dur = obj[0].dur
-                    if len(pitches) == 1:
-                        step, octv, alter, h = pitches[0]
-                        n = note.Note(f"{step}{octv}", quarterLength=dur)
-                        n.pitch.accidental = None
-                        if alter:
-                            n.pitch.accidental = pitch.Accidental(alter)
-                    else:
-                        n = chord.Chord([f"{s}{o}" for s, o, _, _ in pitches], quarterLength=dur)
-                        for pp, (s, o, al, h) in zip(n.pitches, pitches):
-                            if al:
-                                pp.accidental = pitch.Accidental(al)
+                if kind != 'c':
+                    continue
+                pitches = []
+                for h in obj:
+                    step, octv = note_name(m['clef'], h.steps)
+                    k = (step, octv)
+                    if h.acc is not None:
+                        measure_acc[k] = h.acc
+                    alter = measure_acc.get(k, keyalt.get(step, 0))
+                    if h.tie_stop and k in tied:
+                        alter = tied[k]
+                        measure_acc[k] = alter
+                    if h.tie_start:
+                        tied[k] = alter
+                    pitches.append((step, octv, alter, h))
+                spelled[id(obj)] = pitches
+            vids = sorted({voice_of(k_, o_) for k_, _, o_ in ev}) or [1]
+            multi = len(vids) > 1
+            totals = {}
+            first_t = []  # (x, onset) of the first voice's events
 
-                    def tie_of(h):
-                        if h.tie_start and h.tie_stop:
-                            return tie.Tie('continue')
-                        if h.tie_start:
-                            return tie.Tie('start')
-                        if h.tie_stop:
-                            return tie.Tie('stop')
-                    if len(pitches) == 1:
-                        n.tie = tie_of(pitches[0][3])
+            def hidden_rest(C, at, dur):
+                r_ = note.Rest(quarterLength=dur)
+                r_.style.hideObjectOnPrint = True
+                C.insert(float(at), r_)
+            for vi in vids:
+                C = stream.Voice(id=str(vi)) if multi else M
+                vev = [e for e in ev if voice_of(e[0], e[2]) == vi]
+                total = F(0)
+                only_rest = len(vev) == 1 and vev[0][0] == 'r' and (not multi or vev[0][2]['dur'] >= mlen)
+                for kind, x, obj in vev:
+                    if vi != vids[0]:
+                        # a later voice may start after the measure start or pause (Finale layers: hidden
+                        # rests): its onset is that of the first voice's event at the same x, if any
+                        near_ = [p_ for p_ in first_t if abs(p_[0] - x) < 6]
+                        if near_:
+                            t_on = min(near_, key=lambda p_: abs(p_[0] - x))[1]
+                            if t_on > total:
+                                hidden_rest(C, total, t_on - total)
+                                total = t_on
+                    if kind == 'r':
+                        dur = mlen if only_rest else obj['dur']
+                        n = note.Rest(quarterLength=dur)
+                        if only_rest:
+                            n.fullMeasure = True
                     else:
-                        for sub, (_, _, _, hh) in zip(n.notes, pitches):
-                            sub.tie = tie_of(hh)
-                    h = obj[0]
-                    for a in h.artic:
-                        if a == 'accent':
-                            n.articulations.append(articulations.Accent())
-                        elif a == 'tenuto':
-                            n.articulations.append(articulations.Tenuto())
-                        elif a == 'staccato':
-                            n.articulations.append(articulations.Staccato())
-                        elif a == 'staccatissimo':
-                            n.articulations.append(articulations.Staccatissimo())
-                        elif a == 'marcato':
-                            n.articulations.append(articulations.StrongAccent())
-                        elif a == 'breath':
-                            n.articulations.append(articulations.BreathMark())
-                        elif a == 'falloff':
-                            n.articulations.append(articulations.Falloff())
-                        elif a == 'fermata':
-                            n.expressions.append(expressions.Fermata())
-                    for typ, direction in h.beam_types:
-                        n.beams.append(typ, direction)
-                    for v, (t, sy) in sorted(h.lyrics.items()):
-                        n.addLyric(t, lyricNumber=v, applyRaw=True)
-                        n.lyrics[-1].syllabic = sy
-                    if slurs:
-                        for _ in range(sum(hh.slur_stop for hh in obj)):
-                            if open_slurs:
-                                open_slurs.pop(0).addSpannedElements(n)
-                            else:
-                                log(f"{m['where']} {names[pi]} m{mn}: slur end without a start")
-                        for _ in range(sum(hh.slur_start for hh in obj)):
-                            sl = spanner.Slur(n)
-                            p.insert(0, sl)
-                            open_slurs.append(sl)
-                while words_list and words_list[0][0] <= x + 8:
-                    M.insert(float(total), _text_element(words_list.pop(0), expressions, tempo, duration))
-                while dyn_list and dyn_list[0][0] <= x + 8:
-                    M.insert(float(total), _dynamic(dyn_list.pop(0), dynamics))
-                M.insert(float(total), n)
-                xt.append((x, total))
-                total += F(n.quarterLength).limit_denominator(64)
+                        pitches = spelled[id(obj)]
+                        dur = obj[0].dur
+                        if len(pitches) == 1:
+                            step, octv, alter, h = pitches[0]
+                            n = note.Note(f"{step}{octv}", quarterLength=dur)
+                            n.pitch.accidental = None
+                            if alter:
+                                n.pitch.accidental = pitch.Accidental(alter)
+                        else:
+                            n = chord.Chord([f"{s}{o}" for s, o, _, _ in pitches], quarterLength=dur)
+                            for pp, (s, o, al, h) in zip(n.pitches, pitches):
+                                if al:
+                                    pp.accidental = pitch.Accidental(al)
+
+                        def tie_of(h):
+                            if h.tie_start and h.tie_stop:
+                                return tie.Tie('continue')
+                            if h.tie_start:
+                                return tie.Tie('start')
+                            if h.tie_stop:
+                                return tie.Tie('stop')
+                        if len(pitches) == 1:
+                            n.tie = tie_of(pitches[0][3])
+                        else:
+                            for sub, (_, _, _, hh) in zip(n.notes, pitches):
+                                sub.tie = tie_of(hh)
+                        h = obj[0]
+                        for a in h.artic:
+                            if a == 'accent':
+                                n.articulations.append(articulations.Accent())
+                            elif a == 'tenuto':
+                                n.articulations.append(articulations.Tenuto())
+                            elif a == 'staccato':
+                                n.articulations.append(articulations.Staccato())
+                            elif a == 'staccatissimo':
+                                n.articulations.append(articulations.Staccatissimo())
+                            elif a == 'marcato':
+                                n.articulations.append(articulations.StrongAccent())
+                            elif a == 'breath':
+                                n.articulations.append(articulations.BreathMark())
+                            elif a == 'falloff':
+                                n.articulations.append(articulations.Falloff())
+                            elif a in ('fermata', 'fermata-below'):
+                                # music21's default type is 'inverted' (below the note)
+                                fe = expressions.Fermata()
+                                fe.type = 'upright' if a == 'fermata' else 'inverted'
+                                n.expressions.append(fe)
+                        for typ, direction in h.beam_types:
+                            n.beams.append(typ, direction)
+                        for v, (t, sy) in sorted(h.lyrics.items()):
+                            n.addLyric(t, lyricNumber=v, applyRaw=True)
+                            n.lyrics[-1].syllabic = sy
+                        if slurs:
+                            for _ in range(sum(hh.slur_stop for hh in obj)):
+                                if open_slurs:
+                                    open_slurs.pop(0).addSpannedElements(n)
+                                else:
+                                    log(f"{m['where']} {names[pi]} m{mn}: slur end without a start")
+                            for _ in range(sum(hh.slur_start for hh in obj)):
+                                sl = spanner.Slur(n)
+                                p.insert(0, sl)
+                                open_slurs.append(sl)
+                    if vi == vids[0]:
+                        # texts and dynamics go with the first voice's timeline
+                        while words_list and words_list[0][0] <= x + 8:
+                            M.insert(float(total), _text_element(words_list.pop(0), expressions, tempo, duration))
+                        while dyn_list and dyn_list[0][0] <= x + 8:
+                            M.insert(float(total), _dynamic(dyn_list.pop(0), dynamics))
+                    C.insert(float(total), n)
+                    xt.append((x, total))
+                    if vi == vids[0]:
+                        first_t.append((x, total))
+                    total += F(n.quarterLength).limit_denominator(64)
+                if multi:
+                    if vi != vids[0] and total < mlen:
+                        hidden_rest(C, total, mlen - total)
+                        total = mlen
+                    M.insert(0, C)
+                totals[vi] = total
+            total = totals[vids[0]]
             # marks between notes (hairpin ends, dynamics after the last note): time offset
             # interpolated from x between event onsets / barlines
             pts = [(m['xa'], F(0))] + [(x_, t_) for x_, t_ in xt] + [(m['xb'], total)]
@@ -413,33 +509,48 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 t = x_to_offset(xh)
                 anc = spanner.SpannerAnchor()
                 M.insert(float(t), anc)
-                anchors.setdefault(hid, [m['hp_kind'][hid], None, None])[1 + k_] = anc
+                anchors.setdefault(hid, [m['hp_kind'][hid], None, None, None])[1 + k_] = anc
+                if k_ == 0:
+                    anchors[hid][3] = (mn, t)
             for w in words_list:
                 M.insert(0, _text_element(w, expressions, tempo, duration))
             if m.get('barstyle'):
                 M.rightBarline = bar.Barline(m['barstyle'])
-            if total != mlen:
-                log(f"{m['where']} {names[pi]} m{mn}: duration {total} != {mlen}  events={[(k, round(x)) for k, x, _ in ev]}")
+            for vi, tv in totals.items():
+                # other voices may stop early (Finale layers); a first voice or an overfull one is an error
+                if tv != mlen and (vi == vids[0] or tv > mlen):
+                    vev = [(k, round(x)) for k, x, o in ev if voice_of(k, o) == vi]
+                    log(f"{m['where']} {names[pi]} m{mn}: duration {tv} != {mlen}"
+                        f"{f' (voice {vi})' if multi else ''}  events={vev}")
             p.append(M)
         for sl in open_slurs:
             if len(sl.getSpannedElements()) < 2:
                 log(f"{names[pi]}: slur without an end")
                 p.remove(sl)
-        for (kind_, place), a1, a2 in anchors.values():
+        for (kind_, place, text), a1, a2, when in anchors.values():
             if a1 is None or a2 is None:
-                log(f"{names[pi]}: incomplete {kind_} hairpin")
+                log(f"{names[pi]}: incomplete {kind_} {'line' if kind_ == 'dashes' else 'hairpin'}")
                 continue
-            hp = (dynamics.Crescendo if kind_ == 'crescendo' else dynamics.Diminuendo)(a1, a2)
+            if kind_ == 'dashes':
+                hp = spanner.Line(a1, a2, lineType='dashed', startTick='none', endTick='none')
+                dash_texts.append(((pi,) + when, text or ''))
+            else:
+                hp = (dynamics.Crescendo if kind_ == 'crescendo' else dynamics.Diminuendo)(a1, a2)
             if place:
                 hp.placement = place
             p.insert(0, hp)
         sc.append(p)
-    if group and len(group['staves']) > 1:
-        from music21 import layout
-        ps = list(sc.parts)
-        sg = layout.StaffGroup([ps[i] for i in group['staves']], symbol=group['symbol'],
-                               barTogether=group['barthrough'])
+    ps = list(sc.parts)
+    for b in braces:
+        # one part on several staves: music21 writes PartStaffs in a brace StaffGroup as one <part>
+        sg = layout.StaffGroup([ps[i] for i in b], name=names[b[0]], abbreviation=abbrevs[b[0]],
+                               symbol='brace', barTogether=True)
         sc.insert(0, sg)
+    for g in ([group] if group and len(group['staves']) > 1 else []) + list(groups):
+        sg = layout.StaffGroup([ps[i] for i in g['staves']], symbol=g['symbol'], barTogether=g['barthrough'])
+        sc.insert(0, sg)
+    # texts of the dashed lines in the order their starts appear in the file (see write_musicxml)
+    sc.dash_texts = [t for _, t in sorted(dash_texts, key=lambda d: d[0])]
     return sc
 
 
@@ -541,5 +652,23 @@ def write_musicxml(sc, dst, info, log, page=None):
     # music21 writes spread="0" on a crescendo's start wedge (valid MusicXML), but MuseScore takes it as
     # the hairpin's height and draws a flat line. Without spread, readers use their default opening.
     xml = re.sub(r'(<wedge\b[^>]*?) spread="[^"]*"', r'\1', xml)
+    # music21 writes dashed lines as <bracket>; MuseScore writes a text line ("rit. - - -") as <words>
+    # followed by <dashes> in one direction, and reads it back as a line starting after the text
+    texts = iter(getattr(sc, 'dash_texts', []))
+
+    def dashes(mo):
+        attrs = mo.group(1)
+        if 'line-type="dashed"' not in attrs:
+            return mo.group(0)
+        num = re.search(r'number="(\d+)"', attrs).group(1)
+        typ = re.search(r'type="(start|stop|continue)"', attrs).group(1)
+        el = f'<dashes type="{typ}" number="{num}" />'
+        if typ == 'start':
+            t = next(texts, '')
+            if t:
+                t = t.replace('&', '&amp;').replace('<', '&lt;')
+                el = f'<words>{t}</words>\n        </direction-type>\n        <direction-type>\n          ' + el
+        return el
+    xml = re.sub(r'<bracket\b([^>]*)/>', dashes, xml)
     with open(dst, 'w', encoding='utf-8') as f:
         f.write(xml)
