@@ -381,6 +381,17 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     sc = stream.Score()
     sc.metadata = metadata.Metadata(title=title)
     dash_texts = []  # ((part, measure, offset), text) of the dashed lines
+    # an upbeat: the first measure is short in every part (and not empty) -> measure 0, implicit
+    def first_len(ms):
+        ev = ms[0]['events'] if ms else []
+        tot = collections.defaultdict(F)
+        for k, _, o in ev:
+            tot[voice_of(k, o)] += o['dur'] if k == 'r' else o[0].dur
+        return max(tot.values(), default=F(0)), F(ms[0]['meter'][0] * 4, ms[0]['meter'][1]) if ms else F(0)
+    lens = [first_len(ms) for ms in parts if ms]
+    lens = [(got, full) for got, full in lens if got > 0]  # (a hidden staff's filler rests last 0)
+    pickup = bool(lens) and all(got < full for got, full in lens) and len({got for got, _ in lens}) == 1
+    pickup_len = lens[0][0] if pickup else None
     for pi, ms in enumerate(parts):
         anchors = {}
         p = (stream.PartStaff if pi in in_brace else stream.Part)(id=f"{names[pi]}-{pi}" if pi in in_brace else names[pi])
@@ -391,9 +402,11 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
         tied = {}
         open_slurs = []
         for mn, m in enumerate(ms, 1):
-            M = stream.Measure(number=mn)
+            M = stream.Measure(number=mn - 1 if pickup else mn)
             if m['time']:
-                ts_ = meter.TimeSignature(f"{m['time'][0]}/{m['time'][1]}")
+                # (an additive numerator is written as printed, 2+3+2+3/8)
+                beats = m['time'][3] if len(m['time']) > 3 and m['time'][3] else m['time'][0]
+                ts_ = meter.TimeSignature(f"{beats}/{m['time'][1]}")
                 if len(m['time']) > 2 and m['time'][2]:
                     ts_.symbol = m['time'][2]
                 M.append(ts_)
@@ -469,9 +482,10 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                                 hidden_rest(C, total, t_on - total)
                                 total = t_on
                     if kind == 'r':
-                        dur = mlen if only_rest else obj['dur']
+                        # (a whole-measure rest of the upbeat lasts the upbeat)
+                        dur = (pickup_len if pickup and mn == 1 else mlen) if only_rest else obj['dur']
                         n = note.Rest(quarterLength=dur)
-                        if only_rest:
+                        if only_rest and not (pickup and mn == 1):
                             n.fullMeasure = True
                     else:
                         pitches = spelled[id(obj)]
@@ -578,10 +592,12 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             if m.get('barstyle'):
                 M.rightBarline = bar.Barline(m['barstyle'])
             full = any(tv == mlen for tv in totals.values())
+            if pickup and mn == 1:
+                M.paddingLeft = float(mlen - max(totals.values()))
             for vi, tv in totals.items():
                 # a voice may stop early or start late (Finale layers, Sibelius voices, padded with hidden
                 # rests): an error when no voice fills the measure, or when one is overfull
-                if tv > mlen or (tv != mlen and not full and vi == ref_v):
+                if tv > mlen or (tv != mlen and not full and vi == ref_v and not (pickup and mn == 1)):
                     vev = [(k, round(x)) for k, x, o in ev if voice_of(k, o) == vi]
                     log(f"{m['where']} {names[pi]} m{mn}: duration {tv} != {mlen}"
                         f"{f' (voice {vi})' if multi else ''}  events={vev}")
@@ -715,6 +731,8 @@ def write_musicxml(sc, dst, info, log, page=None):
     # music21 writes spread="0" on a crescendo's start wedge (valid MusicXML), but MuseScore takes it as
     # the hairpin's height and draws a flat line. Without spread, readers use their default opening.
     xml = re.sub(r'(<wedge\b[^>]*?) spread="[^"]*"', r'\1', xml)
+    # an upbeat (measure 0) is not counted in the numbering
+    xml = xml.replace('<measure implicit="no" number="0">', '<measure implicit="yes" number="0">')
     # music21 writes dashed lines as <bracket>; MuseScore writes a text line ("rit. - - -") as <words>
     # followed by <dashes> in one direction, and reads it back as a line starting after the text
     texts = iter(getattr(sc, 'dash_texts', []))

@@ -48,7 +48,8 @@ SMUFL = vector.profile(
     NOTEHEADS=NOTEHEADS, RESTS=RESTS, ACCID=ACCID, ACC_PAREN=ACC_PAREN, CLEFS=CLEFS,
     TIME_DIGITS=TIME_DIGITS, TIME_SYMBOLS=TIME_SYMBOLS, FLAGS=FLAGS, DOT=DOT, TUPLET_DIGITS=TUPLET_DIGITS,
     ARTIC=ARTIC, DYN=DYN, IGNORED=IGNORED, MET_NOTES=MET_NOTES, MET_DOT=MET_DOT,
-    BRACE_GLYPHS='')  # brace, bracket, bracket top
+    BRACE_GLYPHS='',  # brace, bracket, bracket top
+    LYRIC_GAP_SPLIT=0.04)  # PyMuPDF merges adjacent syllables into one span ("denund")
 PROFILE = SMUFL
 
 

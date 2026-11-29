@@ -34,6 +34,10 @@ class Base:
     BACKEND = "musescore"
     KNOWN = ()
     KNOWN_WARNINGS = ()
+    # for a score expected to fail in places: ceilings instead of KNOWN/KNOWN_WARNINGS (a regression guard)
+    MAX_DIFFERING = None
+    MAX_WARNINGS = None
+    FERMATA_ANY_PART = False  # compare fermata positions without their part (when parts can't be told apart)
 
     @classmethod
     def setUpClass(cls):
@@ -53,6 +57,9 @@ class Base:
         self.assertEqual(self.backend, self.BACKEND)
 
     def test_no_warnings(self):
+        if self.MAX_WARNINGS is not None:
+            self.assertLessEqual(len([w for w in self.warnings if not w.startswith("header:")]), self.MAX_WARNINGS)
+            return
         self.assertEqual([w for w in self.warnings if not w.startswith("header:")
                           and not any(re.search(k, w) for k in self.KNOWN_WARNINGS)], [])
 
@@ -61,6 +68,9 @@ class Base:
         bad, total, report = compare(str(self.out), str(self.REF), ignore=set(self.KNOWN))
         if self.TOTAL is not None:
             self.assertEqual(total, self.TOTAL)
+        if self.MAX_DIFFERING is not None:
+            self.assertLessEqual(bad, self.MAX_DIFFERING, "\n".join(report[-1:]))
+            return
         self.assertEqual(bad, 0, "\n".join(report))
 
     def test_fermatas(self):
@@ -69,7 +79,7 @@ class Base:
         from music21 import converter
 
         def where(f):
-            return sorted((pi, n.measureNumber, float(n.offset))
+            return sorted(((0 if self.FERMATA_ANY_PART else pi), n.measureNumber, float(n.offset))
                           for pi, p in enumerate(converter.parse(f).parts)
                           for n in p.recurse().notesAndRests for e in n.expressions if e.classes[0] == 'Fermata')
 
@@ -181,6 +191,23 @@ class TestZumSchluss(Base, unittest.TestCase):
                       r"m22: duration 17/2 != 9",  # an eighth rest the source doesn't print
                       r"dynamic 's'",  # "sf" whose f isn't extractable text
                       r"incomplete diminuendo hairpin", r"slur end without a start")
+
+
+TEDEUM = HERE / "Blacking_Te_Deum.pdf"
+
+
+@unittest.skipUnless(TEDEUM.exists() and TEDEUM.with_suffix(".mxl").exists(), "test score not present")
+class TestTeDeum(Base, unittest.TestCase):
+    """Sibelius 2022 (CPDL): OpusStd fonts with Mac Roman text, an upbeat, additive time signatures,
+    tuplet numbers and dynamics in the text font, divisi passages. Staff labels only in the first
+    system while the number of staves changes (solo staves hidden): staves are matched to parts by clef,
+    range and continuity, which fails for the solo parts (they can't be told from the tutti ones).
+    Ceilings guard against regressions."""
+    PDF, REF = TEDEUM, TEDEUM.with_suffix(".mxl")
+    TOTAL, TITLE, BACKEND = 1365, "Te Deum", "sibelius"
+    MAX_DIFFERING = 593
+    MAX_WARNINGS = 25
+    FERMATA_ANY_PART = True
 
 
 # one test class per private reference pair

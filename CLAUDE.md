@@ -31,7 +31,8 @@ project. Output goes through music21. One backend per source program: `encore`, 
   `ignore=` known differing (part, measure) pairs or (part, 'slurs')).
 - `tests/test_scores.py`: `.venv/bin/python -m pytest -q tests` (or `-m unittest discover tests`). One class
   per reference score (`Base` subclass, with `KNOWN` differences and `KNOWN_WARNINGS`, each with its
-  reason); every `X.pdf` + `X.mxl` pair in `tests/private/` gets one automatically.
+  reason, or ceilings for a score expected to fail in places); every `X.pdf` + `X.mxl` pair in
+  `tests/private/` gets one automatically. A reference must have the PDF's name (`X.pdf`, `X.mxl`).
 - `tests/private/`: the owner's private test scores (gitignored). Don't name or describe them in versioned
   files (this one included); notes about them go in `CLAUDE.local.md`.
 
@@ -58,6 +59,10 @@ another engraving of the same piece when there is one.
 - `Zum_schluss,_op.65_no.15_Brahms` (Capella, CPDL): the same piece (49/208 measures + slurs of Piano I,
   all `KNOWN`: the reference keeps typed hyphens as text, ties whole chords, splits voices
   its own way).
+
+- `Blacking_Te_Deum` (Sibelius 2022, CPDL): 7 parts (3 solo staves, mostly hidden), 25 pages, 195
+  measures; staff labels only in the first system. A "fail reasonably" score: the solo staves can't be
+  told from the tutti ones, so the test has ceilings (`MAX_DIFFERING`, `MAX_WARNINGS`) instead of KNOWN.
 
 Aim for reasonable, general rules (engraving conventions), not a 100% match: the reference set is
 small and will grow; leftovers go to `KNOWN` with their reason. A byte-level check that the other
@@ -259,6 +264,30 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   chord where an arc starts, either may hold the tie.
 - Staff space: averaged over the four gaps; a staff uses its own space when it differs by > 2%.
 - Dynamics must be valid MusicXML names, else warned and dropped.
+
+## Sibelius 2022 and parts without labels (learned with the Te Deum)
+
+- Sibelius 2022 names its fonts OpusStd, OpusSpecialStd, OpusTextStd and maps them to Mac Roman text
+  ('œ' as U+0153, not U+F0CF): `sibelius.byte_of` handles both encodings. OpusStd `∫`/`‹` are the double
+  flat/sharp; OpusSpecialStd `<`/`>` the parentheses of a cautionary accidental. Tuplet numbers (and
+  fingerings) are digits of OpusText: a number set as text is a tuplet only if a bracket or a beam
+  group of that many notes confirms it, else it stays text. Bracket halves may be single slanted lines.
+- Additive time signatures (2+3+2+3/8): `TIME_PLUS`; written as printed, the measure lasts the sum.
+  Numerator glyphs are grouped by touching boxes, not by origin distance.
+- An upbeat (first measure equally short in every part with music) is written as measure 0,
+  `implicit="yes"`; a hidden part's rest there lasts the upbeat.
+- `assign_parts`: labels first; otherwise `PartProfile.match` picks, for the system's staves, the
+  order-preserving choice of parts with the right clefs, ranges near each part's (seeded from the
+  systems with every staff) and the previous system's parts. A part's name is the label seen for it
+  anywhere. Groups and braces come from a system whose staves are all real (`full_system`; staves
+  filled in for hidden ones are marked `filler`), and filler rests skip the empty space after the last
+  barline.
+- A level arc from the last note of its voice that ends near another voice's chord continues into the
+  next system (Sibelius ends ties well before the system end).
+- Lyric spans are split at character gaps only for MuseScore (`LYRIC_GAP_SPLIT`); a trailing '-' is a
+  hyphen for Sibelius and Capella (`LYRIC_DASH_HYPHEN`).
+- `compare.py` rounds durations to 1/96 quarter (Sibelius exports triplets as 0.6640625) and counts
+  measures by position (a pickup is numbered 0 or 1).
 
 ## music21 gotchas
 

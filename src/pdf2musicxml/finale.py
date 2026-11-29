@@ -24,8 +24,8 @@ TIME_SYMBOLS = {'c': (4, 4, 'common'), 'C': (2, 2, 'cut')}
 FLAGS = {'j': 1, 'J': 1, 'r': 2, 'R': 2, 'Â': 3, 'Ù': 3}
 ARTIC = {'>': 'accent', '.': 'staccato', '-': 'tenuto', '^': 'marcato', 'U': 'fermata', 'u': 'fermata-below',
          ',': 'breath'}
-DYN = {'p': 'p', 'f': 'f', 'π': 'pp', 'ƒ': 'ff', 'P': 'mp', 'F': 'mf', 'S': 'sf', 'Z': 'fz', 'm': 'm',
-       'z': 'z', 's': 's', 'r': 'r'}
+DYN = {'p': 'p', 'f': 'f', 'π': 'pp', 'ƒ': 'ff', 'P': 'mp', 'F': 'mf', 'S': 'sf', 'Z': 'fz', 'm': 'm',  # ('r' is a sixteenth flag)
+       'z': 'z', 's': 's'}
 DOT = '.'
 
 
@@ -36,7 +36,7 @@ def decode(c, font=None):
 
 MAESTRO = vector.profile(
     NOTEHEADS=NOTEHEADS, RESTS=RESTS, ACCID=ACCID, ACC_PAREN='', CLEFS=CLEFS,
-    TIME_DIGITS=TIME_DIGITS, TIME_SYMBOLS=TIME_SYMBOLS, FLAGS=FLAGS, DOT=DOT, TUPLET_DIGITS={},
+    TIME_DIGITS=TIME_DIGITS, TIME_SYMBOLS=TIME_SYMBOLS, TIME_PLUS='+', FLAGS=FLAGS, DOT=DOT, TUPLET_DIGITS={},
     ARTIC=ARTIC, DYN=DYN, IGNORED=set(' ()'), MET_NOTES={}, MET_DOT='\0', BRACE_GLYPHS='', DYN_EXTRA='() ',
     decode=decode, text_tuplets=False, verticals=vector.same_width_verticals, voices=vector.layer_voices,
     # dynamics are placed below their staff by default (about 4 sp under it, as far above the next one)

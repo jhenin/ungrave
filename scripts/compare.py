@@ -6,8 +6,14 @@ pitches, durations, ties and lyrics (voices one after the other, in a canonical 
 are skipped); and the slurs of each part (start/end measure and offset). Prints the differences and a summary.
 """
 import sys
+from fractions import Fraction
 
 from music21 import converter
+
+
+def ql(n):
+    """Duration in quarters, to 1/96: some exporters round tuplets (Sibelius: 0.6640625 for 2/3)."""
+    return Fraction(round(float(n.duration.quarterLength) * 96), 96)
 
 
 def events(m):
@@ -25,12 +31,12 @@ def voice_events(m):
         if n.isRest:
             if n.style.hideObjectOnPrint:
                 continue  # invisible padding of a voice (how it is split is arbitrary)
-            out.append(('R', n.duration.quarterLength))
+            out.append(('R', ql(n)))
             continue
         ps = tuple(sorted(p.nameWithOctave for p in n.pitches))
         ties = tuple(sorted((p.nameWithOctave, x.tie.type if x.tie else '-') for p, x in zip(n.pitches, n.notes if n.isChord else [n])))
         lyr = tuple((l.number, l.text, l.syllabic) for l in n.lyrics)
-        out.append(('N', ps, n.duration.quarterLength, ties, lyr))
+        out.append(('N', ps, ql(n), ties, lyr))
     return out
 
 
@@ -46,8 +52,9 @@ def compare(converted, reference, verbose=False, ignore=()):
     total = bad = 0
     for i, (x, y) in enumerate(zip(pa, pb)):
         mx, my = list(x.getElementsByClass('Measure')), list(y.getElementsByClass('Measure'))
-        sx = sorted(slur_ends(sl) for sl in x.spanners.getElementsByClass('Slur'))
-        sy = sorted(slur_ends(sl) for sl in y.spanners.getElementsByClass('Slur'))
+        # (measures by position: a pickup may be numbered 0 in one file and 1 in the other)
+        sx = sorted(slur_ends(sl, mx[0].number if mx else 0) for sl in x.spanners.getElementsByClass('Slur'))
+        sy = sorted(slur_ends(sl, my[0].number if my else 0) for sl in y.spanners.getElementsByClass('Slur'))
         out.append(f"part {i} {x.partName!r}/{y.partName!r}: {len(mx)} vs {len(my)} measures, "
                    f"slurs {len(sx)} vs {len(sy)}")
         if len(mx) != len(my):
@@ -83,9 +90,10 @@ def compare(converted, reference, verbose=False, ignore=()):
     return bad, total, out
 
 
-def slur_ends(sl):
+def slur_ends(sl, first=1):
+    """(measure, offset, measure, offset) of a slur's ends, measures counted from 1."""
     f, l = sl.getFirst(), sl.getLast()
-    return (f.measureNumber, float(f.offset), l.measureNumber, float(l.offset))
+    return (f.measureNumber - first + 1, float(f.offset), l.measureNumber - first + 1, float(l.offset))
 
 
 def main():

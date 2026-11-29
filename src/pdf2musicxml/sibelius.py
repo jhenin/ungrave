@@ -9,35 +9,63 @@ here onto the Maestro characters.
 """
 from . import finale, vector
 
+TUPLET_GLYPHS = [chr(0xE880 + i) for i in range(10)]  # (SMuFL's tuplet digits, as internal symbols)
+MUSIC_FONTS = ('Opus', 'OpusStd')           # Sibelius 7 / Sibelius 2022
+SPECIAL_FONTS = ('OpusSpecial', 'OpusSpecialStd')
+TEXT_FONTS = ('OpusText', 'OpusTextStd')
 # OpusSpecial byte -> Maestro character, or a token of the profile (None: drawn, nothing to read)
-SPECIAL = {0xAA: '.', 0xDC: '⁸', 0x7B: '{', 0xA1: None, 0xA2: None}
+SPECIAL = {0xAA: '.', 0xDC: '⁸', 0x7B: '{', 0xA1: None, 0xA2: None,
+           0x20: None, 0x3C: None, 0x3E: None}  # space, parentheses of a cautionary accidental
+
+
+def font_name(font):
+    """The font's name without a subset prefix ('ABCDEF+OpusStd' -> 'OpusStd')."""
+    return (font or '').split('+')[-1]
+
+
+def byte_of(c):
+    """The font byte of a character: U+F000 + byte (older PDFs) or its Mac Roman text (Sibelius 2022:
+    'œ' is U+0153), else None."""
+    o = ord(c)
+    if 0xF000 <= o <= 0xF0FF:
+        return o - 0xF000
+    try:
+        return c.encode('mac_roman')[0]
+    except UnicodeEncodeError:
+        return None
 
 
 def decode(c, font=None):
-    o = ord(c)
-    if not 0xF000 <= o <= 0xF0FF:
+    b = byte_of(c)
+    if b is None:
         return c
-    if font == 'OpusSpecial':
-        m = SPECIAL.get(o - 0xF000, '§' + bytes([o - 0xF000]).decode('mac_roman'))
+    if font_name(font) in SPECIAL_FONTS:
+        m = SPECIAL.get(b, '§' + bytes([b]).decode('mac_roman'))
         return m if m is not None else ' '
-    return bytes([o - 0xF000]).decode('mac_roman')
+    return bytes([b]).decode('mac_roman')
 
 
 OPUS = vector.profile(
-    finale.MAESTRO, decode=decode, extra_fonts=('OpusSpecial',), BRACE_GLYPHS='{', BRACE_HEIGHT=1.0, CLEF8='⁸',
+    finale.MAESTRO, decode=decode,
+    extra_fonts=SPECIAL_FONTS, BRACE_GLYPHS='{', BRACE_HEIGHT=1.0, CLEF8='⁸',
+    ACCID=dict(finale.ACCID, **{'∫': -2, '‹': 2}),  # Opus's double flat and double sharp
     verticals=None,  # barlines are thicker than stems
-    TEXT_SYMBOLS=r'^[pfmszr]+$',  # dynamics: letters of the text font OpusText
-    text_filter=lambda s: s['font'] != 'OpusText' or s['text'].strip() not in ('', ' '))
+    LYRIC_DASH_HYPHEN=True,  # "be-" then "lieve": the hyphen typed at the end of the syllable (Sibelius 2022)
+    # the text font OpusText holds dynamics letters and tuplet numbers (mapped to tuplet digit glyphs)
+    TEXT_SYMBOLS=r'^(?:[pfmszr]+|[0-9]+)$', TEXT_SYMBOL_FONTS=TEXT_FONTS,
+    TEXT_SYMBOL_MAP={str(i): TUPLET_GLYPHS[i] for i in range(10)},
+    TUPLET_DIGITS={TUPLET_GLYPHS[i]: i for i in range(10)},
+    text_filter=lambda s: font_name(s['font']) not in TEXT_FONTS or s['text'].strip() not in ('', ' '))
 PROFILE = OPUS
 
 
 def detect(doc):
-    """True for a PDF whose music font is Sibelius's Opus."""
+    """True for a PDF whose music font is Sibelius's Opus (or OpusStd)."""
     for page in list(doc)[:2]:
         for b in page.get_text("rawdict")["blocks"]:
             for l in b.get("lines", []):
                 for s in l["spans"]:
-                    if s["font"].split('+')[-1] == 'Opus' and any(decode(c["c"]) == 'œ' for c in s["chars"]):
+                    if font_name(s["font"]) in MUSIC_FONTS and any(decode(c["c"]) == 'œ' for c in s["chars"]):
                         return True
     return False
 
