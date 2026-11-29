@@ -5,11 +5,11 @@ exposing `detect(doc) -> bool` and `convert(src, dst, first_page, last_page) -> 
 """
 import pymupdf
 
-from . import encore, finale, musescore
+from . import encore, finale, musescore, sibelius
 
 __version__ = "0.1.0"
 
-BACKENDS = {"encore": encore, "musescore": musescore, "finale": finale}
+BACKENDS = {"encore": encore, "musescore": musescore, "finale": finale, "sibelius": sibelius}
 
 
 class UnsupportedPDF(Exception):

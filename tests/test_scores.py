@@ -27,11 +27,13 @@ def reference_xml(path):
 
 class Base:
     """Converts PDF once and compares it with REF. TOTAL (measures in all parts) and TITLE are
-    checked when given; KNOWN: (part index, measure) pairs that differ for a known reason."""
+    checked when given; KNOWN: (part index, measure) pairs (or (part index, 'slurs')) that differ for a
+    known reason; KNOWN_WARNINGS: regular expressions of expected warnings."""
     PDF = REF = TITLE = None
     TOTAL = None
     BACKEND = "musescore"
     KNOWN = ()
+    KNOWN_WARNINGS = ()
 
     @classmethod
     def setUpClass(cls):
@@ -51,7 +53,8 @@ class Base:
         self.assertEqual(self.backend, self.BACKEND)
 
     def test_no_warnings(self):
-        self.assertEqual([w for w in self.warnings if not w.startswith("header:")], [])
+        self.assertEqual([w for w in self.warnings if not w.startswith("header:")
+                          and not any(re.search(k, w) for k in self.KNOWN_WARNINGS)], [])
 
     def test_same_as_reference(self):
         from compare import compare
@@ -61,13 +64,19 @@ class Base:
         self.assertEqual(bad, 0, "\n".join(report))
 
     def test_fermatas(self):
+        """Fermatas on the same notes, the same way up. (Read from the XML: a <fermata> without a type
+        is upright, but music21 reads it as inverted.)"""
         from music21 import converter
 
-        def fermatas(f):
-            return sorted((pi, n.measureNumber, float(n.offset), e.type)
+        def where(f):
+            return sorted((pi, n.measureNumber, float(n.offset))
                           for pi, p in enumerate(converter.parse(f).parts)
                           for n in p.recurse().notesAndRests for e in n.expressions if e.classes[0] == 'Fermata')
-        self.assertEqual(fermatas(str(self.out)), fermatas(str(self.REF)))
+
+        def types(xml):
+            return sorted(re.findall(r'<fermata(?:\s[^>]*?type="(\w+)")?[^>]*?/?>', xml))
+        self.assertEqual(where(str(self.out)), where(str(self.REF)))
+        self.assertEqual([t or 'upright' for t in types(self.xml)], [t or 'upright' for t in types(self.ref_xml)])
 
     def test_dashes(self):
         """Text lines ("rit. - - -"): same texts and number of dashed lines as the reference."""
@@ -90,7 +99,9 @@ class Base:
                     out.append('start ' + (sym.group(1) if sym else 'none'))
                 else:
                     out.append('stop')
-            return out
+            # a brace around a single (multi-staff) part is implied: some programs write it, some don't
+            s_ = " ".join(out).replace("start brace part stop", "part")
+            return s_.split(" ")
         self.assertEqual(groups(self.xml), groups(self.ref_xml))
 
     def test_header(self):
@@ -125,6 +136,25 @@ class TestDixitDominus(Base, unittest.TestCase):
     # "Se") in m35, m48, m49; Oboe m51-53: two whole notes in two voices, printed like a chord.
     KNOWN = [(p, m) for p in (2, 3, 4, 5, 6) for m in (48, 49)] + [(p, 35) for p in (4, 5, 6)] \
         + [(0, m) for m in (51, 52, 53)]
+
+
+NEUE = HERE / "Brahms-Neue_Liebeslieder-15.pdf"
+
+
+@unittest.skipUnless(NEUE.exists() and NEUE.with_suffix(".mxl").exists(), "test score not present")
+class TestNeueLiebeslieder(Base, unittest.TestCase):
+    """Sibelius (CPDL): SATB and two pianos (two braced staves each, several voices), octave clef as two
+    glyphs, staccatos, voices entering mid-measure."""
+    PDF, REF = NEUE, NEUE.with_suffix(".mxl")
+    TOTAL, TITLE, BACKEND = 208, "Neue Liebeslieder", "sibelius"
+    # The reference keeps Sibelius's drawn hyphens as text ("- nug!", a lone "-") in m3, m15, m17, m18;
+    # its last measure (m26) is 6/4 by an invisible time change; it encodes the ties of Soprano m8 and
+    # Piano 1 m9 as slurs (the Capella engraving of the same piece has ties) and the slurs of Piano 2
+    # m10-11 as ties; it has no slurs on the pianos' lower staves, though they are printed.
+    KNOWN = [(p, m) for p in (0, 1, 2) for m in (3, 17, 18)] + [(0, 15), (3, 3), (3, 18)] \
+        + [(p, 26) for p in range(8)] + [(0, 8), (4, 9), (7, 10), (7, 11)] + [(p, 'slurs') for p in (0, 4, 6)]
+    KNOWN_WARNINGS = (r"m26: duration 6 != 9",  # the invisible 6/4
+                      r"unmatched arc start")   # slurs from one staff to another: not handled
 
 
 # one test class per private reference pair

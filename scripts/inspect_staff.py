@@ -2,7 +2,8 @@
 
 Usage: python scripts/inspect_staff.py input.pdf PAGE SYSTEM STAFF [X0 X1]
        (PAGE is 1-based; SYSTEM and STAFF are 0-based; X0/X1 restrict to a horizontal range in pt)
-The backend (encore, musescore) is detected from the PDF.
+The backend is detected from the PDF (encore, or one of the vector backends: musescore, finale,
+sibelius...).
 Prints chords (position, glyph, stem, beams, duration, beam types), rests, the remaining glyphs
 (anything unrecognised shows up here), and the beam shapes near the staff.
 """
@@ -10,9 +11,8 @@ import sys
 
 import pymupdf
 
-from pdf2musicxml import detect
+from pdf2musicxml import BACKENDS, detect, vector
 from pdf2musicxml import encore as E
-from pdf2musicxml import musescore as MS
 
 
 def main():
@@ -20,13 +20,14 @@ def main():
     x0, x1 = (float(sys.argv[5]), float(sys.argv[6])) if len(sys.argv) > 6 else (0, 1e9)
     page = pymupdf.open(pdf)[pg - 1]
     backend = detect(pdf)
-    if backend == 'musescore':
-        beams = MS.read_page(page)['beams']
-        systems, _, _ = MS.parse_page(page, pg, print)
-        skip = set(MS.NOTEHEADS)
+    if backend != 'encore':
+        fnt = BACKENDS[backend].PROFILE
+        beams = vector.read_page(page, fnt)['beams']
+        systems, _, _ = vector.parse_page(page, pg, print, fnt=fnt)
+        skip = set(fnt.NOTEHEADS)
 
         def show(c):
-            return f"U+{ord(c):04X}"
+            return f"U+{ord(c):04X}" if ord(c) > 0x2FFF else c
     else:
         _, _, beams, _ = E.read_page(page)
         systems, _ = E.parse_page(page, pg, print)
@@ -41,7 +42,7 @@ def main():
     for ch in sd['chords']:
         h = ch[0]
         if x0 <= h.x <= x1:
-            print('N', round(h.x, 1), [round(n.y, 1) for n in ch], show(h.g.c),
+            print('N', round(h.x, 1), [round(n.y, 1) for n in ch], show(h.g.c), 'voice', getattr(h, 'voice', 1),
                   'stem', h.stem and tuple(round(v, 1) for v in h.stem),
                   'beams', h.beams, 'dots', h.dots, 'dur', h.dur, h.beam_types,
                   'ties', [(n.tie_start, n.tie_stop) for n in ch],

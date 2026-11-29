@@ -2,7 +2,8 @@
 
 Usage: python scripts/compare.py converted.musicxml reference.mxl [-v]
 Compares, per part and measure: time signature, key, and the sequence of notes/rests with their
-pitches, durations, ties and lyrics (voices one after the other; hidden rests are skipped); and the slurs of each part (start/end measure and offset). Prints the differences and a summary.
+pitches, durations, ties and lyrics (voices one after the other, in a canonical order; hidden rests
+are skipped); and the slurs of each part (start/end measure and offset). Prints the differences and a summary.
 """
 import sys
 
@@ -10,6 +11,15 @@ from music21 import converter
 
 
 def events(m):
+    """Events of a measure; with several voices, the voices one after the other, in a canonical order
+    (voice numbers are the program's choice, not something a reader can see)."""
+    vs = list(m.voices)
+    if len(vs) > 1:
+        return [e for seq in sorted((voice_events(v) for v in vs), key=repr) for e in seq]
+    return voice_events(m)
+
+
+def voice_events(m):
     out = []
     for n in m.recurse().notesAndRests:
         if n.isRest:
@@ -26,7 +36,8 @@ def events(m):
 
 def compare(converted, reference, verbose=False, ignore=()):
     """Returns (number of differing measures, number of measures compared, report lines).
-    `ignore`: (part index, measure number) pairs known to differ; not counted (reported as such)."""
+    `ignore`: (part index, measure number) pairs known to differ, or (part index, 'slurs'); not counted
+    (reported as such)."""
     a, b = converter.parse(converted), converter.parse(reference)
     pa, pb = list(a.parts), list(b.parts)
     out = []
@@ -42,8 +53,11 @@ def compare(converted, reference, verbose=False, ignore=()):
         if len(mx) != len(my):
             bad += abs(len(mx) - len(my))
         if sx != sy:
-            bad += 1
-            out.append(f"  slurs (measure, offset)->(measure, offset) differ:\n    {sx}\n    {sy}")
+            if (i, 'slurs') in ignore:
+                out.append("  slurs differ: known difference, ignored")
+            else:
+                bad += 1
+                out.append(f"  slurs (measure, offset)->(measure, offset) differ:\n    {sx}\n    {sy}")
         for m1, m2 in zip(mx, my):
             total += 1
             e1, e2 = events(m1), events(m2)

@@ -2,8 +2,8 @@
 
 Converts **vector** PDF scores to MusicXML by reading the music-font glyphs and vector paths
 directly (PyMuPDF). There is deliberately **no OCR or rasterization**; that is the point of the
-project. Output goes through music21. One backend per source program: `encore`, `musescore` and
-`finale` so far, and the owner wants to add other sources later.
+project. Output goes through music21. One backend per source program: `encore`, `musescore`, `finale`
+and `sibelius` so far, and the owner wants to add other sources later (Capella next).
 
 ## Layout
 
@@ -12,19 +12,25 @@ project. Output goes through music21. One backend per source program: `encore`, 
   assembly from per-staff dicts), beam types, tuplets, lyric DP, hairpins, `fix_ties`, `to_music21`
   (voices, multi-staff parts), `write_musicxml` (credits). Tolerances there are Encore's; functions taking
   `u` scale them (u = staff space/4).
-- `src/pdf2musicxml/encore.py`: the Encore backend.
-- `src/pdf2musicxml/musescore.py`: the MuseScore backend, and the pipeline for PDFs with stroked staff
-  lines/stems (Finale too). Its functions take a font profile `fnt` (default `SMUFL`: glyph tables plus
-  hooks, see the comments there).
-- `src/pdf2musicxml/finale.py`: the Finale backend: the `MAESTRO` profile and its hooks, run through
-  `musescore.parse_page`.
-- `src/pdf2musicxml/cli.py`: `pdf2musicxml score.pdf [-o out] [-p 1-3] [-s encore|musescore|finale]`.
+- `src/pdf2musicxml/encore.py`: the Encore backend (glyph-drawn staves and stems; shares only `common`).
+- `src/pdf2musicxml/vector.py`: the reading pipeline for PDFs with vector staff lines, stems and barlines
+  and a music font (`read_page` ... `parse_page`/`parse_staff`, arcs, lyrics, labels, hidden staves,
+  braces/groups, `layer_voices`, the generic `convert`). Its functions take a font profile `fnt`:
+  `vector.BASE` holds the defaults of every attribute (glyph tables, hooks, conventions; see the comments
+  there), `vector.profile(base, **changes)` makes one.
+- `src/pdf2musicxml/musescore.py`, `finale.py`, `sibelius.py`: thin backends: a profile (`PROFILE`: SMuFL,
+  Maestro, Opus), its hooks, `detect`, `convert` (= `vector.convert` with the profile).
+- Boundary: `vector` reads PDFs into per-staff dicts; `common` builds measures and writes MusicXML.
+- `src/pdf2musicxml/cli.py`: `pdf2musicxml score.pdf [-o out] [-p 1-3] [-s <backend>]`.
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
-- `scripts/inspect_staff.py`: dumps chords, rests, leftover glyphs and beams for one staff (either backend).
-- `scripts/compare.py`: note-by-note comparison of a conversion with a reference MusicXML/.mxl (voices one
-  after the other, hidden rests skipped; `ignore=` known differing (part, measure) pairs).
+- `scripts/inspect_staff.py`: dumps chords (with voices), rests, leftover glyphs and beams for one staff
+  (any backend).
+- `scripts/compare.py`: note-by-note comparison of a conversion with a reference MusicXML/.mxl (a measure's
+  voices in a canonical order, since voice numbers are the program's choice; hidden rests skipped;
+  `ignore=` known differing (part, measure) pairs or (part, 'slurs')).
 - `tests/test_scores.py`: `.venv/bin/python -m pytest -q tests` (or `-m unittest discover tests`). One class
-  per reference score (`Base` subclass); every `X.pdf` + `X.mxl` pair in `tests/private/` gets one automatically.
+  per reference score (`Base` subclass, with `KNOWN` differences and `KNOWN_WARNINGS`, each with its
+  reason); every `X.pdf` + `X.mxl` pair in `tests/private/` gets one automatically.
 - `tests/private/`: the owner's private test scores (gitignored). Don't name or describe them in versioned
   files (this one included); notes about them go in `CLAUDE.local.md`.
 
@@ -33,15 +39,22 @@ Run things with `.venv/bin/python`, `.venv/bin/pdf2musicxml`.
 
 ## Reference scores and verification loop
 
-MuseScore and Finale: each PDF in `tests/` and `tests/private/` with the `.mxl` it was exported from. The
-PDFs are gitignored (`*.pdf`). For each, the expected warnings are only the `header:` line, and
-`scripts/compare.py out.musicxml ref.mxl` must report 0 measures differing apart from the test's `KNOWN`
-ones (the unit test checks both, plus fermatas, text lines and the title):
+Vector backends: each PDF in `tests/` and `tests/private/` with the `.mxl` it was exported from. The
+PDFs are gitignored (`*.pdf`). For each, the expected warnings are only the `header:` line (plus the test's
+`KNOWN_WARNINGS`), and `scripts/compare.py out.musicxml ref.mxl` must report 0 measures differing apart
+from the test's `KNOWN` ones (the unit test checks both, plus fermatas, text lines, staff groups and the
+title). References have export quirks: check the PDF before "fixing" a difference, and compare with
+another engraving of the same piece when there is one.
 - `Schütz die mit Tränen` (MuseScore): SSATB, 6 pages, 107 measures (0/535).
 - `1.DixitDominus-RV595` (Finale, CPDL): 11 parts on 12 staves (B.C. braced), 19 pages, 58 measures
   (16/696, all `KNOWN`: the reference's lyric syllable types contradict the printed hyphens in m35/48/49;
   Oboe m51-53 are two whole notes in two voices, printed exactly like a chord). Its dynamics, texts,
   fermatas and dynamic placements also match the reference exactly.
+- `Brahms-Neue_Liebeslieder-15` (Sibelius 7.5, CPDL): SATB + two pianos (2 braced staves each, several
+  voices), 6 pages, 26 measures (27/208 measures + slurs of 3 parts, all `KNOWN` reference quirks: hyphens
+  kept as lyric text, an invisible 6/4 in m26, ties encoded as slurs and the reverse, no slurs on the
+  pianos' lower staves).
+- `Zum_schluss,_op.65_no.15_Brahms` (Capella, CPDL): the same piece; not handled yet.
 `compare.py` doesn't check other directions/dynamics/articulations; compare those separately when touching
 them. `<sound tempo>` values that aren't printed can't be recovered.
 
@@ -138,7 +151,7 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
 
 Seen: Finale v27 printed with "Microsoft: Print To PDF" (title metadata ends in `.musx`; fonts are
 anonymous `CIDFont+Fn`). Same layout ideas as MuseScore, so `finale.py` only supplies the `MAESTRO`
-profile for `musescore.parse_page`.
+profile for `vector`.
 
 - Maestro is a symbol font: glyphs come as U+F000 + byte; decoded as Mac Roman they are the usual
   Maestro/Sonata characters (`œ` black, `˙` half, `w` whole; rests `∑ Ó Œ ‰ ≈`; clefs `& ? B V`
@@ -160,14 +173,39 @@ profile for `musescore.parse_page`.
   `assign_parts` matches staves by (label, staffno), and `to_music21(braces=...)` writes PartStaffs in a
   brace StaffGroup (one `<part>` with `<staves>`).
 - Two voices (Finale layers) on a staff: rests ~3 sp above/below the center, or up- and down-stem chords
-  at one x (`finale.voices`). Voice 1 = stem up / rest above; two chords with stems the same way at one
-  x: the upper one. A note shared by both voices is printed twice at one place, one copy per stem. A
+  at one x, or shifted by a head width for a unison/second (`vector.layer_voices`). Voice 1 = stem up /
+  rest above; two chords with stems the same way at one x: the upper one. A rest where one voice has a
+  chord is the other voice's; a rest at its normal height goes with the nearest chord of its value. A note shared by both voices is printed twice at one place, one copy per stem. A
   stem that ends at a head beats one that only passes through it or whose tip is within 2 sp of it.
 - Lyric hyphens are text tokens `-` between syllables. Measure numbers are italic digits (also mid-system).
 - Dynamics and text expressions sit ~4 sp below their staff, about as far above the next one: they go to
   the nearest staff with the staff above counted 0.5 sp nearer (`dyn_above_bias`).
 - The page-1 header has "Score" (part name) and the movement title at the left, larger than the
   composer line: they are not the lyricist.
+
+## Sibelius backend: how the PDF encodes music
+
+Seen: Sibelius 7.5 through a PostScript driver and Distiller (fonts named Opus, OpusSpecial, OpusText).
+`sibelius.OPUS` is Maestro's profile with changes:
+
+- Opus is a symbol font with Maestro's byte layout (U+F000 + byte, decoded as Mac Roman). OpusSpecial
+  (an `extra_fonts` music font, decoded per font) holds the rest dots (0xAA), the octave '8' of a clef
+  as a separate glyph under it (0xDC, `CLEF8`), brace glyphs (0x7B; origin at the bottom of the lower
+  staff, height = font size: `BRACE_HEIGHT`) and bracket ends. Dynamics are letters in the text font
+  OpusText. Glyph boxes are advance widths: an accidental's box ends where its notehead starts, and an
+  up stem stands up to 40% of the head width inside its box.
+- Stems (0.42) are thinner than barlines (0.66). Staff lines: one stroked path of five lines per staff.
+  Braces: filled shapes running exactly from the first staff's top line to the last staff's bottom line
+  (a bracket's hooks reach beyond: that is how they are told apart), or brace glyphs.
+- Voices: a voice may enter or leave mid-measure; until the first place where two voices sound together
+  it is one voice (`common.single_voice_runs`). The reference's voice numbers are arbitrary.
+- Staccato dots are centred over/under their notehead; an augmentation dot follows its head at its
+  height, in the space below for a lower-voice line note; each dot belongs to one head (a column with as
+  many dot rows as heads pairs them top to bottom).
+- Lyrics: a syllable continued from the previous system may sit a little higher than its line ("- nug!"):
+  rows of one staff side by side are one verse. A notehead between two staves goes to the staff whose
+  ledger lines it needs are drawn.
+- Ties: an arc between consecutive equal pitches is a tie, even drawn ~2 sp above the heads (stem side).
 
 ## music21 gotchas
 
@@ -210,9 +248,12 @@ profile for `musescore.parse_page`.
 - Encore: slurs are deliberately not output (`to_music21(slurs=False)`, the reference score has none).
 - Encore: `-p` starting after page 1 crashes (no time signature known yet). MuseScore avoids this by reading all pages and then filtering; Encore could do the same.
 - All: repeats/voltas, segno/coda, clef changes within a staff, grace notes, ottava lines and chord
-  symbols are not handled. MuseScore: one voice per staff (no `voices` hook yet); braces drawn as SMuFL
-  glyphs aren't read (only filled-curve braces). Dashed lines continuing across a system break become
-  two separate lines.
+  symbols are not handled. MuseScore: one voice per staff (no `voices` hook yet); SMuFL brace glyphs
+  join systems but don't make braced parts (no `BRACE_HEIGHT`). Dashed lines continuing across a system
+  break become two separate lines. Slurs from one staff to another are dropped (warning).
+- Encore could join `vector` later with hooks for finding staves and stems (it draws them as glyphs),
+  gaining the shared lyrics, labels, hidden staves, voices and groups; it has no reference file, so
+  that is a separate, careful step.
 - Finale: only one score seen (no slurs, tuplets, hairpins or key changes in it). Two stemless notes in
   two voices at one x come out as a chord. A third layer becomes voice 1 or 2. Header texts other than
   title/subtitle/composer/lyricist/arranger (movement title, part name, footer) are not written.

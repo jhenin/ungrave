@@ -271,6 +271,43 @@ def voice_of(kind, obj):
     return obj.get('voice', 1) if kind == 'r' else getattr(obj[0], 'voice', 1)
 
 
+def single_voice_runs(parts):
+    """A voice may enter or leave mid-measure (Sibelius): until the first place where two voices sound
+    together (and after the last one), the measure has one voice, whatever its stems say. The voice-2
+    chords before (or after) that place are voice 1 when they fill voice 1's gap exactly, or fit in it
+    and are not just voice 2's note values continuing."""
+    for ms_ in parts:
+        for m in ms_:
+            ev = m['events']
+            if len({voice_of(k, o) for k, _, o in ev}) != 2:
+                continue
+            mlen = F(m['meter'][0] * 4, m['meter'][1])
+
+            def dur(k, o):
+                return o['dur'] if k == 'r' else o[0].dur
+            v1 = [e for e in ev if voice_of(e[0], e[2]) == 1]
+            v2 = [e for e in ev if voice_of(e[0], e[2]) == 2]
+            short = mlen - sum(dur(k, o) for k, _, o in v1)
+            together = [x for _, x, _ in v1 if any(abs(x - x2) < 3 for _, x2, _ in v2)]
+            if short <= 0 or not together:
+                continue
+            lead = [e for e in v2 if e[1] < min(together) - 3]
+            trail = [e for e in v2 if e[1] > max(together) + 3]
+            for run, nb in ((lead, v2[len(lead)] if len(lead) < len(v2) else None),
+                            (trail, v2[-len(trail) - 1] if 0 < len(trail) < len(v2) else None)):
+                if not run or any(k != 'c' for k, _, _ in run):
+                    continue
+                total = sum(dur(k, o) for k, _, o in run)
+                # it fills voice 1 exactly, or fits in it and is another stream than voice 2 next to it
+                # (not the same note values continuing)
+                other_stream = nb is not None and dur(nb[0], nb[2]) not in {dur(k, o) for k, _, o in run}
+                if total == short or (total < short and other_stream):
+                    for _, _, o in run:
+                        for h in o:
+                            h.voice = 1
+                    break
+
+
 def fix_ties(parts):
     # propagate cross-system/same-pitch tie stops: next note (of the same voice) after a tie_start with same steps
     for ms in parts:
@@ -390,9 +427,15 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             first_t = []  # (x, onset) of the first voice's events
 
             def hidden_rest(C, at, dur):
-                r_ = note.Rest(quarterLength=dur)
-                r_.style.hideObjectOnPrint = True
-                C.insert(float(at), r_)
+                # in note values MusicXML can write (whole, dotted half, half...), largest first
+                while dur > 0:
+                    q = next(v for v in (F(4), F(3), F(2), F(3, 2), F(1), F(3, 4), F(1, 2), F(3, 8), F(1, 4),
+                                         F(3, 16), F(1, 8), F(1, 16), F(1, 32), F(1, 64)) if v <= dur or v == F(1, 64))
+                    q = min(q, dur)
+                    r_ = note.Rest(quarterLength=q)
+                    r_.style.hideObjectOnPrint = True
+                    C.insert(float(at), r_)
+                    at, dur = at + q, dur - q
             for vi in vids:
                 C = stream.Voice(id=str(vi)) if multi else M
                 vev = [e for e in ev if voice_of(e[0], e[2]) == vi]
@@ -402,9 +445,12 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                     if vi != vids[0]:
                         # a later voice may start after the measure start or pause (Finale layers: hidden
                         # rests): its onset is that of the first voice's event at the same x, if any
-                        near_ = [p_ for p_ in first_t if abs(p_[0] - x) < 6]
+                        near_ = [p_ for p_ in first_t if abs(p_[0] - x) < 8]
                         if near_:
-                            t_on = min(near_, key=lambda p_: abs(p_[0] - x))[1]
+                            # (a note shifted by a head width for a unison/second may stand at the
+                            # first voice's next event: keep the voice's own time when one matches it)
+                            t_on = total if any(t_ == total for _, t_ in near_) else \
+                                min(near_, key=lambda p_: abs(p_[0] - x))[1]
                             if t_on > total:
                                 hidden_rest(C, total, t_on - total)
                                 total = t_on
@@ -487,13 +533,12 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                     if vi == vids[0]:
                         first_t.append((x, total))
                     total += F(n.quarterLength).limit_denominator(64)
-                if multi:
-                    if vi != vids[0] and total < mlen:
-                        hidden_rest(C, total, mlen - total)
-                        total = mlen
-                    M.insert(0, C)
                 totals[vi] = total
-            total = totals[vids[0]]
+                if multi:
+                    if total < mlen:
+                        hidden_rest(C, total, mlen - total)
+                    M.insert(0, C)
+            total = max(totals.values()) if multi else totals[vids[0]]
             # marks between notes (hairpin ends, dynamics after the last note): time offset
             # interpolated from x between event onsets / barlines
             pts = [(m['xa'], F(0))] + [(x_, t_) for x_, t_ in xt] + [(m['xb'], total)]
@@ -516,9 +561,11 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 M.insert(0, _text_element(w, expressions, tempo, duration))
             if m.get('barstyle'):
                 M.rightBarline = bar.Barline(m['barstyle'])
+            full = any(tv == mlen for tv in totals.values())
             for vi, tv in totals.items():
-                # other voices may stop early (Finale layers); a first voice or an overfull one is an error
-                if tv != mlen and (vi == vids[0] or tv > mlen):
+                # a voice may stop early or start late (Finale layers, Sibelius voices, padded with hidden
+                # rests): an error when no voice fills the measure, or when one is overfull
+                if tv > mlen or (tv != mlen and not full and vi == vids[0]):
                     vev = [(k, round(x)) for k, x, o in ev if voice_of(k, o) == vi]
                     log(f"{m['where']} {names[pi]} m{mn}: duration {tv} != {mlen}"
                         f"{f' (voice {vi})' if multi else ''}  events={vev}")
