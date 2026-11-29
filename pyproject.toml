@@ -4,24 +4,47 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ungrave"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Convert vector PDF scores to MusicXML by reading glyphs and paths (no OCR); Encore, MuseScore, Finale, Sibelius and Capella backends"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
+authors = [{ name = "Jérôme Hénin" }]
+keywords = ["musicxml", "pdf", "sheet music", "score", "music21", "notation", "converter"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Multimedia :: Sound/Audio :: Conversion",
+    "Topic :: Artistic Software",
+]
 dependencies = [
     "pymupdf>=1.24",
     "music21>=9.1",
-    "pytest>=9.2.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/jhenin/ungrave"
+Source = "https://github.com/jhenin/ungrave"
+Issues = "https://github.com/jhenin/ungrave/issues"
 
 [project.optional-dependencies]
 # rendering of the result for visual comparison (scripts/render.py)
 render = ["verovio>=4.0"]
 
+[dependency-groups]
+# test runner (installed by `uv sync`; with pip >= 25.1: `pip install --group dev`)
+dev = ["pytest>=9.2.0"]
+
 [project.scripts]
 ungrave = "ungrave.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "ungrave.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,4 +1,4 @@
-# ungrave
+# ungrave: bringing engraved music back to life
 
 Convert vector PDF scores to **MusicXML** without optical recognition, by reversing the engraving process.
 
@@ -9,54 +9,55 @@ Music OCR tools (OMR) rasterize the vector file and then decode it using image r
 ungrave reads those glyphs and paths directly from the PDF and rebuilds the notation from them.
 This is a much simpler task that runs quickly on any computer.
 
-Each source program has its own backend, because every program draws slightly differently.
-Currently supported: Capella, Encore, Finale, MuseScore, and Sibelius.
-The backend is detected automatically from the PDF, or chosen with `--source`. The PDF must come
-straight from the notation program (exported, or printed to a PDF printer): a scanned score has no
-glyphs to read.
+Supported source programs: Capella, Encore, Finale, MuseScore, and Sibelius.
+The PDF must come straight from the notation program (exported, or printed to a PDF printer):
+a scanned score has no glyphs to read.
 
 ## Install
 
+ungrave needs Python 3.10 or later. Install it as a command-line tool with
+[pipx](https://pipx.pypa.io) or [uv](https://docs.astral.sh/uv/):
+
 ```sh
-pip install -e .            # or: uv pip install -e .
-pip install -e '.[render]'  # optional: verovio, for scripts/render.py
+pipx install git+https://github.com/jhenin/ungrave
+# or
+uv tool install git+https://github.com/jhenin/ungrave
 ```
+
+To try it without installing anything, open the
+[Colab notebook](https://colab.research.google.com/github/jhenin/ungrave/blob/master/examples/ungrave_colab.ipynb)
+(needs a Google account; your PDF is uploaded to a temporary Google machine).
 
 ## Use
 
 ```sh
-ungrave score.pdf                    # writes score.musicxml
-ungrave score.pdf -o out.musicxml -p 1-2
-ungrave score.pdf --source finale
-python -m ungrave score.pdf
+ungrave score.pdf                    # writes score.mxl
+ungrave score.pdf -o out.musicxml    # plain (uncompressed) MusicXML, or another name
+ungrave score.pdf -p 1-2             # only pages 1 to 2
+ungrave score.pdf --source finale    # don't guess the source program
 ```
 
-With `-p`, the whole PDF is still read (for time signatures, part names and ties across pages),
-but only the requested pages are written.
+Open the resulting `.mxl` file (compressed MusicXML) in MuseScore, Sibelius, Finale, Dorico or any
+program that reads MusicXML.
 
-Warnings are printed to stderr. Read them, because they are the converter's self-checks:
+The program that made the PDF is detected automatically; `--source` (`-s`) overrides it. With
+`-p`, the whole PDF is still read (for time signatures, part names and ties across pages), but
+only the requested pages are written.
 
-- `mN: duration X != Y`: the notes in a measure don't add up to the time signature. This usually
-  means a misread rhythm or an unknown glyph. It can also be in the source itself: Encore allows
+### Warnings
+
+Warnings are printed while converting. Read them: they are the converter's self-checks, and point
+to the places worth checking in the result.
+
+- `mN: duration X != Y`: the notes in measure N don't add up to the time signature. This usually
+  means a misread rhythm or an unknown symbol. It can also be in the source itself: Encore allows
   overfull measures, and some scores end with a shortened last measure.
 - `unmatched arc`: a curve that could not be matched to notes as a tie or slur.
-- `unknown glyph U+XXXX`: a music-font symbol the converter does not know, which is ignored.
+- `unknown glyph U+XXXX`: a music symbol the converter does not know, which is ignored.
 - `lyric 'x' placed Npt from its note`: a syllable printed far from any note; check its placement.
 - `N staves instead of M ...`: a system with hidden staves whose parts could not be identified.
 
-Helper scripts:
-
-- `python scripts/render.py out.musicxml`: renders the result to SVG/PNG pages with verovio
-  (PNG needs inkscape), to compare it visually with the PDF.
-- `python scripts/inspect_staff.py score.pdf PAGE SYSTEM STAFF [X0 X1]`: shows what the converter
-  reads on one staff (chords with their voices, rests, beams, and glyphs left over).
-- `python scripts/compare.py out.musicxml ref.mxl`: compares the result note by note with a
-  reference MusicXML or `.mxl` file (for example the one the PDF was exported from).
-
 ## What is converted
-
-The four vector backends (MuseScore, Finale, Sibelius, Capella) share one reading pipeline; Encore
-reads its glyph-drawn staves and stems itself and shares the rest.
 
 - Staves, systems and barlines (single, double, final); any number of staves per system
 - Part names and abbreviations from the staff labels. Systems that hide empty staves are matched to
@@ -77,27 +78,6 @@ reads its glyph-drawn staves and stems itself and shares the rest.
 - Title, subtitle, composer, lyricist and arranger from the page-1 header
 - Page size, margins and staff size, so that the result opens with a layout close to the PDF
 
-## Testing
-
-```sh
-python -m pytest -q tests     # or: python -m unittest discover tests
-```
-
-Each test converts a PDF in `tests/` and compares the result with the MusicXML file the PDF was
-exported from: every measure must match, apart from listed known differences (each with its
-reason; most are quirks of the reference export), and the warnings must be the expected ones.
-Fermatas, text lines, staff groups and the title are checked too. A test is skipped when its PDF
-is absent.
-
-| reference score | backend | staves | measures |
-|-----------------|---------|--------|----------|
-| Schütz, *Die mit Tränen säen werden* | MuseScore 4.7 | SSATB | 107 |
-| Vivaldi, *Dixit Dominus* RV 595, I | Finale 27 | 11 parts on 12 staves | 58 |
-| Brahms, *Neue Liebeslieder* op. 65 no. 15 | Sibelius 7.5 | SATB + piano four hands | 26 |
-| the same piece, *Zum Schluss* | Capella | SATB + piano four hands | 26 |
-
-The Encore backend has no freely distributable reference score yet.
-
 ## Current limits
 
 - Not handled: repeats and voltas, segno and coda, clef changes inside a staff, grace and cue
@@ -105,48 +85,22 @@ The Encore backend has no freely distributable reference score yet.
 - Slurs from one staff to another are dropped (with a warning). A dashed text line continued across
   a system break becomes two lines.
 - Tempo values that aren't printed (playback tempo) can't be recovered.
-- Each backend has been tested on one or two scores. Glyphs and layouts those scores don't use may
-  be misread: watch the warnings.
+- Each source program has been tested on one or two scores. Symbols and layouts those scores don't
+  use may be misread: watch the warnings.
 - Encore: one voice per staff; slurs are not written. Its tolerances scale with the staff size but
   were fitted to one score.
-- MuseScore: one voice per staff, and SMuFL brace glyphs don't make braced (piano) parts yet.
+- MuseScore: one voice per staff, and braces don't make braced (piano) parts yet.
   MuseScore 3 PDFs are untested.
 - Finale: two stemless notes in two voices at one place come out as a chord; a third layer becomes
   voice 1 or 2.
 
-## How it works, and adding a backend
+## Contributing
 
-- `src/ungrave/__init__.py`: the `BACKENDS` registry, `detect()` and `convert()`.
-- `vector.py`: the reading pipeline for PDFs with vector staff lines, stems and barlines and a music
-  font. A backend describes its program with a font profile (`vector.profile(...)`): glyph tables
-  (noteheads, rests, clefs, accidentals...), how characters are decoded, and hooks for the program's
-  habits (how stems and barlines are told apart, how voices are assigned, where dynamics sit...).
-  `vector.BASE` lists every attribute with its default.
-- `musescore.py`, `finale.py`, `sibelius.py`, `capella.py`: thin backends, each a profile plus
-  `detect` and `convert`.
-- `encore.py`: Encore draws staff lines, stems and barlines as glyphs, so it finds them itself, then
-  uses the shared parts.
-- `common.py`: what doesn't depend on the program: measure assembly, beams, tuplets, lyric
-  alignment, ties, hairpins, voices, and the music21/MusicXML output.
-
-A new backend is a module that provides `detect(doc) -> bool` (given a PyMuPDF document) and
-`convert(src, dst, first_page, last_page) -> list[str]` (the warnings), registered in `BACKENDS`.
-For a program that draws its staves as vector lines, this is usually a profile for `vector` and
-`convert = vector.convert(..., fnt=PROFILE)`.
+Bug reports with a sample PDF help most. To work on the code, run the tests or add support for
+another notation program, see
+[CONTRIBUTING.md](https://github.com/jhenin/ungrave/blob/master/CONTRIBUTING.md).
 
 ## License
 
 ungrave is free software, released under the GNU General Public License, version 3 or
-(at your option) any later version. See [LICENSE](LICENSE).
-
-## Credits
-
-The reference scores in `tests/` come from the
-[Choral Public Domain Library](https://www.cpdl.org) and are distributed under the
-[CPDL license](https://www.cpdl.org/wiki/index.php/ChoralWiki:CPDL):
-
-- Heinrich Schütz, *Die mit Tränen säen werden* (SWV 378), typeset by Oscar Smith (2019), from its
-  [CPDL page](https://www.cpdl.org/wiki/index.php/Die_mit_Tr%C3%A4nen_s%C3%A4en_werden_mit_Freuden_ernten,_SWV_378_(Heinrich_Sch%C3%BCtz)).
-- Antonio Vivaldi, *Dixit Dominus* RV 595, first movement, typeset by jamc.
-- Johannes Brahms, *Neue Liebeslieder* op. 65 no. 15, *Zum Schluss*, in two engravings: one made
-  with Sibelius, and one with Capella from James Gibb editions.
+(at your option) any later version. See [LICENSE](https://github.com/jhenin/ungrave/blob/master/LICENSE).

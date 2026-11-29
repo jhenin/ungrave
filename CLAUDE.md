@@ -23,6 +23,10 @@ project. Output goes through music21. One backend per source program: `encore`, 
   (`PROFILE`: SMuFL, Maestro, Opus, Capella), its hooks, `detect`, `convert` (= `vector.convert`).
 - Boundary: `vector` reads PDFs into per-staff dicts; `common` builds measures and writes MusicXML.
 - `src/ungrave/cli.py`: `ungrave score.pdf [-o out] [-p 1-3] [-s <backend>]`.
+- `README.md` is for users (it is the PyPI page: absolute links only); `CONTRIBUTING.md` for developers
+  (setup, scripts, tests, architecture, adding a backend, test-score credits).
+- `examples/ungrave_colab.ipynb`: Colab notebook for users (install, upload, convert via `ungrave.convert`,
+  download); linked from the README. Switch its install line to `pip install ungrave` once on PyPI.
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
 - `scripts/inspect_staff.py`: dumps chords (with voices), rests, leftover glyphs and beams for one staff
   (any backend).
@@ -291,6 +295,9 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 
 ## music21 gotchas
 
+- Output: `.mxl` by default (CLI), plain `.musicxml` when the name says so. `write_musicxml` always
+  edits the plain XML text, then `write_mxl` zips it (fixed entry dates). Regression diffs and the tests use
+  `.musicxml`.
 - Write with `makeNotation=False`. Otherwise music21 re-beams, and it splits overfull measures
   (Encore allows them; the reference score's last measure is 5/8 in 4/8). Accidental display and
   tuplet brackets are therefore made explicitly (`makeAccidentals`, `makeTupletBrackets`).

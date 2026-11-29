@@ -8,7 +8,10 @@ Tolerances given in points are those of Encore's 16pt staff (4pt staff space); f
 take a `u` argument scale them by u = staff space / 4.
 """
 import collections
+import os
 import re
+import tempfile
+import zipfile
 from fractions import Fraction as F
 
 DIATONIC = 'CDEFGAB'
@@ -717,10 +720,13 @@ def write_musicxml(sc, dst, info, log, page=None):
         p.makeAccidentals(inPlace=True, cautionaryNotImmediateRepeat=False)
         for M in p.getElementsByClass('Measure'):
             makeNotation.makeTupletBrackets(M, inPlace=True)
-    sc.write('musicxml', fp=dst, makeNotation=False)
+    # written to a temporary plain file first: the XML is edited below, and a .mxl is zipped at the end
+    with tempfile.TemporaryDirectory() as tmp:
+        plain = os.path.join(tmp, 'score.musicxml')
+        sc.write('musicxml', fp=plain, makeNotation=False)
+        with open(plain, encoding='utf-8') as f:
+            xml = f.read()
     # tag header credits with their role so MuseScore maps them to title/composer/arranger fields
-    with open(dst, encoding='utf-8') as f:
-        xml = f.read()
     for key_ in HEADER_FIELDS:
         if key_ in info:
             i = xml.find('>' + shown(key_).replace('&', '&amp;') + '</credit-words>')
@@ -751,5 +757,25 @@ def write_musicxml(sc, dst, info, log, page=None):
                 el = f'<words>{t}</words>\n        </direction-type>\n        <direction-type>\n          ' + el
         return el
     xml = re.sub(r'<bracket\b([^>]*)/>', dashes, xml)
-    with open(dst, 'w', encoding='utf-8') as f:
-        f.write(xml)
+    if str(dst).lower().endswith('.mxl'):
+        write_mxl(dst, xml)
+    else:
+        with open(dst, 'w', encoding='utf-8') as f:
+            f.write(xml)
+
+
+MXL_CONTAINER = ('<?xml version="1.0" encoding="UTF-8"?>\n<container>\n  <rootfiles>\n'
+                 '    <rootfile full-path="score.musicxml" media-type="application/vnd.recordare.musicxml+xml"/>\n'
+                 '  </rootfiles>\n</container>\n')
+
+
+def write_mxl(dst, xml):
+    """Write MusicXML text `xml` as a compressed .mxl: a zip with the `mimetype` entry first (stored),
+    META-INF/container.xml naming the root file, and the score. Entries get a fixed date, so the
+    file only changes when the score does."""
+    def entry(name):
+        return zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+    with zipfile.ZipFile(dst, 'w') as z:
+        z.writestr(entry('mimetype'), 'application/vnd.recordare.musicxml', zipfile.ZIP_STORED)
+        z.writestr(entry('META-INF/container.xml'), MXL_CONTAINER, zipfile.ZIP_DEFLATED)
+        z.writestr(entry('score.musicxml'), xml.encode('utf-8'), zipfile.ZIP_DEFLATED)
