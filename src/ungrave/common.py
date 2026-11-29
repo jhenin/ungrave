@@ -340,6 +340,36 @@ def fill_unmetered(parts):
             m['senza'] = True
 
 
+def check_onsets(parts, names, log, tol=1.0):
+    """Events printed at the same x on the staves of a system start at the same time (the composite rhythm
+    of the system): warns where two staves disagree, naming the place. Uses voice 1 of the measures it
+    fills (onset = the durations before it), hidden staves' filler measures left out; `tol` in points."""
+    for mi in range(max((len(ms) for ms in parts), default=0)):
+        cols = []  # (x, onset, part index)
+        where = None
+        for pi, ms in enumerate(parts):
+            if mi >= len(ms):
+                continue
+            m = ms[mi]
+            if m.get('box', True) is None or not m['meter']:
+                continue
+            ev = [(x, k, o) for k, x, o in m['events'] if voice_of(k, o) == 1]
+            durs = [o['dur'] if k == 'r' else o[0].dur for x, k, o in ev]
+            if not ev or sum(durs) != F(m['meter'][0] * 4, m['meter'][1]) \
+                    or (len(ev) == 1 and ev[0][1] == 'r'):
+                continue
+            t = F(0)
+            for (x, k, o), d in zip(ev, durs):
+                cols.append((x, t, pi))
+                t += d
+            where = where or m['where']
+        cols.sort()
+        for (x1, t1, p1), (x2, t2, p2) in zip(cols, cols[1:]):
+            if x2 - x1 <= tol and p1 != p2 and t1 != t2:
+                log(f"{where} {names[p1]}/{names[p2]} m{mi + 1}: notes at x{x1:.0f} start at {t1} and {t2}")
+                break
+
+
 def voice_of(kind, obj):
     """Voice number of an event (chord: list of Notes, rest: dict); 1 unless a backend set one."""
     return obj.get('voice', 1) if kind == 'r' else getattr(obj[0], 'voice', 1)
@@ -440,6 +470,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     from music21 import (stream, note, chord, meter, key, tie, dynamics, metadata, pitch, expressions,
                          spanner, articulations, bar, tempo, duration, layout)
     untie_pitch_changes(parts)
+    check_onsets(parts, names or [f'P{i + 1}' for i in range(len(parts))], log)
     in_brace = {i for b in braces for i in b}
     names = names or ['Soprano', 'Contralto', 'Tenor', 'Bass']
     abbrevs = abbrevs or [n[0] for n in names]

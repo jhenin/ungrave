@@ -66,6 +66,8 @@ to the places worth checking in the result.
 - `mN: duration X != Y`: the notes in measure N don't add up to the time signature. This usually
   means a misread rhythm or an unknown symbol. It can also be in the source itself: Encore allows
   overfull measures, and some scores end with a shortened last measure.
+- `A/B mN: notes at xX start at T1 and T2`: notes printed one above the other in two staves don't start
+  at the same time in the result. A rhythm was misread in one of them, even though both measures add up.
 - `unmatched arc`: a curve that could not be matched to notes as a tie or slur.
 - `unknown glyph U+XXXX`: a music symbol the converter does not know, which is ignored.
 - `lyric 'x' placed Npt from its note`: a syllable printed far from any note; check its placement.

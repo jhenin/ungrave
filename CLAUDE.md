@@ -314,6 +314,9 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   Written as music21 `bar.Repeat` and `RepeatBracket` in every part; `compare.py` compares them per measure.
   Only seen in CS-015 (Opus dots): MuseScore's SMuFL repeat dots, forward repeats and open/continued endings
   are untested.
+- Composite rhythm (idea from Sapp's SCORE paper): `common.check_onsets` warns when events at the same x (1 pt)
+  on two staves of a system get different onsets. Only voice 1 of measures it fills (others are flagged by
+  the duration check, or are padded by x anyway). It catches misreadings that keep the measure total.
 - Two rests at one x are one per voice, the upper one voice 1 (stacked rests of two voices, or Capella's
   rest printed twice at one place); height alone fails when the upper rest is near the middle line.
 - Header vs tempo: a text more than 6 sp above the first staff is a header line unless it sits over the music
