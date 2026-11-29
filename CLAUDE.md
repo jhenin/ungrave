@@ -26,7 +26,7 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `README.md` is for users (it is the PyPI page: absolute links only); `CONTRIBUTING.md` for developers
   (setup, scripts, tests, architecture, adding a backend, test-score credits).
 - `examples/ungrave_colab.ipynb`: Colab notebook for users (install, upload, convert via `ungrave.convert`,
-  download); linked from the README. Switch its install line to `pip install ungrave` once on PyPI.
+  download); linked from the README. Installs from PyPI.
 - `src/ungrave/proof.py`: `--proof` PDF: each source page with the warnings marked (located through
   `Log.geometry`: system boxes, measure boxes by (part name, measure number); warning texts are parsed for
   `pN sM [NAME mK]:` and `xN`/`arc A-B`), next to verovio's rendering (SVG -> PDF by MuPDF, with two
