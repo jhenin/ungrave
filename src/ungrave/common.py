@@ -36,6 +36,10 @@ def m21_clef(name):
             'baritone': clef.CBaritoneClef}[name]()
 
 
+class UnsupportedPDF(Exception):
+    """The PDF can't be converted: no backend recognises it, or its music can't be read."""
+
+
 class Glyph:
     __slots__ = ('c', 'x', 'y', 'size', 'font', 'bbox')
 
@@ -320,7 +324,9 @@ def fill_unmetered(parts):
     """Measures without a time signature (unmetered music, e.g. an early-music edition: senza misura) last
     as long as their fullest voice, over all parts (a measure holding only a rest takes the others'
     length): such a measure gets that length as its meter and is marked `senza`. A part whose measure
-    is shorter is then reported by the duration check."""
+    is shorter is then reported by the duration check. A measure empty in every part (nothing read)
+    takes the previous one's length, else 4 quarters."""
+    last = F(4)
     for mi in range(max((len(ms) for ms in parts), default=0)):
         ms_ = [ms[mi] for ms in parts if mi < len(ms) and ms[mi]['meter'] is None]
         if not ms_:
@@ -333,8 +339,9 @@ def fill_unmetered(parts):
             for k, _, o in m['events']:
                 tot[voice_of(k, o)] += o['dur'] if k == 'r' else o[0].dur
             best = max([best] + list(tot.values()))
-        if not best:  # rests only
-            best = max(m['events'][0][2]['dur'] for m in ms_ if m['events'])
+        if not best:  # rests only, or nothing at all
+            best = max((m['events'][0][2]['dur'] for m in ms_ if m['events']), default=last)
+        last = best
         for m in ms_:
             m['meter'] = (int(best * 8), 32)
             m['senza'] = True

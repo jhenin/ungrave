@@ -246,10 +246,21 @@ def read_page(page, fnt):
 
 
 def music_font(glyphs, fnt):
-    """The font holding the SMuFL noteheads/clefs."""
+    """The font holding the noteheads/clefs. Some fonts' clefs are plain letters (Capella: 'A', 'E'), so
+    without any notehead a font holding clefs is the music font only if most of its glyphs are music
+    symbols of the profile: not a text font with an 'A' in the title (e.g. a music font re-encoded by
+    the PDF printer, whose own glyphs aren't recognised)."""
     cnt = collections.Counter(g.font for g in glyphs if g.c in fnt.NOTEHEADS or g.c in fnt.CLEFS)
     if not cnt:
         return None
+    if not any(g.c in fnt.NOTEHEADS for g in glyphs):
+        known = set(fnt.RESTS) | set(fnt.CLEFS) | set(fnt.ACCID) | set(fnt.FLAGS) | set(fnt.TIME_DIGITS) \
+            | {fnt.DOT, fnt.CLEF8}
+        total = collections.Counter(g.font for g in glyphs if g.c.strip())
+        ours = collections.Counter(g.font for g in glyphs if g.c in known)
+        cnt = collections.Counter({f: n for f, n in cnt.items() if ours[f] > total[f] / 2})
+        if not cnt:
+            return None
     return cnt.most_common(1)[0][0]
 
 
@@ -1568,12 +1579,15 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
         if sy and header is None:
             header = inf.get('header', [])  # the first page with music (page 1 may be a title page)
     if not allsys:
-        raise ValueError(f"{src}: no staves found")
+        raise common.UnsupportedPDF(f"{src}: no staves found")
     names, abbrevs = assign_parts(allsys, logs.append)
     fill_hidden(allsys, len(names))
     braces = braced_parts(allsys, len(names))
     groups = part_groups(allsys, len(names))
     parts = build(allsys, logs.append, nparts=len(names))
+    if not any(m['events'] for ms in parts for m in ms):
+        raise common.UnsupportedPDF(f"{src}: staves found but no notes or rests: its music font is not "
+                                    f"read (unknown, or re-encoded by the PDF printer)")
     common.fill_unmetered(parts)
     single_voice_runs(parts)
     fix_ties(parts)

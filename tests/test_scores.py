@@ -233,6 +233,29 @@ class TestTeDeum(Base, unittest.TestCase):
     FERMATA_ANY_PART = True
 
 
+DOWLAND = HERE / "Dowland_lachrimae_antiquae_Flow_my_tears_a_5.pdf"
+
+
+class TestUnreadable(unittest.TestCase):
+    """Scores whose music can't be read end in UnsupportedPDF or warnings, not a crash."""
+
+    @unittest.skipUnless(DOWLAND.exists(), "test score not present")
+    def test_reencoded_music_font(self):
+        # Capella (2004) through the Windows PostScript driver and Ghostscript: the music font's characters
+        # are renumbered in order of use, so no symbol is recognised (reading them is not attempted)
+        from ungrave import UnsupportedPDF, convert
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(UnsupportedPDF, "no notes or rests"):
+                convert(str(DOWLAND), str(pathlib.Path(d) / "out.musicxml"))
+
+    def test_unmetered_empty_measure(self):
+        # a measure without time signature that is empty in every part (nothing was read in it)
+        from ungrave import common
+        parts = [[dict(meter=None, events=[])], [dict(meter=None, events=[])]]
+        common.fill_unmetered(parts)
+        self.assertEqual([ms[0]['meter'] for ms in parts], [(32, 32)] * 2)
+
+
 # one test class per private reference pair
 for _pdf in sorted(PRIVATE.glob("*.pdf")):
     _ref = _pdf.with_suffix(".mxl")

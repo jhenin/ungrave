@@ -106,6 +106,9 @@ to the places worth checking in the result.
 - Slurs from one staff to another are dropped (with a warning). A dashed text line continued across
   a system break becomes two lines.
 - Tempo values that aren't printed (playback tempo) can't be recovered.
+- Some PDF printer drivers renumber the music font's characters (seen: an old Capella score printed
+  through the Windows PostScript driver and Ghostscript). Its symbols can't be recognised, and
+  ungrave stops with a message saying so.
 - Each source program has been tested on one or two scores. Symbols and layouts those scores don't
   use may be misread: watch the warnings.
 - Encore: one voice per staff; slurs are not written. Its tolerances scale with the staff size but

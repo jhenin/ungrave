@@ -481,7 +481,7 @@ def convert(src, dst, first_page=None, last_page=None):
     for pn in range(1, len(doc) + 1):
         allsys += parse_page(doc[pn - 1], pn, logs.append if p0 <= pn <= p1 else (lambda *_: None))
     if not allsys:
-        raise ValueError(f"{src}: no staves found")
+        raise common.UnsupportedPDF(f"{src}: no staves found")
     names, abbrevs = vector.assign_parts(allsys, logs.append)
     vector.fill_hidden(allsys, len(names))
     groups = vector.part_groups(allsys, len(names))

@@ -93,6 +93,13 @@ another engraving of the same piece when there is one.
   notes before the first note, as a chord in m1). Its export has no lyrics and no fermatas (`LYRICS`,
   `FERMATAS = False`). Read with the Opus profile (detected as `sibelius`: no program metadata).
 
+- `Dowland_lachrimae_antiquae_Flow_my_tears_a_5` (Capella 2004, Windows PostScript driver + Ghostscript 7):
+  no reference. Its music font is re-encoded (codes 1, 2, ... in order of use; the TrueType subset keeps
+  Capella's glyph numbers and outlines), so nothing is recognised; the test only checks that the conversion
+  stops with `UnsupportedPDF` ("no notes or rests"). Recognising glyphs by outline is a possible later step.
+  Without noteheads, a font counts as the music font only if most of its glyphs are music symbols
+  (`vector.music_font`): otherwise Capella's letter clefs and rests are found in the title's text font.
+
 Aim for reasonable, general rules (engraving conventions), not a 100% match: the reference set is
 small and will grow; leftovers go to `KNOWN` with their reason. A byte-level check that the other
 scores' outputs don't change (except intended differences) is the regression test that matters; check

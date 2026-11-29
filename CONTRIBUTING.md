@@ -87,7 +87,7 @@ file by the same program, named alike (`X.pdf`, `X.mxl`).
 
 ## Credits for the test scores
 
-The reference scores in `tests/` come from the
+The reference scores in `tests/` (except the one below) come from the
 [Choral Public Domain Library](https://www.cpdl.org) and are distributed under the
 [CPDL license](https://www.cpdl.org/wiki/index.php/ChoralWiki:CPDL):
 
@@ -100,3 +100,9 @@ The reference scores in `tests/` come from the
 - Petrus Wilhelmi de Grudencz, *Panis evus typicatus – Pange exsul typicalem – Panis ecce angelorum –
   Patribus veteribus – Tantum ergo*, from the Codex Speciálník, edited by Michael Winter (2026), with
   funding from the Cavalli Research Charity.
+
+From [IMSLP](https://imslp.org), under the Creative Commons Attribution-NonCommercial-ShareAlike
+license (a test of a PDF whose music can't be read, so it has no reference MusicXML):
+
+- John Dowland, *Lachrimae antiquae* (Lachrimae or Seaven Teares, no. 1) a 5, edited by Ulrich Alpers,
+  typeset with Capella (2004), from its [IMSLP page](https://imslp.org/wiki/Lachrimae_antiquae_(Dowland,_John)).
