@@ -410,6 +410,13 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   page state it changes as arguments (text kinds, labels, dashed lines, groups) so that a system can be read
   again on copies of it (plan: trying other settings on one system). Known blind spot: a voice starting late
   without printed rests (padded by x in `to_music21`). Tests: `MAX_ASSESSMENT` per score.
+- Lyrics need density: the dominant text style below the staves is the score's lyric style only once a page shows
+  it with about one word per four noteheads of the staves it is under (vocal pages: 0.5-1.5; an instrumental
+  score's "cresc.", "con sord.": 0.05-0.2). Confirmed once, it is remembered (`habits['lyric_style']`): a sparse
+  later page keeps it, and a page whose dominant style is rejected uses it. Never confirmed: no lyrics, the texts
+  are expressions.
+- Bracket ends (SMuFL U+E003/U+E004, `BRACKET_ENDS`) are known glyphs that join nothing: their boxes are
+  line-height text boxes that reach a tightly packed next system (they had merged a page's systems).
 - Defaults for all profiles since they change no test score: `ITALIC_DYNAMICS` (an italic span spelling
   exactly a dynamic is one) and voices by `layer_voices`. `text_tuplets` stays a backend setting: Finale's
   italic digits mid-system are measure numbers (could be measured: a tuplet needs a bracket or beam group).

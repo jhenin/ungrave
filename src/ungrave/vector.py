@@ -32,6 +32,8 @@ BASE = types.SimpleNamespace(
     TIME_DIGITS={}, TIME_SYMBOLS={}, FLAGS={}, DOT='\0', TUPLET_DIGITS={},
     ARTIC={}, DYN={}, IGNORED=set(), MET_NOTES={}, MET_DOT='\0',
     BRACE_GLYPHS='',     # brace/bracket glyphs joining the staves of a system
+    BRACKET_ENDS='',     # the hooks at the ends of a bracket: known glyphs, joining nothing (their box may be a
+                         # line-height text box reaching the next system)
     CLEF8='',            # glyph of a separate '8' under a clef (octave clef)
     TIME_PLUS='',        # glyph of the '+' of an additive time signature (2+3+2/8)
     TIME_DIGIT_DY=0,     # sp: a time-signature digit's origin below its center (LilyPond: 1, the baseline)
@@ -562,7 +564,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                    for w in stems)
     merged = []
     for v in sorted(stems, key=lambda v: (round(v[0], 1), v[1])):
-        if merged and abs(merged[-1][0] - v[0]) < 0.1 and v[1] < merged[-1][2] - 0.5 * sp \
+        # (overlapping: it starts within the previous one; stems of two staves at one x don't touch)
+        if merged and abs(merged[-1][0] - v[0]) < 0.1 and merged[-1][1] <= v[1] < merged[-1][2] - 0.5 * sp \
                 and other_way(merged[-1][1], max(merged[-1][2], v[2]), v[0]):
             merged[-1] = (merged[-1][0], merged[-1][1], max(merged[-1][2], v[2]), merged[-1][3])
         else:
@@ -616,6 +619,21 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
     cand = [t for t in texts if t['kind'] is None and any(lo < t['y'] < hi for lo, hi in band.values())]
     style = collections.Counter((t['font'], t['size']) for t in cand).most_common(1)
     lyr_style = style[0][0] if style else None
+    if lyr_style is not None and lyr_style != habits.get('lyric_style'):
+        # lyrics give most notes of their staff a syllable; texts below the staves of an instrumental score
+        # (cresc., con sord.) are a few per system. A style is the score's lyrics once a page shows it dense
+        # enough (remembered: a later page may have few syllables, e.g. a short ending); never dense, it is
+        # text (expressions)
+        words = [t for t in cand if (t['font'], t['size']) == lyr_style]
+        under = {id(st) for t in words for sys_ in systems for st in sys_ if band[id(st)][0] < t['y'] < band[id(st)][1]}
+        heads = sum(1 for g in mus if g.c in fnt.NOTEHEADS and id(staff_of(g.y)) in under)
+        nwords = sum(len(t['text'].split()) for t in words)
+        habits.setdefault('lyric_density', []).append((pageno, round(nwords / max(heads, 1), 2)))
+        if nwords >= 0.25 * heads:
+            habits['lyric_style'] = lyr_style
+        else:
+            # (a page where expressions outnumber the syllables: the score's lyric style, if confirmed)
+            lyr_style = habits.get('lyric_style')
     for t in cand:
         if (t['font'], t['size']) == lyr_style and not any(
                 b.x0 - 1 <= t['x0'] and t['x1'] <= b.x1 + 1 and b.y0 <= t['y'] <= b.y1 + 1 for b in P['boxes']):
@@ -758,7 +776,9 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                     key=lambda g: (round(g.y), g.x))
         runs = []
         for g in dg:
-            if runs and abs(runs[-1][-1].y - g.y) < 0.5 and g.x - runs[-1][-1].bbox[2] < 0.5 * sp:
+            # (the next glyph of a run starts right after the previous one: one far to its left, met next
+            # because heights are rounded, is another dynamic)
+            if runs and abs(runs[-1][-1].y - g.y) < 0.5 and -0.5 * sp < g.x - runs[-1][-1].bbox[2] < 0.5 * sp:
                 runs[-1].append(g)
             else:
                 runs.append([g])
@@ -1247,7 +1267,14 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
     chords.sort(key=lambda ch: min(h.x for h in ch))
     # put the leftmost head first (it is the chord position)
     chords = [sorted(ch, key=lambda h: (h.x, h.y)) for ch in chords]
-    # augmentation dots: each belongs to the nearest notehead column on its left
+    # augmentation dots: each belongs to the nearest note or rest on its left (the rests below take the dots
+    # right after them; a note doesn't take a dot that follows a rest nearer to it)
+    rest_dot = {}  # dot id -> x of the rest it follows
+    for r in gs:
+        if r.c in fnt.RESTS and not (hsize and r.size < 0.85 * hsize):
+            for d in gs:
+                if d.c == fnt.DOT and 0 < d.x - r.bbox[2] < 2 * sp and abs(d.y - r.y) < 1.5 * sp:
+                    rest_dot[id(d)] = max(rest_dot.get(id(d), r.x), r.x)
     dot_owner, dot_col = {}, {}
     for g in gs:
         gcx = (g.bbox[0] + g.bbox[2]) / 2
@@ -1256,7 +1283,8 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
                 abs(gcx - (h.x + h.w / 2)) < 0.35 * h.w and 0.8 * sp < abs(g.y - h.y) < 3 * sp for h in heads):
             continue  # under or over a notehead (and not right after one at its height): a staccato
         if g.c == fnt.DOT:
-            cand = [h for h in heads if 0 < g.x - (h.x + h.w) < 2.5 * sp and -0.8 * sp <= g.y - h.y <= 0.6 * sp]
+            cand = [h for h in heads if 0 < g.x - (h.x + h.w) < 2.5 * sp and -0.8 * sp <= g.y - h.y <= 0.6 * sp
+                    and not rest_dot.get(id(g), -1e9) > h.x]
             if cand:
                 # the nearest column on the left, heads at the dot's height first (another voice's head
                 # may stand in between); in it, the nearest head, the one under the dot on a tie (a line
@@ -1365,7 +1393,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
             dots = len([d for d in gs if d.c == fnt.DOT and 0 < d.x - g.bbox[2] < 2 * sp and abs(d.y - g.y) < 1.5 * sp])
             rests.append(dict(x=g.x, y=g.y, dur=fnt.RESTS[g.c] * (2 - F(1, 2 ** dots)), glyph=g.c))
     # unknown glyphs
-    known = set(fnt.CLEF8) | set(fnt.TIME_PLUS) | set(fnt.BRACE_GLYPHS) | set(fnt.NOTEHEADS) | set(fnt.RESTS) | set(fnt.ACCID) | set(fnt.CLEFS) | set(fnt.TIME_DIGITS) | set(fnt.TIME_SYMBOLS) \
+    known = set(fnt.CLEF8) | set(fnt.TIME_PLUS) | set(fnt.BRACE_GLYPHS) | set(fnt.BRACKET_ENDS) | set(fnt.NOTEHEADS) | set(fnt.RESTS) | set(fnt.ACCID) | set(fnt.CLEFS) | set(fnt.TIME_DIGITS) | set(fnt.TIME_SYMBOLS) \
         | set(fnt.FLAGS) | {fnt.DOT} | set(fnt.TUPLET_DIGITS) | set(fnt.ARTIC) | set(fnt.DYN) | fnt.IGNORED
     unknown = collections.Counter((f"U+{ord(g.c):04X}" if len(g.c) == 1 else repr(g.c)) for g in gs if g.c not in known)
     for c, n in sorted(unknown.items()):
@@ -1421,7 +1449,9 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
         first_x = min(cx(ch) for ch in chords)
         last_x = max(cx(ch) for ch in chords)
         starts_before = a.xa < first_x - 1.5 * sp
-        ends_after = a.xb > last_x + 2.5 * sp or a.xb > st.x1 - 0.3 * sp
+        # (an arc ending clearly past the last note's centre has nothing to end on in this system: MuseScore
+        # stops such an arc a little before the closing barline)
+        ends_after = a.xb > last_x + 1.0 * sp or a.xb > st.x1 - 0.3 * sp
         if starts_before and ends_after:
             log(f"{where}: arc {a.xa:.0f}-{a.xb:.0f} spans the whole system; ignored")
             continue
