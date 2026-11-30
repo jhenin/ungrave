@@ -1007,6 +1007,7 @@ def apply_tuplet_items(items, n):
     for it in items:
         if it[1] == 'r':
             it[2]['dur'] *= F(normal, n)
+            it[2]['tuplet'] = (n, normal)
 
 
 def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
@@ -1079,14 +1080,12 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
                     key=lambda g: g.x):
         if any((c.c in fnt.NOTEHEADS or c.c in fnt.RESTS) and c.x > g.x for c in gs):
             st.clefchanges.append((g.x, clef_name(g)))
-    # noteheads (normal size only)
+    # noteheads; small ones (grace or cue notes) are read like the others, then set apart (see below)
     heads = []
     for g in gs:
         if g.c in fnt.NOTEHEADS:
-            if hsize and g.size < 0.85 * hsize:
-                log(f"{where}: small notehead (grace/cue note) at x{g.x:.0f} ignored")
-                continue
             heads.append(common.Note(g, fnt.NOTEHEADS[g.c], round((st.yb - g.y) / (sp / 2))))
+            heads[-1].grace = bool(hsize and g.size < 0.85 * hsize)
     for h in heads:
         h.w = h.g.bbox[2] - h.g.bbox[0]
         h.clef = st.clef_at(h.x)
@@ -1321,6 +1320,19 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
             for h in ch:
                 h.beams, h.dur, h.beam_rects = nbeam, dur, rects
     set_beam_types(chords)
+    # grace notes: small chords with a stem, just before a normal-size chord of the same measure (within
+    # 6 sp): they go with it (`Note.graces`), outside the measure's time. Other small notes (cue notes; the
+    # voices' ranges of an early-music edition, stemless) are not read.
+    graces = [ch for ch in chords if ch[0].grace]
+    chords = [ch for ch in chords if not ch[0].grace]
+    for ch in graces:
+        x = ch[0].x
+        nxt = min((c for c in chords if c[0].x > x), key=lambda c: c[0].x, default=None)
+        if ch[0].stem and nxt and nxt[0].x - x < 6 * sp and not any(x < b < nxt[0].x for b in bars):
+            nxt[0].graces.append(ch)
+        else:
+            for h in ch:
+                log(f"{where}: small notehead (grace/cue note) at x{h.x:.0f} ignored")
     # articulations: glyph horizontally aligned with a chord; breath marks after the preceding chord
     for g in gs:
         if g.c not in fnt.ARTIC or id(g) in dot_owner:
@@ -1370,7 +1382,8 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
         ym = (a.ya + a.yb) / 2
         st = min(system, key=lambda s: s.dist(ym))
         sd = next(d for d in sysdata if d['staff'] is st)
-        chords = sd['chords']
+        # (grace chords too: an arc may start or end on one; never a tie, see below)
+        chords = sd['chords'] + [g for ch in sd['chords'] for g in ch[0].graces]
         if not chords:
             log(f"{where}: arc {a.xa:.0f}-{a.xb:.0f} on a staff without notes")
             continue
@@ -1445,7 +1458,7 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
                     x = min(L_, key=lambda h: abs(h.y - a.ya))
                     y = min(T, key=lambda h: abs(h.y - a.yb))
                     # (the arc may stand well above or below the heads, e.g. on the stem side: Sibelius)
-                    if x.steps == y.steps and not x.tie_start and abs(x.y - a.ya) < 2.5 * sp \
+                    if x.steps == y.steps and not x.tie_start and abs(x.y - a.ya) < 2.5 * sp and not (x.grace or y.grace) \
                             and not (slur_tips_ and slur_tips(a, x, sp)):
                         x.tie_start = True
                         y.tie_stop = True
@@ -1461,8 +1474,12 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
             h = min(L, key=lambda h: abs(h.y - a.ya))
             h.open_arcs = getattr(h, 'open_arcs', 0) + 1
             continue
-        min(L, key=lambda h: abs(h.y - a.ya)).slur_start += 1
-        min(R, key=lambda h: abs(h.y - a.yb)).slur_stop += 1
+        hl_, hr_ = min(L, key=lambda h: abs(h.y - a.ya)), min(R, key=lambda h: abs(h.y - a.yb))
+        hl_.slur_start += 1
+        hr_.slur_stop += 1
+        # both ends known: the slur is paired by its arc, not by order (a slur inside another one)
+        hl_.slur_keys_start.append(id(a))
+        hr_.slur_keys_stop.append(id(a))
 
 
 def resolve_open_arcs(parts):

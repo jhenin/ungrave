@@ -101,12 +101,16 @@ class Note:
         self.slur = None
         self.slur_start = 0  # number of slurs starting / ending on this note (backends that output slurs)
         self.slur_stop = 0
+        self.slur_keys_start = []  # the arcs (ids) of slurs starting / ending here, when both ends are known
+        self.slur_keys_stop = []
         self.lyrics = {}
         self.tuplet = None
         self.artic = []
         self.chord = [self]
         self.beam_rects = []
         self.beam_types = []
+        self.grace = False  # a small notehead (grace note, or cue note)
+        self.graces = []  # the grace chords just before this chord (on its first head), in order
 
 
 class Staff:
@@ -155,6 +159,45 @@ def set_beam_types(chords):
                 typ = ('continue', None)
             for h in ch:
                 h.beam_types.append(typ)
+
+
+def grace_note(pitches, ch):
+    """The music21 grace note (or chord) of the grace chord `ch`, spelled `pitches` [(step, octave, alter,
+    Note)]: its written value, beams as printed, no slash (not read yet)."""
+    from music21 import beam as _beam, chord, note, pitch  # noqa: F401
+    if len(pitches) == 1:
+        step, octv, alter, _ = pitches[0]
+        n = note.Note(f"{step}{octv}", quarterLength=ch[0].dur)
+        if alter:
+            n.pitch.accidental = pitch.Accidental(alter)
+    else:
+        n = chord.Chord([f"{s}{o}" for s, o, _, _ in pitches], quarterLength=ch[0].dur)
+        for pp, (_, _, al, _) in zip(n.pitches, pitches):
+            if al:
+                pp.accidental = pitch.Accidental(al)
+    g = n.getGrace()
+    g.duration.slash = False
+    for typ, direction in ch[0].beam_types:
+        g.beams.append(typ, direction)
+    return g
+
+
+def tuplet_duration(dur, tup):
+    """A music21 Duration of `dur` quarters in the tuplet `tup` = (actual, normal): its written value with
+    the tuplet as printed (10 32nds in the time of 8), not the simplest ratio music21 would infer from the
+    duration alone (5:4)."""
+    from music21 import duration
+    actual, normal = tup[0], tup[1]
+    d = duration.Duration(quarterLength=dur * F(actual, normal))  # the written value
+    if d.type in ('inexpressible', 'complex') or d.tuplets:
+        # (no single written value: a tuplet misread, or a value it can't hold) the duration alone, as music21
+        # infers it
+        return duration.Duration(quarterLength=dur)
+    t = duration.Tuplet(actual, normal, d.type)
+    t.durationActual = duration.DurationTuple(d.type, d.dots, d.quarterLength)
+    t.durationNormal = duration.DurationTuple(d.type, d.dots, d.quarterLength)
+    d.appendTuplet(t)
+    return d
 
 
 def apply_tuplet(chs, n):
@@ -539,6 +582,28 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
         was_hidden = False
         tied = {}
         open_slurs = []
+
+        def apply_slurs(n, chd, p=p, open_slurs=open_slurs, pi=pi):
+            """The slurs ending and starting on the music21 note `n` of the chord `chd` (in the measure
+            `m`, number `mn`, being written). `open_slurs`: [(arc key or None, Slur)]: an end whose arc is
+            known closes that arc's slur; the others close the oldest open slur without a key, else the
+            oldest (slurs continued across a system break, ties turned into slurs)."""
+            keys = [k for hh in chd for k in hh.slur_keys_stop]
+            for _ in range(sum(hh.slur_stop for hh in chd)):
+                i = next((j for j, (k, _) in enumerate(open_slurs) if k is not None and k in keys), None)
+                if i is not None:
+                    keys.remove(open_slurs[i][0])
+                else:
+                    i = next((j for j, (k, _) in enumerate(open_slurs) if k is None), 0 if open_slurs else None)
+                if i is None:
+                    log(f"{m['where']} {names[pi]} m{mn}: slur end without a start")
+                    continue
+                open_slurs.pop(i)[1].addSpannedElements(n)
+            starts = [k for hh in chd for k in hh.slur_keys_start]
+            for j in range(sum(hh.slur_start for hh in chd)):
+                sl = spanner.Slur(n)
+                p.insert(0, sl)
+                open_slurs.append((starts[j] if j < len(starts) else None, sl))
         volta_measures = []  # (Measure, (bracket key, numbers, closed)) in order
         for mn, m in enumerate(ms, 1):
             M = stream.Measure(number=mn - 1 if pickup else mn)
@@ -571,20 +636,21 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             for kind, x, obj in ev:
                 if kind != 'c':
                     continue
-                pitches = []
-                for h in obj:
-                    step, octv = note_name(h.clef or m['clef'], h.steps)
-                    k = (step, octv)
-                    if h.acc is not None and not h.ficta:
-                        measure_acc[k] = h.acc
-                    alter = h.acc if h.ficta else measure_acc.get(k, keyalt.get(step, 0))
-                    if h.tie_stop and k in tied:
-                        alter = tied[k]
-                        measure_acc[k] = alter
-                    if h.tie_start:
-                        tied[k] = alter
-                    pitches.append((step, octv, alter, h))
-                spelled[id(obj)] = pitches
+                for chd in obj[0].graces + [obj]:  # (grace notes come first: their accidentals hold too)
+                    pitches = []
+                    for h in chd:
+                        step, octv = note_name(h.clef or m['clef'], h.steps)
+                        k = (step, octv)
+                        if h.acc is not None and not h.ficta:
+                            measure_acc[k] = h.acc
+                        alter = h.acc if h.ficta else measure_acc.get(k, keyalt.get(step, 0))
+                        if h.tie_stop and k in tied:
+                            alter = tied[k]
+                            measure_acc[k] = alter
+                        if h.tie_start:
+                            tied[k] = alter
+                        pitches.append((step, octv, alter, h))
+                    spelled[id(chd)] = pitches
             vids = sorted({voice_of(k_, o_) for k_, _, o_ in ev}) or [1]
             multi = len(vids) > 1
             totals = {}
@@ -631,6 +697,8 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                         # (a whole-measure rest of the upbeat lasts the upbeat)
                         dur = (pickup_len if pickup and mn == 1 else mlen) if only_rest else obj['dur']
                         n = note.Rest(quarterLength=dur)
+                        if obj.get('tuplet') and not only_rest:
+                            n.duration = tuplet_duration(dur, obj['tuplet'])
                         if only_rest and not (pickup and mn == 1):
                             n.fullMeasure = True
                     else:
@@ -647,6 +715,8 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                             for pp, (s, o, al, h) in zip(n.pitches, pitches):
                                 if al:
                                     pp.accidental = pitch.Accidental(al)
+                        if obj[0].tuplet:
+                            n.duration = tuplet_duration(dur, obj[0].tuplet)
 
                         def tie_of(h):
                             if h.tie_start and h.tie_stop:
@@ -687,21 +757,19 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                             n.addLyric(t, lyricNumber=v, applyRaw=True)
                             n.lyrics[-1].syllabic = sy
                         if slurs:
-                            for _ in range(sum(hh.slur_stop for hh in obj)):
-                                if open_slurs:
-                                    open_slurs.pop(0).addSpannedElements(n)
-                                else:
-                                    log(f"{m['where']} {names[pi]} m{mn}: slur end without a start")
-                            for _ in range(sum(hh.slur_start for hh in obj)):
-                                sl = spanner.Slur(n)
-                                p.insert(0, sl)
-                                open_slurs.append(sl)
+                            apply_slurs(n, obj)
                     if vi == ref_v:
                         # texts and dynamics go with the reference voice's timeline
                         while words_list and words_list[0][0] <= x + 8:
                             M.insert(float(total), _text_element(words_list.pop(0), expressions, tempo, duration))
                         while dyn_list and dyn_list[0][0] <= x + 8:
                             M.insert(float(total), _dynamic(dyn_list.pop(0), dynamics))
+                    if kind == 'c':
+                        for gch in obj[0].graces:
+                            gn = grace_note(spelled[id(gch)], gch)
+                            if slurs:
+                                apply_slurs(gn, gch)
+                            C.insert(float(total), gn)
                     C.insert(float(total), n)
                     xt.append((x, total))
                     if vi == ref_v:
@@ -776,7 +844,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             p.insert(0, spanner.RepeatBracket(g['measures'], number=','.join(str(n) for n in g['nums'])))
             if not g['closed']:
                 open_endings.add((str(g['measures'][-1].number), ','.join(str(n) for n in g['nums'])))
-        for sl in open_slurs:
+        for _, sl in open_slurs:
             if len(sl.getSpannedElements()) < 2:
                 log(f"{names[pi]}: slur without an end")
                 p.remove(sl)
