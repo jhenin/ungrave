@@ -795,6 +795,11 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             nums += [(int(t['text'].strip()), t['x0'], t['x1'], t['y'] - 0.35 * t['size'], False) for t in texts
                      if t['kind'] == 'tuplet' and staff_of(t['y']) is st]
             sd['unmatched_numbers'] = []
+
+            def free(win):
+                # notes and rests not already in a tuplet: a tuplet never applies twice (a number printed
+                # under a measured tremolo has no notes of its own, and would take its neighbours')
+                return all(not (it[2].get('tuplet') if it[1] == 'r' else it[2][0].tuplet) for it in win)
             for n, nx0, nx1, ny, as_text in nums:
                 if as_text and n < 3:
                     sd['unmatched_numbers'].append((nx0, str(n)))
@@ -817,14 +822,14 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                         win = [it for it in win if (it[2]['y'] < st.center if it[1] == 'r' else
                                                     (it[2][0].stem[2] < 0 if it[2][0].stem
                                                      else min(h.y for h in it[2]) < st.center)) == above]
-                    if len(win) == n:
+                    if len(win) == n and free(win):
                         apply_tuplet_items(win, n)
                         continue
                 groups_ = collections.defaultdict(list)
                 for ch in sd['chords']:
                     if ch[0].beam_rects:
                         groups_[id(ch[0].beam_rects[0])].append(ch)
-                hit = [chs for chs in groups_.values() if len(chs) == n
+                hit = [chs for chs in groups_.values() if len(chs) == n and not any(c[0].tuplet for c in chs)
                        and min(c[0].stem[0] for c in chs) - sp <= gx <= max(c[0].stem[0] for c in chs) + sp]
                 if hit:
                     apply_tuplet(hit[0], n)
@@ -835,6 +840,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 best = None
                 for k in range(len(items) - n + 1):
                     win = items[k:k + n]
+                    if not free(win):
+                        continue
                     c = (win[0][0] + win[-1][0]) / 2
                     if best is None or abs(c - gx) < abs(best[0] - gx):
                         best = (c, win)
