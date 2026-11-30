@@ -113,6 +113,10 @@ another engraving of the same piece when there is one.
   Without noteheads, a font counts as the music font only if most of its glyphs are music symbols
   (`vector.music_font`): otherwise Capella's letter clefs and rests are found in the title's text font.
 
+- `1918wewillrememberthem` (Capella through PrimoPDF, © 2018 Jeremy Rawson, freely distributable with
+  acknowledgement): no reference, no test class yet. No program metadata: read through the font-family
+  fallback (`capella3` font -> capella).
+
 - `Victoria` (Finale NotePad 2002, PScript5 + Distiller, CPDL; reference exported by Finale 2014/Dolet): SATB,
   4 pages, 74 measures (1/296, `KNOWN`: Bajo m67, the PDF prints a stray hyphen between two words). Expected
   warning: m33 onsets (the Alto's eighths printed at the x of the Bajo's second half note).

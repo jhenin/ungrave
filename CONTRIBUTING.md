@@ -93,7 +93,7 @@ file by the same program, named alike (`X.pdf`, `X.mxl`).
 
 ## Credits for the test scores
 
-The reference scores in `tests/` (except the one below) come from the
+The test scores in `tests/` (except those below) come from the
 [Choral Public Domain Library](https://www.cpdl.org) and are distributed under the
 [CPDL license](https://www.cpdl.org/wiki/index.php/ChoralWiki:CPDL):
 
@@ -107,6 +107,13 @@ The reference scores in `tests/` (except the one below) come from the
 - Petrus Wilhelmi de Grudencz, *Panis evus typicatus – Pange exsul typicalem – Panis ecce angelorum –
   Patribus veteribus – Tantum ergo*, from the Codex Speciálník, edited by Michael Winter (2026), with
   funding from the Cavalli Research Charity.
+
+Distributed with its composer's permission, printed on the score ("This music can be fully distributed,
+duplicated, performed, and recorded, but proper acknowledgement of the composer/arranger should be made"),
+with no reference MusicXML:
+
+- Jeremy Rawson, *1918: We Will Remember Them*, words from Laurence Binyon's *For The Fallen*,
+  © 2018 Jeremy Rawson, typeset with Capella (printed through PrimoPDF: no program metadata).
 
 From [IMSLP](https://imslp.org), under the Creative Commons Attribution-NonCommercial-ShareAlike
 license:
