@@ -231,6 +231,7 @@ def read_hairpins(page, u=1.0):
 class Log(list):
     """The warnings of a conversion (strings), with `geometry` (see `geometry`) to locate them."""
     geometry = None
+    assessment = None  # [(place "pN sM", dict)]: the self-assessment of each system (vector.assess_system)
 
 
 def geometry(allsys, parts, names):
@@ -389,41 +390,45 @@ def voice_of(kind, obj):
     return obj.get('voice', 1) if kind == 'r' else getattr(obj[0], 'voice', 1)
 
 
+def lone_voice_run(ev, mlen):
+    """The voice-2 chords of a measure's events `ev` (lasting `mlen` quarters) that are voice 1 (see
+    `single_voice_runs`), or []. Changes nothing."""
+    if len({voice_of(k, o) for k, _, o in ev}) != 2:
+        return []
+
+    def dur(k, o):
+        return o['dur'] if k == 'r' else o[0].dur
+    v1 = [e for e in ev if voice_of(e[0], e[2]) == 1]
+    v2 = [e for e in ev if voice_of(e[0], e[2]) == 2]
+    short = mlen - sum(dur(k, o) for k, _, o in v1)
+    together = [x for _, x, _ in v1 if any(abs(x - x2) < 3 for _, x2, _ in v2)]
+    if short <= 0 or not together:
+        return []
+    lead = [e for e in v2 if e[1] < min(together) - 3]
+    trail = [e for e in v2 if e[1] > max(together) + 3]
+    for run, nb in ((lead, v2[len(lead)] if len(lead) < len(v2) else None),
+                    (trail, v2[-len(trail) - 1] if 0 < len(trail) < len(v2) else None)):
+        if not run or any(k != 'c' for k, _, _ in run):
+            continue
+        total = sum(dur(k, o) for k, _, o in run)
+        # it fills voice 1 exactly, or fits in it and is another stream than voice 2 next to it
+        # (not the same note values continuing)
+        other_stream = nb is not None and dur(nb[0], nb[2]) not in {dur(k, o) for k, _, o in run}
+        if total == short or (total < short and other_stream):
+            return run
+    return []
+
+
 def single_voice_runs(parts):
     """A voice may enter or leave mid-measure (Sibelius): until the first place where two voices sound
     together (and after the last one), the measure has one voice, whatever its stems say. The voice-2
     chords before (or after) that place are voice 1 when they fill voice 1's gap exactly, or fit in it
-    and are not just voice 2's note values continuing."""
+    and are not just voice 2's note values continuing (`lone_voice_run`)."""
     for ms_ in parts:
         for m in ms_:
-            ev = m['events']
-            if len({voice_of(k, o) for k, _, o in ev}) != 2:
-                continue
-            mlen = F(m['meter'][0] * 4, m['meter'][1])
-
-            def dur(k, o):
-                return o['dur'] if k == 'r' else o[0].dur
-            v1 = [e for e in ev if voice_of(e[0], e[2]) == 1]
-            v2 = [e for e in ev if voice_of(e[0], e[2]) == 2]
-            short = mlen - sum(dur(k, o) for k, _, o in v1)
-            together = [x for _, x, _ in v1 if any(abs(x - x2) < 3 for _, x2, _ in v2)]
-            if short <= 0 or not together:
-                continue
-            lead = [e for e in v2 if e[1] < min(together) - 3]
-            trail = [e for e in v2 if e[1] > max(together) + 3]
-            for run, nb in ((lead, v2[len(lead)] if len(lead) < len(v2) else None),
-                            (trail, v2[-len(trail) - 1] if 0 < len(trail) < len(v2) else None)):
-                if not run or any(k != 'c' for k, _, _ in run):
-                    continue
-                total = sum(dur(k, o) for k, _, o in run)
-                # it fills voice 1 exactly, or fits in it and is another stream than voice 2 next to it
-                # (not the same note values continuing)
-                other_stream = nb is not None and dur(nb[0], nb[2]) not in {dur(k, o) for k, _, o in run}
-                if total == short or (total < short and other_stream):
-                    for _, _, o in run:
-                        for h in o:
-                            h.voice = 1
-                    break
+            for _, _, o in lone_voice_run(m['events'], F(m['meter'][0] * 4, m['meter'][1])):
+                for h in o:
+                    h.voice = 1
 
 
 def fix_ties(parts):

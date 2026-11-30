@@ -59,6 +59,7 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
 - `scripts/inspect_staff.py`: dumps chords (with voices), rests, leftover glyphs and beams for one staff
   (any backend).
+- `scripts/assess.py`: the self-assessment of each system of a conversion (below), with the places it objects to.
 - `scripts/profile_dump.py`: the profile each PDF is read with, as behaviour (tables, `decode` of every
   character used, spans `text_filter` drops, hooks by name): diff two dumps to check a refactoring of profiles.
 - `scripts/compare.py`: note-by-note comparison of a conversion with a reference MusicXML/.mxl (a measure's
@@ -400,6 +401,15 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Stems as wide as barlines (`same_width_verticals`: Finale, Capella, Finale with Opus) or thinner, measured
   per page on the probable barlines (`vector.measured_verticals`). Measured conventions are remembered from
   page to page in `habits` (`vector.convert` -> `parse_page`): a page without evidence uses them.
+- Self-assessment, local and reference-free (`vector.assess_system`, run on each system right after
+  `parse_page`'s `read_system` reads it): rhythm (a voice overfull, or a measure no voice fills inside the system;
+  voices entering/leaving mid-measure merged by `common.lone_voice_run`, as `single_voice_runs` does later;
+  without a known meter, staves disagreeing), onsets (events at one x on two staves starting at different times),
+  and the warnings logged while reading the system, by category. Total: lower is better, 0 = clean. A side
+  channel (`Log.assessment`, never warnings; an error in it is recorded, never raised). `read_system` takes the
+  page state it changes as arguments (text kinds, labels, dashed lines, groups) so that a system can be read
+  again on copies of it (plan: trying other settings on one system). Known blind spot: a voice starting late
+  without printed rests (padded by x in `to_music21`). Tests: `MAX_ASSESSMENT` per score.
 - Defaults for all profiles since they change no test score: `ITALIC_DYNAMICS` (an italic span spelling
   exactly a dynamic is one) and voices by `layer_voices`. `text_tuplets` stays a backend setting: Finale's
   italic digits mid-system are measure numbers (could be measured: a tuplet needs a bracket or beam group).

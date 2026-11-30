@@ -40,6 +40,9 @@ class Base:
     MAX_DIFFERING = None
     MAX_WARNINGS = None
     FERMATA_ANY_PART = False  # compare fermata positions without their part (when parts can't be told apart)
+    # ceiling on the self-assessment's total over the systems (vector.assess_system): a guard on the metric,
+    # each score's value accounted for in its class; None: not checked
+    MAX_ASSESSMENT = None
     LYRICS = True  # False: the reference was exported without lyrics
     FERMATAS = True  # False: the reference was exported without the printed fermatas
 
@@ -66,6 +69,16 @@ class Base:
             return
         self.assertEqual([w for w in self.warnings if not w.startswith("header:")
                           and not any(re.search(k, w) for k in self.KNOWN_WARNINGS)], [])
+
+    def test_self_assessment(self):
+        """Every system is assessed (the assessment never fails), its total at most MAX_ASSESSMENT."""
+        res = getattr(self.warnings, 'assessment', None)
+        if res is None:
+            self.skipTest("no self-assessment for this backend")
+        self.assertEqual([p for p, r in res if 'error' in r], [])
+        if self.MAX_ASSESSMENT is not None:
+            self.assertLessEqual(sum(r['total'] for _, r in res), self.MAX_ASSESSMENT,
+                                 "\n".join(f"{p}: {r}" for p, r in res if r['total']))
 
     def test_same_as_reference(self):
         from compare import compare
@@ -141,6 +154,7 @@ class TestPanis(Base, unittest.TestCase):
     clefs, the voices' ranges as small notes before the first note."""
     PDF, REF = PANIS, PANIS.with_suffix(".mxl")
     TOTAL, TITLE, BACKEND = 230, "Panis evus typicatus", "sibelius"
+    MAX_ASSESSMENT = 10  # the voices' ranges, small notes ignored on purpose (10 warnings)
     LYRICS = False  # the reference was exported without its lyrics
     FERMATAS = False  # nor the fermatas printed over the breve rests of m37 (read here)
     # m1: the reference has each voice's range (two small notes before the first note) as a quarter-note
@@ -162,6 +176,7 @@ class TestMagnum(Base, unittest.TestCase):
     regression snapshot, not ground truth)."""
     PDF, REF = MAGNUM, MAGNUM.with_suffix(".mxl")
     TOTAL, TITLE, BACKEND = 296, "O magnum mysterium", "lilypond"
+    MAX_ASSESSMENT = 4  # the final breves, overfull as printed (4 staves)
     # the final breve fills two 2/2 measures: printed so in the source (overfull last measure)
     KNOWN_WARNINGS = (r"m74: duration 8 != 4",)
 
@@ -177,6 +192,7 @@ class TestVictoria(Base, unittest.TestCase):
     without spaces ("vis-ce-ra"). The reference numbers the Alto's only verse 2 (compare ranks verses)."""
     PDF, REF = VICTORIA, VICTORIA.with_suffix(".mxl")
     TOTAL, BACKEND = 296, "finale"
+    MAX_ASSESSMENT = 1  # m33: notes of two beats printed at one x (the onset warning)
     # Bajo m67: the PDF prints a stray hyphen between "ia," and "Al" (a layout leftover)
     KNOWN = [(3, 67)]
     # m33: the Alto's eighths (beat 3) are printed at the x of the Bajo's second half note (beat 2)
@@ -190,6 +206,7 @@ SCHUTZ = HERE / "Schütz die mit Tränen.pdf"
 class TestSchutz(Base, unittest.TestCase):
     PDF, REF = SCHUTZ, SCHUTZ.with_suffix(".mxl")
     TOTAL, TITLE = 535, "HEINRICH SCHÜTZ"
+    MAX_ASSESSMENT = 0
 
 
 DIXIT = HERE / "1.DixitDominus-RV595.pdf"
@@ -201,6 +218,7 @@ class TestDixitDominus(Base, unittest.TestCase):
     (Finale layers) on a staff, ties between voices, Finale's lyric hyphens as text."""
     PDF, REF = DIXIT, DIXIT.with_suffix(".mxl")
     TOTAL, TITLE, BACKEND = 696, "Dixit Dominus", "finale"
+    MAX_ASSESSMENT = 0
     # The reference's lyric syllable types contradict the printed hyphens ("Se - de a", "is." then
     # "Se") in m35, m48, m49; Oboe m51-53: two whole notes in two voices, printed like a chord.
     KNOWN = [(p, m) for p in (2, 3, 4, 5, 6) for m in (48, 49)] + [(p, 35) for p in (4, 5, 6)] \
@@ -216,6 +234,7 @@ class TestNeueLiebeslieder(Base, unittest.TestCase):
     glyphs, staccatos, voices entering mid-measure."""
     PDF, REF = NEUE, NEUE.with_suffix(".mxl")
     TOTAL, TITLE, BACKEND = 208, "Neue Liebeslieder", "sibelius"
+    MAX_ASSESSMENT = 3  # 2 arcs from the previous system unmatched; a late-starting voice (no hidden rests modelled)
     # The reference keeps Sibelius's drawn hyphens as text ("- nug!", a lone "-") in m3, m15, m17, m18;
     # its last measure (m26) is 6/4 by an invisible time change; it encodes the ties of Soprano m8 and
     # Piano 1 m9 as slurs (the Capella engraving of the same piece has ties) and the slurs of Piano 2
@@ -236,6 +255,7 @@ class TestZumSchluss(Base, unittest.TestCase):
     fermatas as text, a hyphen typed at the end of a syllable, two rests for two voices."""
     PDF, REF = SCHLUSS, SCHLUSS.with_suffix(".mxl")
     TOTAL, TITLE, BACKEND = 208, "Neue Liebeslieder", "capella"
+    MAX_ASSESSMENT = 3  # 2 dynamics outside the known names; a late-starting voice (no hidden rests modelled)
     # The reference keeps a syllable's hyphen as text ("Mu-", single) in the vocal measures listed
     # here; Capella ties a whole chord, so the reference ties notes that continue nowhere (Piano m1,
     # m9, m11, m15, m24, m25); its voice split of Piano II m24 differs; the last chord of Piano II is
@@ -264,6 +284,7 @@ class TestTeDeum(Base, unittest.TestCase):
     Ceilings guard against regressions."""
     PDF, REF = TEDEUM, TEDEUM.with_suffix(".mxl")
     TOTAL, TITLE, BACKEND = 1365, "Te Deum", "sibelius"
+    MAX_ASSESSMENT = 0
     MAX_DIFFERING = 591
     MAX_WARNINGS = 5
     FERMATA_ANY_PART = True

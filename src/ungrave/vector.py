@@ -687,9 +687,10 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         if t['kind'] == 'label':
             labels.setdefault(id(t['label_staff']), []).append(t)
 
-    out = []
-    groups = []
-    for si, system in enumerate(systems):
+    def read_system(si, system, fnt, lfnt, texts, labels, dashed, groups, log):
+        """The per-staff dicts of one system read with the profile `fnt` (`lfnt` for its lyrics). The page's
+        state it changes is passed in (text kinds and staves, staff labels, dashed lines, staff groups), so
+        that a system can be read again with another profile on copies of it."""
         where = f"p{pageno} s{si + 1}"
         # bracket over the staves (MuseScore: thick vertical line, or bracket glyphs)
         brk = [v for v in vl if v[3] > 3 * stem_w and v[0] < system[0].x0 and v[1] <= system[0].yb]
@@ -871,10 +872,10 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 sd['words'].append((t['x0'], t['text'].strip(), 'rehearsal'))
             else:
                 # a dashed line right after the text ("rit. - - -") makes it a text line
-                ln = [d for d in P['dashed'] if abs(d[2] - t['y']) < sp and -0.5 < d[0] - t['x1'] < 2 * sp]
+                ln = [d for d in dashed if abs(d[2] - t['y']) < sp and -0.5 < d[0] - t['x1'] < 2 * sp]
                 if ln:
                     d = min(ln, key=lambda d: d[0])
-                    P['dashed'].remove(d)
+                    dashed.remove(d)
                     sd['hairpins'].append(('dashes', t['x0'], d[1], 'above' if t['y'] < st.center else 'below',
                                            t['text'].strip()))
                 else:
@@ -883,7 +884,7 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                                         'above' if t['y'] < st.center else 'below'))
             t['kind'] = 'used'
         # dashed lines without text (e.g. continued from the previous system)
-        for x0, x1, y in [d for d in P['dashed'] if staff_of(d[2]) in system]:
+        for x0, x1, y in [d for d in dashed if staff_of(d[2]) in system]:
             below = [s_ for s_ in system if s_.top > y - 1.5 * sp]
             st = min(below, key=lambda s_: s_.top) if below else system[-1]
             next(d for d in sysdata if d['staff'] is st)['hairpins'].append(
@@ -892,9 +893,111 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         for st, sd in zip(system, sysdata):
             lst = st if 'brace_first' not in sd else sd['brace_first']
             sd['label'] = " ".join(t['text'].strip() for t in sorted(labels.get(id(lst), []), key=lambda t: t['y']))
+        return sysdata
+
+    out, groups = [], []
+    for si, system in enumerate(systems):
+        msgs = []
+
+        def log_(m):
+            msgs.append(m)
+            log(m)
+        sysdata = read_system(si, system, fnt, lfnt, texts, labels, P['dashed'], groups, log_)
+        try:
+            sysdata[0]['assessment'], habits['meter'] = assess_system(sysdata, msgs, habits.get('meter'))
+        except Exception as e:  # (a side channel: never a reason for the reading to fail)
+            sysdata[0]['assessment'] = dict(error=f"{type(e).__name__}: {e}", total=None)
         out.append(sysdata)
     header = [t for t in texts if t['kind'] == 'header']
     return out, (groups[0] if groups else None), dict(header=header, width=P['width'])
+
+
+def _meter_len(t):
+    """Quarters in a measure of the time signature `t` = (x, num, den[, symbol[, printed numerator]]) of
+    `sd['times']` (num is already the sum of an additive numerator, 2+3+2+3)."""
+    return F(t[1] * 4, t[2])
+
+
+def assess_system(sysdata, msgs, meter=None, tol=1.0):
+    """Self-assessment of one system's reading, without any reference: (assessment, meter in force at its
+    end). `msgs`: the warnings logged while reading it; `meter`: quarters per measure in force at its start
+    (from the earlier systems), None if unknown. The assessment is a dict:
+    - 'rhythm': staff measures whose voices don't fit (a voice overfull, or no voice filling the measure
+      inside the system; a voice entering or leaving mid-measure is merged as `common.single_voice_runs`
+      will); with no meter known yet, staff measures disagreeing with the system's other staves;
+    - 'onsets': events printed at one x on two staves with different onsets (voice 1, filled measures);
+    - 'warnings': {category: count}, the warnings' texts without their place and numbers;
+    - 'where': [(staff, measure of the system (both from 1), found, expected)] for rhythm and onsets;
+    - 'total': lower is better, 0 = nothing to object.
+    Local: it reads only this system (and the meter carried from the earlier ones)."""
+    def dur(k, o):
+        return o['dur'] if k == 'r' else o[0].dur
+    nmeas = max(len(sd['bars']) or 1 for sd in sysdata)
+    # the meter of each measure of the system: a time signature in it on any staff, else the one before
+    meters = []
+    for mi in range(nmeas):
+        for sd in sysdata:
+            st, bars = sd['staff'], sd['bars']
+            a = st.x0 if mi == 0 else (bars[mi - 1] if mi - 1 < len(bars) else None)
+            b = bars[mi] if mi < len(bars) else st.x1
+            ts = [t for t in sd['times'] if a is not None and a - 2 <= t[0] < b]
+            if ts:
+                meter = _meter_len(ts[0])
+                break
+        meters.append(meter)
+    vals = collections.defaultdict(dict)  # measure index -> {staff index: longest voice}
+    firsts = collections.defaultdict(dict)  # measure index -> {staff index: (x, onset) of voice 1's events}
+    for si_, sd in enumerate(sysdata):
+        st, bars = sd['staff'], sd['bars']
+        starts = [st.x0] + bars[:-1] if bars else [st.x0]
+        ends = bars if bars else [st.x1]
+        items = [('c', ch[0].x, ch) for ch in sd['chords']] + [('r', r['x'], r) for r in sd['rests']]
+        for mi, (a, b) in enumerate(zip(starts, ends)):
+            ev = sorted((it for it in items if a - 1 <= it[1] < b - 1), key=lambda it: it[1])
+            if not ev or (len(ev) == 1 and ev[0][0] == 'r'):
+                continue
+            moved = {id(o) for _, _, o in (common.lone_voice_run(ev, meters[mi]) if meters[mi] else [])}
+            tot = collections.Counter()
+            on = []
+            for k, x, o in ev:
+                v = 1 if id(o) in moved else common.voice_of(k, o)
+                if v == 1:
+                    on.append((x, tot[1]))
+                tot[v] += dur(k, o)
+            vals[mi][si_] = max(tot.values())
+            if tot[1] == vals[mi][si_]:
+                firsts[mi][si_] = on
+    rhythm, where = 0, []
+    full = collections.defaultdict(set)  # measure index -> staves whose voice 1 fills the measure
+    for mi in range(nmeas):
+        v = vals.get(mi, {})
+        if not v:
+            continue
+        m_ = meters[mi]
+        if m_ is not None:
+            edge = mi == 0 or mi == nmeas - 1
+            agree = len(set(v.values())) == 1
+            bad = {s_ for s_, d in v.items() if d > m_ or (d < m_ and not (edge and agree))}
+            want = m_
+        else:
+            want = collections.Counter(v.values()).most_common(1)[0][0]
+            bad = {s_ for s_, d in v.items() if d != want}
+        for s_, d in sorted(v.items()):
+            if s_ in bad:
+                rhythm += 1
+                where.append((s_ + 1, mi + 1, str(d), str(want)))
+            elif s_ in firsts[mi]:
+                full[mi].add(s_)
+    onsets = 0
+    for mi, per in firsts.items():
+        cs = sorted((x, t, s_) for s_, on in per.items() if s_ in full[mi] for x, t in on)
+        bad = [(x1, s1, s2) for (x1, t1, s1), (x2, t2, s2) in zip(cs, cs[1:]) if x2 - x1 <= tol and s1 != s2 and t1 != t2]
+        onsets += len(bad)
+        where += [(s1 + 1, mi + 1, f"x{x:.0f}", f"staff {s2 + 1}") for x, s1, s2 in bad]
+    warnings = collections.Counter(re.sub(r'\d+(\.\d+)?', 'N', m.split(': ', 1)[-1]).split("'")[0].strip()
+                                   for m in msgs)
+    total = rhythm + onsets + sum(warnings.values())
+    return dict(rhythm=rhythm, onsets=onsets, warnings=dict(warnings), where=where, total=total), meter
 
 
 def apply_tuplet_items(items, n):
@@ -1736,6 +1839,9 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     sc = to_music21(parts, info.get('title', ''), logs.append, names=names, abbrevs=abbrevs, slurs=True,
                     braces=braces, groups=groups)
     logs.geometry = common.geometry(allsys, parts, names)
+    # the self-assessment of each system (see assess_system): not warnings, a side channel
+    logs.assessment = [(f"p{sy[0]['page']} s{sy[0]['sysno']}", sy[0]['assessment']) for sy in allsys
+                       if 'assessment' in sy[0]]
     sps = sorted(sd['staff'].sp for sy in allsys for sd in sy)
     write_musicxml(sc, dst, info, logs.append, page=page_layout(doc[allsys[0][0]['page'] - 1], sps[len(sps) // 2]))
     return logs
