@@ -710,15 +710,28 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         state it changes is passed in (text kinds and staves, staff labels, dashed lines, staff groups), so
         that a system can be read again with another profile on copies of it."""
         where = f"p{pageno} s{si + 1}"
-        # bracket over the staves (MuseScore: thick vertical line, or bracket glyphs)
-        brk = [v for v in vl if v[3] > 3 * stem_w and v[0] < system[0].x0 and v[1] <= system[0].yb]
-        if brk and len(system) > 1:
-            x, y0, y1, w = brk[0]
-            cover = [i for i, s_ in enumerate(system) if s_.top >= y0 - sp and s_.yb <= y1 + sp]
-            through = all(any(b[1] <= system[i].yb + 0.5 and b[2] >= system[i + 1].top - 0.5 for b in barls)
-                          for i in range(len(system) - 1))
-            groups.append(dict(symbol='bracket', staves=cover, barthrough=through))
-        thick_bracket = groups[-1] if brk and len(system) > 1 else None
+        def through_(cover):
+            # barlines drawn through the gaps between the group's staves
+            return all(any(b[1] <= system[i].yb + 0.5 and b[2] >= system[i + 1].top - 0.5 for b in barls)
+                       for i in cover[:-1])
+        # brackets over some of the staves (MuseScore: thick vertical lines just left of the system, from the
+        # top line of the group's first staff to the bottom line of its last one, wherever it starts)
+        thick_brackets = []
+        for x, y0, y1, w in vl:
+            if w > 3 * stem_w and system[0].x0 - 3 * sp < x < system[0].x0 and y0 < system[-1].yb and y1 > system[0].top:
+                cover = [i for i, s_ in enumerate(system) if s_.top >= y0 - sp and s_.yb <= y1 + sp]
+                if cover:
+                    thick_brackets.append(dict(symbol='bracket', staves=cover, barthrough=through_(cover)))
+        groups += thick_brackets
+        # square brackets (sub-groups) drawn as separate lines: a thin vertical line just left of the system,
+        # each end touching a short horizontal hook pointing to the staves
+        hooks_ = [(a, b, y) for a, b, y, w in hl if b - a < 1.5 * sp]
+        for x, y0, y1, w in vl:
+            if w <= stem_w + 0.05 and system[0].x0 - 4 * sp < x < system[0].x0 - 0.5 and all(
+                    any(abs(y - ye) < 0.5 and abs(a - x) < 0.5 and b > x for a, b, y in hooks_) for ye in (y0, y1)):
+                cover = [i for i, s_ in enumerate(system) if s_.top >= y0 - sp and s_.yb <= y1 + sp]
+                if cover:
+                    thick_brackets.append(dict(symbol='square', staves=cover, barthrough=through_(cover)))
         sysdata = []
         for pi, st in enumerate(system):
             gs = sorted(by_staff[id(st)], key=lambda g: g.x)
@@ -746,7 +759,9 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 through = all(any(b[1] <= system[i].yb + 0.5 and b[2] >= system[i + 1].top - 0.5 for b in barls)
                               for i in cover[:-1])
                 sysgroups.append(dict(symbol=sym, staves=cover, barthrough=through))
-        sysdata[0]['groups'] = ([thick_bracket] if thick_bracket else []) + sysgroups
+        # (a group found both ways, e.g. a square bracket drawn as one path of three lines, is one group)
+        seen_ = {(g['symbol'], tuple(g['staves'])) for g in sysgroups}
+        sysdata[0]['groups'] = [g for g in thick_brackets if (g['symbol'], tuple(g['staves'])) not in seen_] + sysgroups
         # braces: filled shapes, or brace glyphs (whose bbox is not their extent)
         merged = [r for r, brace in shapes if brace] + [
             pymupdf.Rect(g.x, brace_span(g, fnt)[0], g.bbox[2], brace_span(g, fnt)[1]) for g in mus
