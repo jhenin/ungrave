@@ -49,8 +49,11 @@ is absent. Every `X.pdf` + `X.mxl` pair in `tests/private/` (not versioned) gets
 | the same piece, *Zum Schluss* | Capella | SATB + piano four hands | 26 |
 | Blacking, *Te Deum* | Sibelius 2022 | 7 parts, solo staves hidden | 195 |
 | Grudencz, *Panis evus typicatus* | Finale 27 (Opus fonts) | 5 voices, unmetered, incipits | 46 |
+| Victoria, *O magnum mysterium* | LilyPond 2.18 | SATB, incipits, musica ficta | 74 |
 
-The Encore backend has no freely distributable reference score yet.
+The Encore backend has no freely distributable reference score yet. The LilyPond score has no
+independent reference: its `.mxl` is ungrave's own output, checked by eye against the PDF (a
+regression snapshot).
 
 Prefer general rules (engraving conventions) to a perfect match on one score: a difference that
 only a score-specific rule would fix goes into the test's known differences, with its reason.
@@ -63,12 +66,12 @@ Each source program has its own backend, because every program draws slightly di
 
 - `src/ungrave/__init__.py`: the `BACKENDS` registry, `detect()` and `convert()`.
 - `vector.py`: the reading pipeline for PDFs with vector staff lines, stems and barlines and a music
-  font, shared by the MuseScore, Finale, Sibelius and Capella backends. A backend describes its
+  font, shared by the MuseScore, Finale, Sibelius, Capella and LilyPond backends. A backend describes its
   program with a font profile (`vector.profile(...)`): glyph tables (noteheads, rests, clefs,
   accidentals...), how characters are decoded, and hooks for the program's habits (how stems and
   barlines are told apart, how voices are assigned, where dynamics sit...). `vector.BASE` lists
   every attribute with its default.
-- `musescore.py`, `finale.py`, `sibelius.py`, `capella.py`: thin backends, each a profile plus
+- `musescore.py`, `finale.py`, `sibelius.py`, `capella.py`, `lilypond.py`: thin backends, each a profile plus
   `detect` and `convert`.
 - `encore.py`: Encore draws staff lines, stems and barlines as glyphs, so it finds them itself, then
   uses the shared parts.
@@ -102,7 +105,11 @@ The reference scores in `tests/` (except the one below) come from the
   funding from the Cavalli Research Charity.
 
 From [IMSLP](https://imslp.org), under the Creative Commons Attribution-NonCommercial-ShareAlike
-license (a test of a PDF whose music can't be read, so it has no reference MusicXML):
+license:
 
+- Tomás Luis de Victoria, *O magnum mysterium*, transcribed and edited by Nancho Alvarez, typeset with
+  LilyPond, from its [IMSLP page](https://imslp.org/wiki/O_magnum_mysterium_(Victoria,_Tom%C3%A1s_Luis_de))
+  (the reference is ungrave's own checked output).
 - John Dowland, *Lachrimae antiquae* (Lachrimae or Seaven Teares, no. 1) a 5, edited by Ulrich Alpers,
-  typeset with Capella (2004), from its [IMSLP page](https://imslp.org/wiki/Lachrimae_antiquae_(Dowland,_John)).
+  typeset with Capella (2004), from its [IMSLP page](https://imslp.org/wiki/Lachrimae_antiquae_(Dowland,_John))
+  (a test of a PDF whose music can't be read, so it has no reference MusicXML).

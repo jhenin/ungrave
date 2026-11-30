@@ -9,7 +9,7 @@ Music OCR tools (OMR) rasterize the vector file and then decode it using image r
 ungrave reads those glyphs and paths directly from the PDF and rebuilds the notation from them.
 This is a much simpler task that runs quickly on any computer.
 
-Supported source programs: Capella, Encore, Finale, MuseScore, and Sibelius.
+Supported source programs: Capella, Encore, Finale, LilyPond, MuseScore, and Sibelius.
 The PDF must come straight from the notation program (exported, or printed to a PDF printer):
 a scanned score has no glyphs to read.
 
@@ -95,7 +95,8 @@ to the places worth checking in the result.
 - Text expressions, dashed text lines ("rit. - - -"), rehearsal marks, metronome marks
 - Title, subtitle, composer, lyricist and arranger from the page-1 header
 - Repeat barlines and first/second endings (voltas)
-- Early-music editions: unmetered measures (senza misura), breves, incipits (left out)
+- Early-music editions: unmetered measures (senza misura), breves, incipits and the voices' ranges
+  (left out), musica ficta (accidentals printed above a note)
 - Page size, margins, staff size, line and page breaks, and staves hidden in some systems, so that
   the result opens with a layout close to the PDF
 
@@ -117,6 +118,8 @@ to the places worth checking in the result.
   MuseScore 3 PDFs are untested.
 - Finale: two stemless notes in two voices at one place come out as a chord; a third layer becomes
   voice 1 or 2.
+- LilyPond: tested on one early-music edition (LilyPond 2.18). Musica ficta is written as an
+  ordinary accidental, and ligature brackets are not read.
 
 ## Contributing
 

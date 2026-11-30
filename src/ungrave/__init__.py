@@ -7,13 +7,13 @@ import os
 
 import pymupdf
 
-from . import capella, common, encore, finale, musescore, sibelius
+from . import capella, common, encore, finale, lilypond, musescore, sibelius
 from .common import UnsupportedPDF
 
 __version__ = "0.1.0"
 
 BACKENDS = {"encore": encore, "musescore": musescore, "finale": finale, "sibelius": sibelius,
-            "capella": capella}
+            "capella": capella, "lilypond": lilypond}
 
 
 def detect(src):

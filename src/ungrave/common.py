@@ -90,6 +90,7 @@ class Note:
         self.kind = kind
         self.steps = steps
         self.acc = None
+        self.ficta = False  # `acc` printed above the note (musica ficta): for this note only
         self.dots = 0
         self.stem = None  # (x, yend, dir)
         self.beams = 0
@@ -459,9 +460,9 @@ def untie_pitch_changes(parts):
                             a.tie_start = h.tie_stop = False
                             a.slur_start += 1
                             h.slur_stop += 1
-                    if h.acc is not None:
+                    if h.acc is not None and not h.ficta:
                         measure_acc[k] = h.acc
-                    alter = measure_acc.get(k, keyalt.get(step, 0))
+                    alter = h.acc if h.ficta else measure_acc.get(k, keyalt.get(step, 0))
                     if h.tie_stop and k in tied:
                         alter = tied[k][0]
                         measure_acc[k] = alter
@@ -563,9 +564,9 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 for h in obj:
                     step, octv = note_name(m['clef'], h.steps)
                     k = (step, octv)
-                    if h.acc is not None:
+                    if h.acc is not None and not h.ficta:
                         measure_acc[k] = h.acc
-                    alter = measure_acc.get(k, keyalt.get(step, 0))
+                    alter = h.acc if h.ficta else measure_acc.get(k, keyalt.get(step, 0))
                     if h.tie_stop and k in tied:
                         alter = tied[k]
                         measure_acc[k] = alter

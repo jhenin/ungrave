@@ -147,6 +147,23 @@ class TestPanis(Base, unittest.TestCase):
     KNOWN_WARNINGS = (r"small notehead \(grace/cue note\) at x\d+ ignored",)
 
 
+MAGNUM = HERE / "IMSLP19716-PMLP46230-O_Magnum_Mysterium.pdf"
+
+
+@unittest.skipUnless(MAGNUM.exists() and MAGNUM.with_suffix(".mxl").exists(), "test score not present")
+class TestMagnum(Base, unittest.TestCase):
+    """LilyPond 2.18 through Ghostscript (IMSLP): an early-music edition, SATB, 3 pages, 74 measures.
+    Emmentaler re-encoded in order of use (read by the glyph names of its /Differences), incipits with
+    mensural clefs and the voices' ranges, musica ficta (accidentals above notes), a treble-8 clef whose
+    '8' is italic text, upright measure numbers, mensural signs over the staff at the meter changes.
+    No independent reference: the .mxl is ungrave's own output, checked by eye against the PDF (a
+    regression snapshot, not ground truth)."""
+    PDF, REF = MAGNUM, MAGNUM.with_suffix(".mxl")
+    TOTAL, TITLE, BACKEND = 296, "O magnum mysterium", "lilypond"
+    # the final breve fills two 2/2 measures: printed so in the source (overfull last measure)
+    KNOWN_WARNINGS = (r"m74: duration 8 != 4",)
+
+
 SCHUTZ = HERE / "Schütz die mit Tränen.pdf"
 
 

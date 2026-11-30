@@ -3,7 +3,7 @@
 Converts **vector** PDF scores to MusicXML by reading the music-font glyphs and vector paths
 directly (PyMuPDF). There is deliberately **no OCR or rasterization**; that is the point of the
 project. Output goes through music21. One backend per source program: `encore`, `musescore`, `finale`,
-`sibelius` and `capella` so far, and the owner wants to add other sources later.
+`sibelius`, `capella` and `lilypond` so far, and the owner wants to add other sources later.
 
 ## Layout
 
@@ -19,8 +19,8 @@ project. Output goes through music21. One backend per source program: `encore`, 
   braces/groups, `layer_voices`, the generic `convert`). Its functions take a font profile `fnt`:
   `vector.BASE` holds the defaults of every attribute (glyph tables, hooks, conventions; see the comments
   there), `vector.profile(base, **changes)` makes one.
-- `src/ungrave/musescore.py`, `finale.py`, `sibelius.py`, `capella.py`: thin backends: a profile
-  (`PROFILE`: SMuFL, Maestro, Opus, Capella), its hooks, `detect`, `convert` (= `vector.convert`).
+- `src/ungrave/musescore.py`, `finale.py`, `sibelius.py`, `capella.py`, `lilypond.py`: thin backends: a profile
+  (`PROFILE`: SMuFL, Maestro, Opus, Capella, LilyPond), its hooks, `detect`, `convert` (= `vector.convert`).
 - Boundary: `vector` reads PDFs into per-staff dicts; `common` builds measures and writes MusicXML.
 - `src/ungrave/cli.py`: `ungrave score.pdf [-o out] [-p 1-3] [-s <backend>]`.
 - `README.md` is for users (it is the PyPI page: absolute links only); `CONTRIBUTING.md` for developers
@@ -99,6 +99,11 @@ another engraving of the same piece when there is one.
   stops with `UnsupportedPDF` ("no notes or rests"). Recognising glyphs by outline is a possible later step.
   Without noteheads, a font counts as the music font only if most of its glyphs are music symbols
   (`vector.music_font`): otherwise Capella's letter clefs and rests are found in the title's text font.
+
+- `IMSLP19716-PMLP46230-O_Magnum_Mysterium` (LilyPond 2.18 + Ghostscript, IMSLP): SATB, 3 pages, 74
+  measures. **No independent reference**: the `.mxl` is ungrave's own output, checked by eye against the
+  PDF (a regression snapshot; regenerate it only after checking a change on the proof). Expected warnings:
+  the 4 parts' m74 `duration 8 != 4` (the final breve in a 2/2 measure, printed so).
 
 Aim for reasonable, general rules (engraving conventions), not a 100% match: the reference set is
 small and will grow; leftovers go to `KNOWN` with their reason. A byte-level check that the other
@@ -356,6 +361,29 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   hyphen for Sibelius and Capella (`LYRIC_DASH_HYPHEN`).
 - `compare.py` rounds durations to 1/96 quarter (Sibelius exports triplets as 0.6640625) and counts
   measures by position (a pickup is numbered 0 or 1).
+
+## LilyPond backend: how the PDF encodes music
+
+Seen: LilyPond 2.18 through Ghostscript (creator metadata "LilyPond"). Music font Emmentaler, one subset
+per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
+
+- Ghostscript renumbers the characters in order of use, but the encoding's /Differences names each code
+  with Emmentaler's glyph name (`noteheads.s2`, `clefs.G`...): `make_decode` maps names to SMuFL characters,
+  so the profile is MuseScore's SMuFL one. An unmapped name comes out as `<name>` (an unknown glyph).
+  Glyphs of ancient notation (`mensural`, `petrucci`... in the name) are the editor's display of the
+  original (incipit clefs, mensuration signs over the staff): decoded to '' and dropped.
+- Time-signature digits have their origin at the baseline (`TIME_DIGIT_DY=1`).
+- The '8' of a treble-8 clef is a small italic text digit (CenturySchL-Ital in 2.18): read as a `CLEF8`
+  glyph through `TEXT_SYMBOLS`, limited to LilyPond's italic fonts. The '3/2' over a mensuration sign is
+  a text span of stacked digits: dropped (`stacked_digits`).
+- Measure numbers are upright digits at the start of a system above its top staff (a general rule in
+  `vector`; it also removed stray texts in other scores).
+- Incipits sit up to ~0.6 sp off their staff's height (`split_incipits` allows a staff space). The voices'
+  ranges (ambitus: heads and accidentals before the opening clef) are dropped.
+- Musica ficta: an accidental centred above a note (higher than the chord's top head) is that note's only
+  (`Note.ficta`: not carried through the measure). Written as an ordinary `<accidental>` (music21 doesn't
+  write `<accidental-mark>`).
+- Ligature brackets (square brackets over notes) are not read.
 
 ## music21 gotchas
 

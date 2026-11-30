@@ -34,6 +34,7 @@ BASE = types.SimpleNamespace(
     BRACE_GLYPHS='',     # brace/bracket glyphs joining the staves of a system
     CLEF8='',            # glyph of a separate '8' under a clef (octave clef)
     TIME_PLUS='',        # glyph of the '+' of an additive time signature (2+3+2/8)
+    TIME_DIGIT_DY=0,     # sp: a time-signature digit's origin below its center (LilyPond: 1, the baseline)
     LYRIC_GAP_SPLIT=None,  # em: a gap this wide between two characters of a lyric span splits it (MuseScore)
     LYRIC_DASH_HYPHEN=False,  # a syllable ending in '-' is hyphenated (Capella); else the '-' is text (MuseScore)
     TEXT_SYMBOLS=None,   # regex: text spans made only of symbols set in a text font (e.g. dynamics letters)
@@ -349,8 +350,9 @@ def read_voltas(system, P, texts, sp):
 
 def split_incipits(staves):
     """(staves, incipits): an incipit is a short staff left of the first system's staves, at the same
-    height as one of them (the original clefs and notes of an early-music edition)."""
-    incipits = [s_ for s_ in staves if any(o is not s_ and abs(o.yb - s_.yb) < 0.5 and o.x0 > s_.x1
+    height as one of them, within a staff space (the original clefs and notes of an early-music edition;
+    LilyPond sets them up to ~0.6 sp off)."""
+    incipits = [s_ for s_ in staves if any(o is not s_ and abs(o.yb - s_.yb) < s_.sp and o.x0 > s_.x1
                                             for o in staves)]
     return [s_ for s_ in staves if s_ not in incipits], incipits
 
@@ -524,6 +526,10 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
         elif t['text'].strip().isdigit() and t['flags'] & 2:
             # italic digits: measure number at the start of a system, else a tuplet number
             t['kind'] = 'measure-number' if t['x0'] < near_st.x0 + 2 * sp or not fnt.text_tuplets else 'tuplet'
+        elif t['text'].strip().isdigit() and t['x0'] < near_st.x0 + 2 * sp and t['y'] < near_st.top \
+                and any(sys_[0] is near_st for sys_ in systems):
+            # upright digits at the start of a system, above its top staff: a measure number (LilyPond)
+            t['kind'] = 'measure-number'
     # a line right under a header line, aligned with it, continues it ("(1833-97)" under the composer)
     for t in sorted(texts, key=lambda t: t['y']):
         if t['kind'] is None and t['y'] < top_staff.top and any(
@@ -868,6 +874,13 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
         gs = [g for g in gs if id(g) not in rdots]
     # clef
     clefg = [g for g in gs if g.c in fnt.CLEFS and g.x < st.x0 + 3 * sp]
+    if not clefg:
+        # a range indication (ambitus: the voice's lowest and highest notes) before the opening clef
+        # (LilyPond): only noteheads and accidentals left of it. They are not music: dropped.
+        late = sorted((g for g in gs if g.c in fnt.CLEFS and g.x < st.x0 + 8 * sp), key=lambda g: g.x)[:1]
+        if late and all(g.c in fnt.NOTEHEADS or g.c in fnt.ACCID for g in gs if st.x0 - sp < g.x < late[0].x):
+            gs = [g for g in gs if not st.x0 - sp < g.x < late[0].x]
+            clefg = late
     if clefg:
         g = clefg[0]
         name = fnt.CLEFS[g.c]
@@ -948,8 +961,9 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
     # time signatures: digits at center -/+ 1 sp (several digits side by side), or symbols
     times = []
     # (an additive numerator, 2+3+2+3: digits and '+' glyphs; the measure lasts their sum)
-    tops = [g for g in gs if (g.c in fnt.TIME_DIGITS or g.c in fnt.TIME_PLUS) and near(g.y, st.center - sp, 0.3 * sp)]
-    bots = [g for g in gs if g.c in fnt.TIME_DIGITS and near(g.y, st.center + sp, 0.3 * sp)]
+    dy = fnt.TIME_DIGIT_DY * sp
+    tops = [g for g in gs if (g.c in fnt.TIME_DIGITS or g.c in fnt.TIME_PLUS) and near(g.y - dy, st.center - sp, 0.3 * sp)]
+    bots = [g for g in gs if g.c in fnt.TIME_DIGITS and near(g.y - dy, st.center + sp, 0.3 * sp)]
     # numerators: glyphs touching each other (a gap under half a space between one box and the next)
     runs_t = []
     for g in sorted(tops, key=lambda g: g.x):
@@ -981,7 +995,16 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
                 h.acc = fnt.ACCID[g.c]
                 h.acc_x = g.x
         else:
-            log(f"{where}: accidental at x{g.x:.0f} not attached to a note")
+            # musica ficta: an accidental centred above a note (higher than the chord's top head), for
+            # that note only
+            gx = (g.bbox[0] + g.bbox[2]) / 2
+            above = [h for h in heads if h.g.bbox[0] - 0.3 * sp < gx < h.g.bbox[2] + 0.3 * sp and g.y < h.y - 1.5 * sp
+                     and not any(abs(o.x - h.x) < 0.5 * sp and g.y < o.y < h.y for o in heads)]
+            if above:
+                h = min(above, key=lambda h: h.y - g.y)
+                h.acc, h.acc_x, h.ficta = fnt.ACCID[g.c], g.x, True
+            else:
+                log(f"{where}: accidental at x{g.x:.0f} not attached to a note")
     # chords: heads sharing a stem; stemless heads (whole notes) by x
     hstem = {}
     taken = {}
