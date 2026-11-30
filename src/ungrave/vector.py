@@ -20,6 +20,8 @@ from .common import (Glyph, Beam, near, set_beam_types, apply_tuplet, align_lyri
                      build, single_voice_runs, fix_ties, to_music21, write_musicxml, page_layout)
 
 # the dynamics a text span may spell (ITALIC_DYNAMICS)
+# gradual dynamics written as words ("cresc. - - -", "(dim.)"): placed like dynamics, under their own staff
+DYNAMIC_TEXT = re.compile(r'^\(?(?:cresc(?:endo)?|decresc(?:endo)?|dim(?:inuendo)?)\.?\)?$', re.I)
 DYNAMIC_WORD = re.compile(r'^(?:p{1,4}|f{1,4}|mp|mf|sf|sfz|sffz|sfp|fp|fz|rf|rfz)$')
 C_CLEF_BY_LINE = {1: 'soprano', 2: 'mezzo', 3: 'alto', 4: 'tenor', 5: 'baritone'}
 # MusicXML dynamics
@@ -640,8 +642,13 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             t['kind'] = 'lyric'
             t['staff'] = next(st for sys_ in systems for st in sys_ if band[id(st)][0] < t['y'] < band[id(st)][1])
     lfnt = lyric_convention(texts, hl, sp, fnt, habits)
+    dyn_anchor(systems, mus, texts, sp, fnt, habits)
     # footer: text below the last staff and its lyrics
-    low = max([bottom_staff.yb] + [t['y'] for t in texts if t['kind'] == 'lyric'])
+    # (the music reaches down to its lowest lyrics, dashed lines and dynamics: a text level with them is
+    # part of it, e.g. "cresc. - - -" under the last staff)
+    low = max([bottom_staff.yb] + [t['y'] for t in texts if t['kind'] == 'lyric']
+              + [d[2] + 0.5 * sp for d in P['dashed'] if d[2] > bottom_staff.yb]
+              + [g.y + 0.5 * sp for g in mus if g.c in fnt.DYN and g.y > bottom_staff.yb])
     for t in texts:
         if t['kind'] is None and t['y'] > low + 2 * sp and t['y'] > bottom_staff.yb + 5 * sp:
             t['kind'] = 'footer'
@@ -710,6 +717,24 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         state it changes is passed in (text kinds and staves, staff labels, dashed lines, staff groups), so
         that a system can be read again with another profile on copies of it."""
         where = f"p{pageno} s{si + 1}"
+        def dyn_staff(y):
+            """The staff a dynamic at height y belongs to: in a gap between two staves, the upper one if its kind
+            of staff takes dynamics below it and the lower one's doesn't take them above (and the reverse), as
+            learned by `dyn_anchor`; else the nearest, the staff above counting `dyn_above_bias` sp nearer (the
+            profile's prior)."""
+            up = [s_ for s_ in system if s_.yb < y]
+            dn = [s_ for s_ in system if s_.top > y]
+            if up and dn:
+                upper, lower = max(up, key=lambda s_: s_.yb), min(dn, key=lambda s_: s_.top)
+                ly = habits.get('lyric_staves', ())
+                su = dyn_side(habits, 'lyric' if id(upper) in ly else 'plain')
+                sl = dyn_side(habits, 'lyric' if id(lower) in ly else 'plain')
+                if su == 'below' and sl != 'above':
+                    return upper
+                if sl == 'above' and su != 'below':
+                    return lower
+            return min(system, key=lambda s_: s_.dist(y) - (fnt.dyn_above_bias * s_.sp if s_.yb < y else 0))
+
         def through_(cover):
             # barlines drawn through the gaps between the group's staves
             return all(any(b[1] <= system[i].yb + 0.5 and b[2] >= system[i + 1].top - 0.5 for b in barls)
@@ -805,7 +830,7 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             if name not in VALID_DYNAMICS:
                 log(f"{where}: dynamic {name!r} at x{r[0].x:.0f} not recognised; ignored")
                 continue
-            st = min(system, key=lambda s: s.dist(r[0].y) - (fnt.dyn_above_bias * s.sp if s.yb < r[0].y else 0))
+            st = dyn_staff(r[0].y)
             sd = next(d for d in sysdata if d['staff'] is st)
             sd['dyn'].append((r[0].x, name, 'above' if r[0].y < st.center else 'below'))
         for xl, xr, y, kind in hairpins:
@@ -894,15 +919,20 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         for st, sd in zip(system, sysdata):
             lyrics_for_staff(st, sd, [t for t in texts if t.get('staff') is st], P['hl'], sp, where, log, lfnt)
         sysdata[0]['voltas'] = read_voltas(system, P, texts, sp)
+        def first_event(sd):
+            # x of the staff's first note or rest in the system (a line starting before it continues one
+            # from the previous system)
+            return min([ch[0].x for ch in sd['chords']] + [r['x'] for r in sd['rests']], default=sd['staff'].x1)
         # expressions, rehearsal marks, tempo (texts nearest to this system): to the staff below them
         for sd in sysdata:
             sd['words'] = list(sd.get('unmatched_numbers', []))
         for t in texts:
             if t['kind'] not in (None, 'tempo') or staff_of(t['y']) not in system:
                 continue
-            if fnt.dyn_above_bias:
-                # placed like dynamics (Finale: below their staff by default)
-                st = min(system, key=lambda s_: s_.dist(t['y']) - (fnt.dyn_above_bias * s_.sp if s_.yb < t['y'] else 0))
+            if fnt.dyn_above_bias or DYNAMIC_TEXT.match(t['text'].strip()):
+                # placed like dynamics: a gradual dynamic written as a word, or any text with the program's
+                # dynamics placement (Finale: below their staff by default)
+                st = dyn_staff(t['y'])
             else:
                 below = [s_ for s_ in system if s_.top > t['y'] - 1.5 * sp]
                 st = min(below, key=lambda s_: s_.top) if below else system[-1]
@@ -920,8 +950,12 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 if ln:
                     d = min(ln, key=lambda d: d[0])
                     dashed.remove(d)
+                    # (at a system's start, a text in parentheses, "(dim.)", continues a line from the previous
+                    # system: MuseScore repeats its text so)
+                    txt = t['text'].strip()
+                    cont = txt.startswith('(') and txt.endswith(')') and t['x0'] < first_event(sd)
                     sd['hairpins'].append(('dashes', t['x0'], d[1], 'above' if t['y'] < st.center else 'below',
-                                           t['text'].strip()))
+                                           txt[1:-1].strip() if cont else txt, cont))
                 else:
                     # (x, text, kind, extra, placement): readers put a text without placement below the staff
                     sd['words'].append((t['x0'], t['text'].strip(), None, None,
@@ -929,10 +963,11 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             t['kind'] = 'used'
         # dashed lines without text (e.g. continued from the previous system)
         for x0, x1, y in [d for d in dashed if staff_of(d[2]) in system]:
-            below = [s_ for s_ in system if s_.top > y - 1.5 * sp]
-            st = min(below, key=lambda s_: s_.top) if below else system[-1]
+            # (mostly the continuation of a "cresc."/"dim." line: placed like dynamics)
+            st = dyn_staff(y)
             next(d for d in sysdata if d['staff'] is st)['hairpins'].append(
-                ('dashes', x0, x1, 'above' if y < st.center else 'below'))
+                ('dashes', x0, x1, 'above' if y < st.center else 'below', None,
+                 x0 < first_event(next(d for d in sysdata if d['staff'] is st))))
         # staff labels (part names)
         for st, sd in zip(system, sysdata):
             lst = st if 'brace_first' not in sd else sd['brace_first']
@@ -1386,6 +1421,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
             for h in ch:
                 log(f"{where}: small notehead (grace/cue note) at x{h.x:.0f} ignored")
     # articulations: glyph horizontally aligned with a chord; breath marks after the preceding chord
+    rest_fermatas = []
     for g in gs:
         if g.c not in fnt.ARTIC or id(g) in dot_owner:
             continue  # (an augmentation dot is not a staccato)
@@ -1400,7 +1436,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
         if cand:
             min(cand, key=lambda ch: abs(ch[0].x + ch[0].w / 2 - gx))[0].artic.append(a)
         elif a.startswith('fermata'):
-            pass  # fermata over a rest or barline: not handled
+            rest_fermatas.append((gx, a))  # over a rest (below, once rests are read), or a barline (not handled)
     # rests
     rests = []
     for g in gs:
@@ -1408,7 +1444,13 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
             if hsize and g.size < 0.85 * hsize:
                 continue
             dots = len([d for d in gs if d.c == fnt.DOT and 0 < d.x - g.bbox[2] < 2 * sp and abs(d.y - g.y) < 1.5 * sp])
-            rests.append(dict(x=g.x, y=g.y, dur=fnt.RESTS[g.c] * (2 - F(1, 2 ** dots)), glyph=g.c))
+            rests.append(dict(x=g.x, y=g.y, dur=fnt.RESTS[g.c] * (2 - F(1, 2 ** dots)), glyph=g.c,
+                              w=g.bbox[2] - g.bbox[0]))
+    # a fermata with no note under it: over the rest aligned with it
+    for gx, a in rest_fermatas:
+        cand = [r for r in rests if abs(r['x'] + r['w'] / 2 - gx) < 1.2 * sp]
+        if cand:
+            min(cand, key=lambda r: abs(r['x'] + r['w'] / 2 - gx))['fermata'] = a
     # unknown glyphs
     known = set(fnt.CLEF8) | set(fnt.TIME_PLUS) | set(fnt.BRACE_GLYPHS) | set(fnt.BRACKET_ENDS) | set(fnt.NOTEHEADS) | set(fnt.RESTS) | set(fnt.ACCID) | set(fnt.CLEFS) | set(fnt.TIME_DIGITS) | set(fnt.TIME_SYMBOLS) \
         | set(fnt.FLAGS) | {fnt.DOT} | set(fnt.TUPLET_DIGITS) | set(fnt.ARTIC) | set(fnt.DYN) | fnt.IGNORED
@@ -1572,6 +1614,48 @@ def resolve_open_arcs(parts):
                             same[0].pending_cont -= 1
                         else:
                             h.slur_start += 1
+
+
+def dyn_anchor(systems, mus, texts, sp, fnt, habits):
+    """Learn on which side of their staff the score's dynamics stand, from the ones whose staff is certain: under
+    a system's last staff (that staff takes them below) or over its first staff (above). Engraving puts dynamics
+    under an instrument's staff but above a voice's (its lyrics take the space below), so staves with lyrics on
+    the page and staves without are learned apart (kind 'lyric' / 'plain'). Editorial dynamics, in parentheses,
+    are left out (often placed apart, above the staff), and a dynamic between two systems counts only when
+    clearly nearer one of them. Votes accumulate over the pages in `habits['dyn_votes']`
+    {kind: Counter('below'/'above')}; `habits['lyric_staves']`: this page's staves with lyrics."""
+    paren = [g for g in mus if g.c == '(' or g.c == '\ue26a']  # (an opening parenthesis: Maestro, SMuFL)
+    ys = [(g.y, g.x) for g in mus if g.c in fnt.DYN
+          and not any(abs(q.y - g.y) < 0.5 * sp and 0 <= g.x - q.x < 1.5 * sp for q in paren)] \
+        + [(t['y'], t['x0']) for t in texts if t['kind'] is None and DYNAMIC_TEXT.match(t['text'].strip())
+           and not t['text'].strip().startswith('(')]
+    lyric = {id(t['staff']) for t in texts if t['kind'] == 'lyric'}
+    habits['lyric_staves'] = lyric
+    votes = habits.setdefault('dyn_votes', collections.defaultdict(collections.Counter))
+    allst = [st for sys_ in systems for st in sys_]
+    for y, x in ys:
+        for sys_ in systems:
+            first, last = sys_[0], sys_[-1]
+            if not first.x0 - sp <= x <= first.x1:
+                continue
+            for st, side, d in ((last, 'below', y - last.yb), (first, 'above', first.top - y)):
+                if not 0 < d < 8 * sp:
+                    continue
+                # (the nearest other staff, e.g. of the next system, must be clearly farther)
+                other = min((max(o.top - y, y - o.yb) for o in allst if o is not st and (o.top > y if side == 'below' else o.yb < y)),
+                            default=1e9)
+                if d < 0.6 * other:
+                    votes['lyric' if id(st) in lyric else 'plain'][side] += 1
+
+
+def dyn_side(habits, kind):
+    """The side ('below'/'above') the score puts the dynamics of a kind of staff, once its votes are clear
+    (at least 2, two thirds agreeing), else None."""
+    v = habits.get('dyn_votes', {}).get(kind)
+    if not v or sum(v.values()) < 2:
+        return None
+    side, n = v.most_common(1)[0]
+    return side if n >= 2 * sum(v.values()) / 3 else None
 
 
 def lyric_convention(texts, hl, sp, fnt, habits):

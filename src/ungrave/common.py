@@ -353,6 +353,8 @@ def build(systems_all, log, nparts=4):
                     curkey[pi] = kc[-1]
                 # hairpin end points falling in this measure: (x, hairpin id, 0=start / 1=stop)
                 hpp = [(x_, id(hp), k_) for hp in sd['hairpins'] for k_, x_ in enumerate(hp[1:3]) if a - 1 <= x_ < b - 1]
+                # (a dashed line continued from the previous system: see to_music21)
+                hpc = {id(hp) for hp in sd['hairpins'] if len(hp) > 5 and hp[5]}
                 hpk = {id(hp): (hp[0], hp[3] if len(hp) > 3 else None, hp[4] if len(hp) > 4 else None)
                        for hp in sd['hairpins']}
                 if sd.get('time_on_change'):
@@ -360,7 +362,7 @@ def build(systems_all, log, nparts=4):
                     show = time if prev is None or prev != time else None
                 else:
                     show = time if ts or not parts[pi] else None
-                parts[pi].append(dict(hp_points=hpp, hp_kind=hpk, xa=a, xb=b, events=ev, time=show, key=curkey[pi],
+                parts[pi].append(dict(hp_points=hpp, hp_kind=hpk, hp_cont=hpc, xa=a, xb=b, events=ev, time=show, key=curkey[pi],
                                       clef=st.clef_at(a), dyn=dyn, words=words, meter=time, newsys=(mi == 0),
                                       barstyle=sd.get('barstyles', {}).get(b),
                                       repeat_start='forward' in reps.get(a, ()), repeat_end='backward' in reps.get(b, ()),
@@ -582,6 +584,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
         was_hidden = False
         tied = {}
         open_slurs = []
+        last_dashes, cont_of = None, {}  # the part's last dashed line; continuation -> the line it extends
 
         def apply_slurs(n, chd, p=p, open_slurs=open_slurs, pi=pi):
             """The slurs ending and starting on the music21 note `n` of the chord `chd` (in the measure
@@ -709,6 +712,10 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                             n.duration = tuplet_duration(dur, obj['tuplet'])
                         if only_rest and not (pickup and mn == 1):
                             n.fullMeasure = True
+                        if obj.get('fermata'):
+                            fe = expressions.Fermata()
+                            fe.type = 'upright' if obj['fermata'] == 'fermata' else 'inverted'
+                            n.expressions.append(fe)
                     else:
                         pitches = spelled[id(obj)]
                         dur = obj[0].dur
@@ -802,9 +809,22 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 t = x_to_offset(xh)
                 anc = spanner.SpannerAnchor()
                 M.insert(float(t), anc)
+                if hid in m.get('hp_cont', ()) and (k_ == 1 or last_dashes is not None):
+                    # a dashed line continued from the previous system: it extends the part's last one
+                    if k_ == 0:
+                        cont_of[hid] = last_dashes
+                    elif hid in cont_of:
+                        anchors[cont_of[hid]][2] = anc
+                        continue
+                    else:
+                        cont_of[hid] = None
+                    if cont_of[hid] is not None:
+                        continue
                 anchors.setdefault(hid, [m['hp_kind'][hid], None, None, None])[1 + k_] = anc
                 if k_ == 0:
                     anchors[hid][3] = (mn, t)
+                    if m['hp_kind'][hid][0] == 'dashes':
+                        last_dashes = hid
             for w in words_list:
                 M.insert(0, _text_element(w, expressions, tempo, duration))
             if m.get('barstyle'):

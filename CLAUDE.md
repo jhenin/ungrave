@@ -415,6 +415,18 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   score's "cresc.", "con sord.": 0.05-0.2). Confirmed once, it is remembered (`habits['lyric_style']`): a sparse
   later page keeps it, and a page whose dominant style is rejected uses it. Never confirmed: no lyrics, the texts
   are expressions.
+- Dynamics' staff, learned from the score (`vector.dyn_anchor`, `dyn_side`): the dynamics whose staff is certain
+  (under a system's last staff, over its first one; between two systems only when clearly nearer one) vote for
+  the side their kind of staff takes them on, kept apart for staves with lyrics (dynamics above: the lyrics take the
+  space below) and without (below); editorial dynamics in parentheses don't vote (often set apart, above). A dynamic
+  in a gap goes to the upper staff if its kind takes them below and the lower one's doesn't take them above (and
+  the reverse); else the profile's prior (nearest, `dyn_above_bias`). Gradual dynamics written as words
+  (`DYNAMIC_TEXT`: cresc., dim., decresc., also in parentheses) and dashed lines without text are placed like
+  dynamics; other texts (con sord.) go to the staff below them. Our earlier data was mostly vocal (dynamics above).
+- Dashed lines continued across a system break: a line starting before its staff's first note, without text or
+  with its text in parentheses ("(dim.)", MuseScore's continuation text), extends the part's previous line.
+- Fermatas over rests are read (the fermata goes to the rest under it when no note is). The footer is below the
+  music's lowest lyrics, dashed lines and dynamics (a "cresc." under the last staff is not a footer).
 - Bracket ends (SMuFL U+E003/U+E004, `BRACKET_ENDS`) are known glyphs that join nothing: their boxes are
   line-height text boxes that reach a tightly packed next system (they had merged a page's systems).
 - Defaults for all profiles since they change no test score: `ITALIC_DYNAMICS` (an italic span spelling
@@ -496,8 +508,7 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
 - All: segno/coda, D.C./D.S., grace notes, ottava lines and chord
   symbols are not handled. MuseScore: voices are read with `layer_voices` like the others, but no MuseScore score with voices has been
   tested; SMuFL brace glyphs
-  join systems but don't make braced parts (no `BRACE_HEIGHT`). Dashed lines continuing across a system
-  break become two separate lines. Slurs from one staff to another are dropped (warning).
+  join systems but don't make braced parts (no `BRACE_HEIGHT`). Slurs from one staff to another are dropped (warning).
 - Encore could join `vector` further with hooks for finding staves and stems (it draws them as glyphs),
   gaining the shared lyrics, voices and arc matching; it has no reference file, so each step must keep
   its output unchanged.

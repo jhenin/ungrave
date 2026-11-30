@@ -104,8 +104,7 @@ to the places worth checking in the result.
 
 - Not handled: segno and coda, D.C./D.S., grace and cue
   notes, ottava lines, chord symbols, multi-measure rests, lyric extender lines.
-- Slurs from one staff to another are dropped (with a warning). A dashed text line continued across
-  a system break becomes two lines.
+- Slurs from one staff to another are dropped (with a warning).
 - Tempo values that aren't printed (playback tempo) can't be recovered.
 - Some PDF printer drivers renumber the music font's characters (seen: an old Capella score printed
   through the Windows PostScript driver and Ghostscript). Its symbols can't be recognised, and
