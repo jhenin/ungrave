@@ -14,8 +14,7 @@ from .fonts.smufl import (ACC_PAREN, ACCID, ARTIC, CLEFS, DOT, DYN, FLAGS, IGNOR
 
 SMUFL = vector.profile(
     smufl.FONT,
-    SLUR_TIPS=True,  # a slur between equal pitches: tips over the head's centre, further from it than a tie's
-    LYRIC_GAP_SPLIT=0.04)  # PyMuPDF merges adjacent syllables into one span ("denund")
+    SLUR_TIPS=True)  # a slur between equal pitches: tips over the head's centre, further from it than a tie's
 PROFILE = SMUFL
 
 

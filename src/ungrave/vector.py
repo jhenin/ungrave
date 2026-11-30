@@ -44,7 +44,7 @@ BASE = types.SimpleNamespace(
     TEXT_SYMBOL_MAP={},  # their characters -> characters of the tables
     TEXT_SYMBOL_FONTS=(),  # only spans of these fonts (names without subset prefix); () = any font
     TEXT_SYMBOL_FONT='(text symbols)',  # the font name given to them
-    ITALIC_DYNAMICS=False,  # a span of an italic text font spelling exactly a dynamic (f, mf, sfz...) is one
+    ITALIC_DYNAMICS=True,  # a span of an italic text font spelling exactly a dynamic (f, mf, sfz...) is one
     MET_FONTS=(),        # metronome notes (MET_NOTES) only in these fonts (letters in a text font); () = any
     DOT_IN_BOX=None,     # (left, right) of the drawn dot, in font sizes left of its box's right end (Capella)
     BRACE_HEIGHT=None,   # brace glyph height / font size, origin at its bottom (None: use the glyph bbox)
@@ -54,7 +54,7 @@ BASE = types.SimpleNamespace(
     music_fonts_by_heads=0,  # n > 0: also every font with at least n noteheads (font names vary per PDF)
     text_tuplets=True,   # italic digits that aren't measure numbers are tuplet numbers
     verticals=None,      # (vl, staves, sp, mus, fnt) -> (stems, barlines); None: barlines are thicker lines
-    voices=None,         # (st, sdata, sp, log, where) -> assign 'voice' to chords/rests; None: one voice
+    voices=None,         # (st, sdata, sp, log, where) -> assign 'voice' to chords/rests; None: `layer_voices`
     dyn_above_bias=0,    # a dynamic goes to the nearest staff, the one above it counting this many sp nearer
     text_filter=None,    # text span -> False to drop it (e.g. symbols of another font)
 )
@@ -458,9 +458,11 @@ def cluster(xs, tol):
     return out
 
 
-def parse_page(page, pageno, log, pending=None, *, fnt):
+def parse_page(page, pageno, log, habits=None, *, fnt):
     """Parse one page. Returns (systems, group, info) where each system is a list of per-staff dicts
-    (see common.build) and info has the staff labels."""
+    (see common.build) and info has the staff labels. `habits`: the conventions measured on the score's
+    earlier pages ({name: setting}), used on a page that shows no evidence of its own; updated."""
+    habits = {} if habits is None else habits
     P = read_page(page, fnt)
     mus, texts, hl, vl, beams, arcs = P['mus'], P['texts'], P['hl'], P['vl'], P['beams'], P['arcs']
     staves = find_staves(hl)
@@ -528,8 +530,9 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
     # stems (thin vertical lines) and barlines (thicker ones spanning a whole staff)
     stem_w = collections.Counter(round(w, 2) for x, y0, y1, w in vl if y1 - y0 < 4.5 * sp).most_common(1)
     stem_w = stem_w[0][0] if stem_w else 0.1 * sp
-    if fnt.verticals:
-        stems, barls = fnt.verticals(vl, staves, sp, mus, fnt)
+    verticals = fnt.verticals or measured_verticals(vl, staves, sp, mus, fnt, stem_w, habits)
+    if verticals:
+        stems, barls = verticals(vl, staves, sp, mus, fnt)
     else:
         stems = [v for v in vl if v[3] <= stem_w + 0.05 and v[2] - v[1] > 1.5 * sp]
         barls = [v for v in vl if v[3] > stem_w + 0.05]
@@ -618,6 +621,7 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
                 b.x0 - 1 <= t['x0'] and t['x1'] <= b.x1 + 1 and b.y0 <= t['y'] <= b.y1 + 1 for b in P['boxes']):
             t['kind'] = 'lyric'
             t['staff'] = next(st for sys_ in systems for st in sys_ if band[id(st)][0] < t['y'] < band[id(st)][1])
+    lfnt = lyric_convention(texts, hl, sp, fnt, habits)
     # footer: text below the last staff and its lyrics
     low = max([bottom_staff.yb] + [t['y'] for t in texts if t['kind'] == 'lyric'])
     for t in texts:
@@ -703,8 +707,8 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
             ssp = st.sp if abs(st.sp - sp) > 0.02 * sp else sp
             sdata = parse_staff(st, gs, stems, barls, beams, ssp, hsize, where, log, fnt)
             sdata.update(page=pageno, sysno=si + 1, staff=st, glyphs=gs)
-            if fnt.voices:
-                fnt.voices(st, sdata, ssp, log, where)
+            # (voices are told apart geometrically: rests off their place, stems both ways at one x)
+            (fnt.voices or layer_voices)(st, sdata, ssp, log, where)
             sysdata.append(sdata)
         # braces (filled curves left of the system covering several staves): the staves are one part,
         # named by the text beside the brace
@@ -843,7 +847,7 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
                    system, sysdata, sp, where, log, fnt.SLUR_TIPS)
         # lyrics
         for st, sd in zip(system, sysdata):
-            lyrics_for_staff(st, sd, [t for t in texts if t.get('staff') is st], P['hl'], sp, where, log, fnt)
+            lyrics_for_staff(st, sd, [t for t in texts if t.get('staff') is st], P['hl'], sp, where, log, lfnt)
         sysdata[0]['voltas'] = read_voltas(system, P, texts, sp)
         # expressions, rehearsal marks, tempo (texts nearest to this system): to the staff below them
         for sd in sysdata:
@@ -1396,6 +1400,23 @@ def resolve_open_arcs(parts):
                             h.slur_start += 1
 
 
+def lyric_convention(texts, hl, sp, fnt, habits):
+    """The profile for this page's lyrics, with its hyphen convention measured: hyphens drawn as short lines
+    in the lyric rows (then a '-' typed in a syllable is text, and syllables PyMuPDF merges into one span are
+    split at character gaps), or typed as '-' (then every '-' after a letter ends a syllable). On a page
+    with neither, the convention found on the earlier pages, else the profile's own setting (its prior)."""
+    lyr = [t for t in texts if t['kind'] == 'lyric']
+    typed = sum(t['text'].count('-') for t in lyr)
+    drawn = sum(1 for x0, x1, y, w in hl if x1 - x0 < 1.5 * sp and any(
+        t['y'] - 0.7 * t['size'] < y < t['y'] - 0.05 * t['size'] and t['x0'] - 3 * sp < x0 < t['x1'] + 3 * sp
+        for t in lyr))
+    if drawn > typed:
+        habits['lyrics'] = dict(LYRIC_GAP_SPLIT=0.04, LYRIC_DASH_HYPHEN=False, LYRIC_HYPHEN_SPLIT=False)
+    elif typed > drawn:
+        habits['lyrics'] = dict(LYRIC_GAP_SPLIT=None, LYRIC_DASH_HYPHEN=True, LYRIC_HYPHEN_SPLIT=True)
+    return profile(fnt, **habits['lyrics']) if 'lyrics' in habits else fnt
+
+
 def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
     """Syllables of each lyric line under this staff, aligned with the notes in order. Hyphens are short
     horizontal lines between syllables (a trailing '-' in the text also counts)."""
@@ -1684,8 +1705,10 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     logs = common.Log()
     allsys = []
     header = None
+    habits = {}  # conventions measured on the pages read so far (see parse_page)
     for pn in range(1, len(doc) + 1):
-        sy, _, inf = parse_page(doc[pn - 1], pn, logs.append if p0 <= pn <= p1 else (lambda *_: None), fnt=fnt)
+        sy, _, inf = parse_page(doc[pn - 1], pn, logs.append if p0 <= pn <= p1 else (lambda *_: None), habits,
+                                fnt=fnt)
         allsys += sy
         if sy and header is None:
             header = inf.get('header', [])  # the first page with music (page 1 may be a title page)
@@ -1792,6 +1815,19 @@ def layer_voices(st, sd, sp, log, where):
                 r['voice'] = getattr(same[0][0], 'voice', 1)
             else:
                 r['voice'] = 2 if off(r) > 0.5 else 1
+
+
+def measured_verticals(vl, staves, sp, mus, fnt, stem_w, habits):
+    """`same_width_verticals` when the page's barlines are as thin as its stems, else None (barlines are
+    the lines thicker than stems). Measured on the probable barlines (lines spanning a staff with no
+    notehead at either end): on the scores seen, either all of a page's are as thin as its stems (Finale,
+    Capella, Finale with Opus fonts) or none are. A page without any keeps the earlier pages' finding."""
+    _, bars = same_width_verticals(vl, staves, sp, mus, fnt)
+    if not bars:
+        return habits.get('verticals')
+    thin = sum(1 for v in bars if v[3] <= stem_w + 0.05)
+    habits['verticals'] = same_width_verticals if thin > len(bars) / 2 else None
+    return habits['verticals']
 
 
 def same_width_verticals(vl, staves, sp, mus, fnt):

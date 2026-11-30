@@ -15,9 +15,7 @@ from .fonts.opus import (MUSIC_FONTS, SPECIAL, SPECIAL_FONTS, TEXT_FONTS, TUPLET
 OPUS = vector.profile(
     opus.FONT,
     # (taken over from the Finale profile when this one was derived from it: to be measured, not assumed)
-    text_tuplets=False, voices=vector.layer_voices, dyn_above_bias=0.5, LYRIC_HYPHEN_SPLIT=True,
-    LYRIC_DASH_HYPHEN=True,  # "be-" then "lieve": the hyphen typed at the end of the syllable (Sibelius 2022)
-    ITALIC_DYNAMICS=True)  # dynamics may be typed in the italic text font ("f" in Times, Sibelius 2022)
+    text_tuplets=False, dyn_above_bias=0.5)
 PROFILE = OPUS
 
 

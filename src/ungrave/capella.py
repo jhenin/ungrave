@@ -13,9 +13,7 @@ from .fonts.capella import (ACCID, ARTIC, CLEF8, CLEFS, DOT, DYN, FLAGS, NOTEHEA
                             TIME_DIGITS)
 
 CAPELLA = vector.profile(
-    capella.FONT, text_tuplets=False,
-    LYRIC_DASH_HYPHEN=True,  # "A-" then "mor": the hyphen is typed at the end of the syllable
-    verticals=vector.same_width_verticals, voices=vector.layer_voices)
+    capella.FONT, text_tuplets=False)
 PROFILE = CAPELLA
 
 

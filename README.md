@@ -114,7 +114,7 @@ to the places worth checking in the result.
   use may be misread: watch the warnings.
 - Encore: one voice per staff; slurs are not written. Its tolerances scale with the staff size but
   were fitted to one score.
-- MuseScore: one voice per staff, and braces don't make braced (piano) parts yet.
+- MuseScore: several voices on a staff are untested, and braces don't make braced (piano) parts yet.
   MuseScore 3 PDFs are untested.
 - Finale: two stemless notes in two voices at one place come out as a chord; a third layer becomes
   voice 1 or 2.

@@ -260,7 +260,7 @@ profile for `vector`.
   chord is the other voice's; a rest at its normal height goes with the nearest chord of its value. A note shared by both voices is printed twice at one place, one copy per stem. A
   stem that ends at a head beats one that only passes through it or whose tip is within 2 sp of it.
 - Lyric hyphens are text tokens `-` between syllables; close syllables are set without spaces ("vis-ce-ra"):
-  every '-' after a letter ends a syllable (`LYRIC_HYPHEN_SPLIT`).
+  every '-' after a letter ends a syllable (measured: see the lyric hyphen convention).
 - Finale NotePad 2002 through a PostScript driver (PScript5 + Distiller): Maestro comes as Mac Roman text
   (no U+F000), the title is "Finale NotePad 2002 - [x.mus]". Every line is a bundle of parallel hairlines
   0.06 pt apart (one device pixel), split over several paths: `vector.merge_hairlines` makes staff lines,
@@ -316,7 +316,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   and rests) are dropped. Two identical rests at one place are one per voice.
 - Dynamics (`f`, `p`, `s`...) and fermatas (`u`) are letters of a text font: `TEXT_SYMBOLS` turns such
   spans into glyphs. Measure numbers are boxed digits (not rehearsal marks).
-- Lyrics: a hyphen is typed at the end of a syllable ("A-" then "mor"): `LYRIC_DASH_HYPHEN`.
+- Lyrics: a hyphen is typed at the end of a syllable ("A-" then "mor"): measured (lyric hyphen convention).
 - Header lines sit close to the first staff: header = more than 6 sp above it, or more than 2.5 sp and
   aligned like a header line (centred, flush right, left of the staves); a line aligned right under a
   header line continues it.
@@ -393,8 +393,16 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   barline.
 - A level arc from the last note of its voice that ends near another voice's chord continues into the
   next system (Sibelius ends ties well before the system end).
-- Lyric spans are split at character gaps only for MuseScore (`LYRIC_GAP_SPLIT`); a trailing '-' is a
-  hyphen for Sibelius and Capella (`LYRIC_DASH_HYPHEN`).
+- Lyric hyphen convention, measured per page (`vector.lyric_convention`): hyphens drawn as short lines in the
+  lyric rows (MuseScore: a '-' typed in a syllable is then text, and spans are split at character gaps,
+  `LYRIC_GAP_SPLIT`), or typed as '-' (Finale, Sibelius, Capella: every '-' after a letter ends a syllable,
+  `LYRIC_HYPHEN_SPLIT`/`LYRIC_DASH_HYPHEN`). A page with neither keeps the earlier pages' finding.
+- Stems as wide as barlines (`same_width_verticals`: Finale, Capella, Finale with Opus) or thinner, measured
+  per page on the probable barlines (`vector.measured_verticals`). Measured conventions are remembered from
+  page to page in `habits` (`vector.convert` -> `parse_page`): a page without evidence uses them.
+- Defaults for all profiles since they change no test score: `ITALIC_DYNAMICS` (an italic span spelling
+  exactly a dynamic is one) and voices by `layer_voices`. `text_tuplets` stays a backend setting: Finale's
+  italic digits mid-system are measure numbers (could be measured: a tuplet needs a bracket or beam group).
 - `compare.py` rounds durations to 1/96 quarter (Sibelius exports triplets as 0.6640625) and counts
   measures by position (a pickup is numbered 0 or 1).
 
@@ -469,7 +477,8 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
   a 16pt staff and its lyric/text rules to that score. Slurs are deliberately not output
   (`to_music21(slurs=False)`, the development score has none).
 - All: segno/coda, D.C./D.S., grace notes, ottava lines and chord
-  symbols are not handled. MuseScore: one voice per staff (no `voices` hook yet); SMuFL brace glyphs
+  symbols are not handled. MuseScore: voices are read with `layer_voices` like the others, but no MuseScore score with voices has been
+  tested; SMuFL brace glyphs
   join systems but don't make braced parts (no `BRACE_HEIGHT`). Dashed lines continuing across a system
   break become two separate lines. Slurs from one staff to another are dropped (warning).
 - Encore could join `vector` further with hooks for finding staves and stems (it draws them as glyphs),

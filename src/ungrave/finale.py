@@ -7,7 +7,7 @@ and a few hooks (see vector.BASE):
 - Maestro is a symbol font: its characters come as U+F000 + the font's byte, which is decoded as
   Mac Roman to get the usual Maestro/Sonata characters ('œ' black notehead, '&' treble clef...).
 - Stems and barlines are lines of the same width: a barline covers a whole staff and has no notehead
-  at either end (`vector.same_width_verticals`).
+  at either end (`vector.same_width_verticals`, chosen by measuring the line widths: `measured_verticals`).
 - Two voices on a staff (Finale layers): the first voice has its stems up and its rests above the
   staff center, the second its stems down and its rests below.
 """
@@ -19,10 +19,9 @@ from .fonts.maestro import (ACCID, ARTIC, CLEFS, DOT, DYN, FLAGS, NOTEHEADS, RES
                             TIME_DIGITS, TIME_SYMBOLS, decode)
 
 MAESTRO = vector.profile(
-    maestro.FONT, text_tuplets=False, verticals=vector.same_width_verticals, voices=vector.layer_voices,
+    maestro.FONT, text_tuplets=False,
     # dynamics are placed below their staff by default (about 4 sp under it, as far above the next one)
-    dyn_above_bias=0.5,
-    LYRIC_HYPHEN_SPLIT=True)
+    dyn_above_bias=0.5)
 PROFILE = MAESTRO
 
 
