@@ -7,7 +7,7 @@ import os
 
 import pymupdf
 
-from . import capella, common, encore, finale, lilypond, musescore, sibelius
+from . import capella, common, encore, finale, fonts, lilypond, musescore, sibelius
 from .common import UnsupportedPDF
 
 __version__ = "0.1.0"
@@ -16,10 +16,27 @@ BACKENDS = {"encore": encore, "musescore": musescore, "finale": finale, "sibeliu
             "capella": capella, "lilypond": lilypond}
 
 
-def detect(src):
-    """Name of the backend that recognises this PDF, or None."""
+# the backend built on each font family (`fonts.identify`): for a PDF no backend claims, e.g. one whose
+# printer driver replaced the program's name in its metadata
+FAMILY_BACKENDS = {"maestro": "finale", "opus": "sibelius", "smufl": "musescore", "emmentaler": "lilypond",
+                   "capella": "capella"}
+
+
+def detect_why(src):
+    """(backend name or None, font family or None): the backend that recognises this PDF; if none does,
+    the one built on its music font family, found from the fonts' content alone (then the family is
+    returned too)."""
     doc = pymupdf.open(src)
-    return next((name for name, mod in BACKENDS.items() if mod.detect(doc)), None)
+    name = next((name for name, mod in BACKENDS.items() if mod.detect(doc)), None)
+    if name is not None:
+        return name, None
+    family = fonts.identify(doc)
+    return FAMILY_BACKENDS.get(family), family
+
+
+def detect(src):
+    """Name of the backend that recognises this PDF (see `detect_why`), or None."""
+    return detect_why(src)[0]
 
 
 def ours(path):
@@ -47,11 +64,14 @@ def convert(src, dst, first_page=None, last_page=None, source=None, breaks=True,
         for path in (dst, proof):
             if path and os.path.exists(path) and not ours(path):
                 raise FileExistsError(f"{path} exists and was not written by ungrave; not replaced")
-    name = source or detect(src)
+    name, family = (source, None) if source else detect_why(src)
     if name is None:
         raise UnsupportedPDF(f"{src}: no backend recognises this PDF "
                              f"(supported: {', '.join(BACKENDS)})")
     warnings = BACKENDS[name].convert(src, dst, first_page, last_page)
+    if family:
+        # (the program's habits are then the backend's, unconfirmed)
+        warnings.insert(0, f"source: not recognised; read as {name} from its music font ({family} family)")
     if proof:
         # made before the breaks are removed: the proof follows the source's pages whatever `breaks`
         from .proof import make_proof
@@ -61,4 +81,4 @@ def convert(src, dst, first_page=None, last_page=None, source=None, breaks=True,
     return warnings
 
 
-__all__ = ["convert", "detect", "ours", "BACKENDS", "UnsupportedPDF"]
+__all__ = ["convert", "detect", "detect_why", "ours", "BACKENDS", "FAMILY_BACKENDS", "UnsupportedPDF"]

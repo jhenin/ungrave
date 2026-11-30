@@ -272,6 +272,24 @@ class TestTeDeum(Base, unittest.TestCase):
 DOWLAND = HERE / "Dowland_lachrimae_antiquae_Flow_my_tears_a_5.pdf"
 
 
+ZUM_SCHLUSS = HERE / "Zum_schluss,_op.65_no.15_Brahms.pdf"
+
+
+class TestDetection(unittest.TestCase):
+    @unittest.skipUnless(ZUM_SCHLUSS.exists(), "test score not present")
+    def test_by_font_without_metadata(self):
+        # a printer driver may replace the program's name (Capella is recognised by metadata only): the
+        # music font's content still names the family, and with it the backend
+        import pymupdf
+        from ungrave import detect_why
+        doc = pymupdf.open(str(ZUM_SCHLUSS))
+        doc.set_metadata({})
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "stripped.pdf"
+            doc.save(str(path))
+            self.assertEqual(detect_why(str(path)), ("capella", "capella"))
+
+
 class TestUnreadable(unittest.TestCase):
     """Scores whose music can't be read end in UnsupportedPDF or warnings, not a crash."""
 

@@ -7,7 +7,9 @@ project. Output goes through music21. One backend per source program: `encore`, 
 
 ## Layout
 
-- `src/ungrave/__init__.py`: `BACKENDS` registry, `detect()`, `convert()` dispatch.
+- `src/ungrave/__init__.py`: `BACKENDS` registry, `detect()`, `convert()` dispatch. A PDF no backend claims
+  (e.g. its printer driver replaced the program's name in the metadata) goes to the backend built on its music
+  font family (`fonts.identify`, `FAMILY_BACKENDS`); the first warning then says so (`source: ...`).
 - `src/ungrave/common.py`: program-independent parts: `Note`/`Staff`/`Beam`, `build` (measure
   assembly from per-staff dicts), beam types, tuplets, lyric DP, hairpins, `fix_ties`, `to_music21`
   (voices, multi-staff parts), `write_musicxml` (credits). Tolerances there are Encore's; functions taking
@@ -19,8 +21,14 @@ project. Output goes through music21. One backend per source program: `encore`, 
   braces/groups, `layer_voices`, the generic `convert`). Its functions take a font profile `fnt`:
   `vector.BASE` holds the defaults of every attribute (glyph tables, hooks, conventions; see the comments
   there), `vector.profile(base, **changes)` makes one.
-- `src/ungrave/musescore.py`, `finale.py`, `sibelius.py`, `capella.py`, `lilypond.py`: thin backends: a profile
-  (`PROFILE`: SMuFL, Maestro, Opus, Capella, LilyPond), its hooks, `detect`, `convert` (= `vector.convert`).
+- `src/ungrave/fonts/`: music font families (`maestro`, `opus`, `smufl`, `emmentaler`, `capella`), each a
+  `FONT` profile holding only what follows from the font (glyph tables, `decode`, metrics, companion fonts).
+  `fonts.identify(doc)` names the family from the fonts' content alone (no metadata): a font with noteheads
+  made mostly (80%) of a family's symbols. Being phased in (plan: font-first detection; for now it runs
+  beside `detect` and agrees with it on every test score).
+- `src/ungrave/musescore.py`, `finale.py`, `sibelius.py`, `capella.py`, `lilypond.py`: thin backends: a font
+  family's `FONT` plus the program's habits (`PROFILE`), `detect`, `convert` (= `vector.convert`). The
+  habits come from one or two scores each: hypotheses, to be measured on the score where possible.
 - Boundary: `vector` reads PDFs into per-staff dicts; `common` builds measures and writes MusicXML.
 - `src/ungrave/cli.py`: `ungrave score.pdf [-o out] [-p 1-3] [-s <backend>]`.
 - `README.md` is for users (it is the PyPI page: absolute links only); `CONTRIBUTING.md` for developers
@@ -51,6 +59,8 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
 - `scripts/inspect_staff.py`: dumps chords (with voices), rests, leftover glyphs and beams for one staff
   (any backend).
+- `scripts/profile_dump.py`: the profile each PDF is read with, as behaviour (tables, `decode` of every
+  character used, spans `text_filter` drops, hooks by name): diff two dumps to check a refactoring of profiles.
 - `scripts/compare.py`: note-by-note comparison of a conversion with a reference MusicXML/.mxl (a measure's
   voices in a canonical order, since voice numbers are the program's choice; hidden rests skipped;
   `ignore=` known differing (part, measure) pairs or (part, 'slurs')).
