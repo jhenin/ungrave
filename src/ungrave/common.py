@@ -693,6 +693,14 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                         # a clef change inside the measure, before the first note it applies to
                         M.insert(float(total), m21_clef(obj[0].clef))
                         prevclef = obj[0].clef
+                    # grace notes first: a slur from a grace note to its main note starts before it ends
+                    graces_m21 = []
+                    if kind == 'c':
+                        for gch in obj[0].graces:
+                            gn = grace_note(spelled[id(gch)], gch)
+                            if slurs:
+                                apply_slurs(gn, gch)
+                            graces_m21.append(gn)
                     if kind == 'r':
                         # (a whole-measure rest of the upbeat lasts the upbeat)
                         dur = (pickup_len if pickup and mn == 1 else mlen) if only_rest else obj['dur']
@@ -764,12 +772,8 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                             M.insert(float(total), _text_element(words_list.pop(0), expressions, tempo, duration))
                         while dyn_list and dyn_list[0][0] <= x + 8:
                             M.insert(float(total), _dynamic(dyn_list.pop(0), dynamics))
-                    if kind == 'c':
-                        for gch in obj[0].graces:
-                            gn = grace_note(spelled[id(gch)], gch)
-                            if slurs:
-                                apply_slurs(gn, gch)
-                            C.insert(float(total), gn)
+                    for gn in graces_m21:
+                        C.insert(float(total), gn)
                     C.insert(float(total), n)
                     xt.append((x, total))
                     if vi == ref_v:

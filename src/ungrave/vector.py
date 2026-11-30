@@ -860,7 +860,9 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 best = None
                 for k in range(len(items) - n + 1):
                     win = items[k:k + n]
-                    if not free(win):
+                    # (the notes of a tuplet are in one measure, and its number stands over them)
+                    if not free(win) or any(win[0][0] < b < win[-1][0] for b in sd['bars']) \
+                            or not win[0][0] - sp <= gx <= win[-1][0] + 2 * sp:
                         continue
                     c = (win[0][0] + win[-1][0]) / 2
                     if best is None or abs(c - gx) < abs(best[0] - gx):
