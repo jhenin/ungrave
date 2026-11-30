@@ -10,9 +10,10 @@ tests/*.proof.pdf
 *.swp
 *.swo
 *~
-CLAUDE.local.md
+*.local.md
 /Partitions
 .claude/
 build/
 dist/
 tests/private/
+/out.mxl
