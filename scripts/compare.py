@@ -3,7 +3,7 @@
 Usage: python scripts/compare.py converted.musicxml reference.mxl [-v] [--no-lyrics]
 Compares, per part and measure: time signature in force, key, repeat barlines and endings, and the
 sequence of notes/rests with their pitches, durations, ties and lyrics (voices one after the other, in a canonical order; hidden rests
-are skipped); and the slurs of each part (start/end measure and offset). Prints the differences and a summary.
+are skipped; a part's verses numbered 1, 2... in order); and the slurs of each part (start/end measure and offset). Prints the differences and a summary.
 --no-lyrics: leave lyrics out (for a reference exported without them).
 """
 import sys
@@ -41,6 +41,15 @@ def voice_events(m, lyrics=True):
     return out
 
 
+def rank_verses(part):
+    """Numbers a part's verses 1, 2... in order: verse numbers are the program's choice (Finale may export
+    the only verse of a part as verse 2)."""
+    ls = [l for n in part.recurse().notes for l in n.lyrics]
+    order = {v: i for i, v in enumerate(sorted({l.number for l in ls}), 1)}
+    for l in ls:
+        l.number = order[l.number]
+
+
 def compare(converted, reference, verbose=False, ignore=(), lyrics=True):
     """Returns (number of differing measures, number of measures compared, report lines).
     `lyrics=False`: lyrics are not compared (a reference exported without them).
@@ -48,6 +57,8 @@ def compare(converted, reference, verbose=False, ignore=(), lyrics=True):
     (reported as such)."""
     a, b = converter.parse(converted), converter.parse(reference)
     pa, pb = list(a.parts), list(b.parts)
+    for p in pa + pb:
+        rank_verses(p)
     out = []
     if len(pa) != len(pb):
         out.append(f"parts: {len(pa)} vs {len(pb)}")

@@ -49,6 +49,7 @@ SMUFL = vector.profile(
     TIME_DIGITS=TIME_DIGITS, TIME_SYMBOLS=TIME_SYMBOLS, FLAGS=FLAGS, DOT=DOT, TUPLET_DIGITS=TUPLET_DIGITS,
     ARTIC=ARTIC, DYN=DYN, IGNORED=IGNORED, MET_NOTES=MET_NOTES, MET_DOT=MET_DOT,
     BRACE_GLYPHS='',  # brace, bracket, bracket top
+    SLUR_TIPS=True,  # a slur between equal pitches: tips over the head's centre, further from it than a tie's
     LYRIC_GAP_SPLIT=0.04)  # PyMuPDF merges adjacent syllables into one span ("denund")
 PROFILE = SMUFL
 

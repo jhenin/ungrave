@@ -36,6 +36,9 @@ BASE = types.SimpleNamespace(
     TIME_PLUS='',        # glyph of the '+' of an additive time signature (2+3+2/8)
     TIME_DIGIT_DY=0,     # sp: a time-signature digit's origin below its center (LilyPond: 1, the baseline)
     LYRIC_GAP_SPLIT=None,  # em: a gap this wide between two characters of a lyric span splits it (MuseScore)
+    SLUR_TIPS=False,     # an arc between equal pitches with its tips placed like a slur's is one (MuseScore)
+    LYRIC_HYPHEN_SPLIT=False,  # every '-' in a lyric span after a letter ends a syllable (Finale sets close
+                         # syllables without spaces: "vis-ce-ra"); else a '-' inside a span is text
     LYRIC_DASH_HYPHEN=False,  # a syllable ending in '-' is hyphenated (Capella); else the '-' is text (MuseScore)
     TEXT_SYMBOLS=None,   # regex: text spans made only of symbols set in a text font (e.g. dynamics letters)
     TEXT_SYMBOL_MAP={},  # their characters -> characters of the tables
@@ -165,6 +168,7 @@ def read_page(page, fnt):
              and not s.get("symbols")
              and (not fnt.text_filter or fnt.text_filter(s))]
     hl, vl, beams, arcs, boxes, hooks, dashed, squares = [], [], [], [], [], [], [], []
+    slant = []  # slanted hairlines: pieces of a beam drawn as a bundle (see hairline_beams)
     flat, ticks = [], []  # horizontal lines and short vertical ones drawn alone: bracket halves and hooks
     for d in page.get_drawings():
         kinds = {it[0] for it in d["items"]}
@@ -196,6 +200,9 @@ def read_page(page, fnt):
                         hl.append((min(a.x, b.x), max(a.x, b.x), a.y, d["width"] or 0))
                     elif abs(a.x - b.x) < 0.01 and abs(a.y - b.y) > 0.01:
                         vl.append((a.x, min(a.y, b.y), max(a.y, b.y), d["width"] or 0))
+                    elif (d["width"] or 0) < 0.1:
+                        a, b = sorted((a, b), key=lambda q: q.x)
+                        slant.append((a.x, a.y, b.x, b.y, d["width"] or 0))
                 elif it[0] in ('re', 'qu'):
                     boxes.append(d["rect"])
         elif 'f' in d["type"] and d.get("fill") == (0.0, 0.0, 0.0):
@@ -208,7 +215,11 @@ def read_page(page, fnt):
                 else:
                     hl.append((r.x0, r.x1, (r.y0 + r.y1) / 2, r.height))
                 continue
-            if 'c' in kinds:
+            if 'c' in kinds or (kinds == {'l'} and len(d["items"]) >= 10 and all(
+                    abs(a[2].x - b[1].x) < 1e-3 and abs(a[2].y - b[1].y) < 1e-3
+                    for a, b in zip(d["items"], d["items"][1:]))):
+                # (a curve flattened into one polyline of many points, by a PostScript driver: beams are
+                # polygons of 4 points)
                 arcs.append(Arc(d))
             elif kinds <= {'l', 're', 'qu'}:
                 # one path may hold several beams (Finale: two rectangles): one polygon per subpath
@@ -242,8 +253,63 @@ def read_page(page, fnt):
         if any(abs(t[0].x - e.x) < 0.5 and min(abs(t[0].y - e.y), abs(t[1].y - e.y)) < 0.5
                for t in ticks for e in (a, b)):
             hooks.append(r)
+    hb, hl = hairline_beams(hl, slant)
+    beams += hb
+    hl, vl = merge_hairlines(hl), [(x, y0, y1, w) for y0, y1, x, w in merge_hairlines([(y0, y1, x, w) for x, y0, y1, w in vl])]
     return dict(mus=mus, texts=texts, hl=hl, vl=vl, beams=beams, arcs=arcs, boxes=boxes, hooks=hooks, dashed=dashed, squares=squares,
                 width=page.rect.width, height=page.rect.height)
+
+
+def hairline_beams(hl, slant):
+    """(beams, hl): beams drawn as bundles of parallel hairlines (horizontal ones in `hl`, slanted ones in
+    `slant`: (x0, y0, x1, y1, width)), at least 1 pt thick, as polygons; the other horizontal lines."""
+    segs = [(x0, y, x1, y, w) for x0, x1, y, w in hl if w < 0.1] + slant
+    groups = collections.defaultdict(list)
+    for s_ in segs:
+        groups[(round(s_[0], 1), round(s_[2], 1), round(s_[3] - s_[1], 1))].append(s_)
+    beams, used = [], set()
+    for ss in groups.values():
+        ss.sort(key=lambda s_: s_[1])
+        run = [ss[0]]
+        for s_ in ss[1:] + [None]:
+            if s_ is not None and s_[1] - run[-1][1] <= 1.5 * max(s_[4], run[-1][4]) + 1e-3:
+                run.append(s_)
+                continue
+            w = run[0][4] / 2
+            if run[-1][1] - run[0][1] + 2 * w >= 1:
+                a, b = run[0], run[-1]
+                pts = [(a[0], a[1] - w), (a[2], a[3] - w), (b[2], b[3] + w), (b[0], b[1] + w)]
+                beams.append(Beam(pymupdf.Rect(min(a[0], b[0]), min(p[1] for p in pts), max(a[2], b[2]),
+                                               max(p[1] for p in pts)), pts))
+                used.update(id(r) for r in run)
+            run = [s_]
+    return beams, [l for l in hl if l[3] >= 0.1] + \
+        [(s_[0], s_[2], s_[1], s_[4]) for s_ in segs if s_[1] == s_[3] and id(s_) not in used]
+
+
+def merge_hairlines(lines):
+    """Lines (a0, a1, c, width) with bundles of hairlines merged: a PostScript driver (Finale 2002 through
+    PScript5 and Distiller) draws each thick line as parallel hairlines one device pixel apart (0.06 pt),
+    possibly split over several paths. A bundle (same extent, each line touching the next) becomes one
+    line at its centre, as wide as the bundle."""
+    by_ext = collections.defaultdict(list)
+    out = []
+    for l in lines:
+        (by_ext[(round(l[0], 1), round(l[1], 1))] if l[3] < 0.1 else out).append(l)
+    for ext, ls in by_ext.items():
+        ls.sort(key=lambda l: l[2])
+        run = [ls[0]]
+        for l in ls[1:] + [None]:
+            if l is not None and l[2] - run[-1][2] <= 1.5 * max(l[3], run[-1][3]) + 1e-3:
+                run.append(l)
+                continue
+            if len(run) == 1:
+                out.append(run[0])
+            else:
+                lo, hi = run[0][2], run[-1][2]
+                out.append((min(r[0] for r in run), max(r[1] for r in run), (lo + hi) / 2, hi - lo + run[0][3]))
+            run = [l]
+    return out
 
 
 def music_font(glyphs, fnt):
@@ -774,7 +840,7 @@ def parse_page(page, pageno, log, pending=None, *, fnt):
         # ties and slurs
         # (filled curves left of the staves are braces and bracket ends)
         match_arcs([a for a in arcs if staff_of((a.ya + a.yb) / 2) in system and a.rect.x0 > system[0].x0 - 0.5],
-                   system, sysdata, sp, where, log)
+                   system, sysdata, sp, where, log, fnt.SLUR_TIPS)
         # lyrics
         for st, sd in zip(system, sysdata):
             lyrics_for_staff(st, sd, [t for t in texts if t.get('staff') is st], P['hl'], sp, where, log, fnt)
@@ -881,8 +947,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
         if late and all(g.c in fnt.NOTEHEADS or g.c in fnt.ACCID for g in gs if st.x0 - sp < g.x < late[0].x):
             gs = [g for g in gs if not st.x0 - sp < g.x < late[0].x]
             clefg = late
-    if clefg:
-        g = clefg[0]
+    def clef_name(g):
         name = fnt.CLEFS[g.c]
         if name == 'c':
             name = fnt.C_CLEF_BY_LINE.get(round((st.yb - g.y) / sp) + 1, 'alto')
@@ -890,15 +955,23 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
         if name in ('treble', 'bass') and any(c.c in fnt.CLEF8 and abs(c.x - g.x) < 2 * sp and c.y > st.yb
                                                for c in gs):
             name += '8'
-        st.clef = name
+        return name
+    if clefg:
+        g = clefg[0]
+        st.clef = clef_name(g)
         cx1 = g.bbox[2]
     else:
         st.clef = 'treble'
         cx1 = st.x0
         log(f"{where}: no clef found at the start of a staff; assuming treble")
-    for g in gs:
-        if g.c in fnt.CLEFS and g not in clefg[:1] and g.x > st.x0 + 3 * sp:
-            log(f"{where}: clef change at x{g.x:.0f} not handled")
+    # clef changes: (x, clef) of the clefs after the opening one, each in force for what follows it (a
+    # change at a measure's start is drawn before its barline). A clef with no note or rest after it is
+    # the courtesy clef at the end of a system: the next system starts with it.
+    st.clefchanges = []
+    for g in sorted((g for g in gs if g.c in fnt.CLEFS and g not in clefg[:1] and g.x > st.x0 + 3 * sp),
+                    key=lambda g: g.x):
+        if any((c.c in fnt.NOTEHEADS or c.c in fnt.RESTS) and c.x > g.x for c in gs):
+            st.clefchanges.append((g.x, clef_name(g)))
     # noteheads (normal size only)
     heads = []
     for g in gs:
@@ -909,6 +982,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
             heads.append(common.Note(g, fnt.NOTEHEADS[g.c], round((st.yb - g.y) / (sp / 2))))
     for h in heads:
         h.w = h.g.bbox[2] - h.g.bbox[0]
+        h.clef = st.clef_at(h.x)
 
     def acc_attached(g):
         # (>= -0.5: glyph boxes may end exactly where the notehead starts, Opus)
@@ -951,7 +1025,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
         sig = [g for g in ch if fnt.ACCID[g.c] in (1, -1)]
         if not sig or any(fnt.ACCID[g.c] != fnt.ACCID[sig[0].c] for g in sig):
             return not sig
-        letters = ''.join(common.note_name(st.clef, round((st.yb - g.y) / (sp / 2)))[0] for g in sig)
+        letters = ''.join(common.note_name(st.clef_at(g.x), round((st.yb - g.y) / (sp / 2)))[0] for g in sig)
         return ('BEADGCF' if fnt.ACCID[sig[0].c] < 0 else 'FCGDAEB').startswith(letters)
     for bx in bars[:-1]:
         ch = chain_from(bx)
@@ -1174,10 +1248,17 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
                 time_on_change=True)
 
 
-def match_arcs(arcs, system, sysdata, sp, where, log):
+def slur_tips(a, h, sp):
+    """An arc starting at head h like a MuseScore slur, not a tie: its tip over the head's centre and
+    0.85 sp or more from it (a tie's tip is 0.73 sp off, past the centre: 0.55-0.64 of the head width)."""
+    return abs((a.xa - h.x) / h.w - 0.5) < 0.03 and abs(a.ya - h.y) >= 0.85 * sp
+
+
+def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
     """Ties connect two consecutive notes of the same pitch; any other arc is a slur. An arc running
     off the end of the system starts a tie/slur continued on the next one; an arc starting before the
-    first note ends one from the previous system."""
+    first note ends one from the previous system. `slur_tips_`: an arc whose tips are placed like a slur's
+    is a slur even between equal pitches (MuseScore, see `slur_tips`)."""
     for a in arcs:
         ym = (a.ya + a.yb) / 2
         st = min(system, key=lambda s: s.dist(ym))
@@ -1233,7 +1314,7 @@ def match_arcs(arcs, system, sysdata, sp, where, log):
         if ends_after:
             hL = min(L, key=lambda h: abs(h.y - a.ya))
             nxt = [ch for ch in ordered if cx(ch) > cx(L) + 0.5 and vo(ch) == vo(L)]
-            if not nxt:
+            if not nxt and not (slur_tips_ and slur_tips(a, hL, sp)):
                 # last chord: tie or slur into the next system; decided later (see resolve_open_arcs)
                 hL.open_arcs = getattr(hL, 'open_arcs', 0) + 1
                 continue
@@ -1257,7 +1338,8 @@ def match_arcs(arcs, system, sysdata, sp, where, log):
                     x = min(L_, key=lambda h: abs(h.y - a.ya))
                     y = min(T, key=lambda h: abs(h.y - a.yb))
                     # (the arc may stand well above or below the heads, e.g. on the stem side: Sibelius)
-                    if x.steps == y.steps and not x.tie_start and abs(x.y - a.ya) < 2.5 * sp:
+                    if x.steps == y.steps and not x.tie_start and abs(x.y - a.ya) < 2.5 * sp \
+                            and not (slur_tips_ and slur_tips(a, x, sp)):
                         x.tie_start = True
                         y.tie_stop = True
                         tied = True
@@ -1343,6 +1425,12 @@ def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
             # (gaps between characters split only where the program merges syllables into one span,
             # MuseScore; elsewhere glyph boxes may leave small gaps inside words)
             for c, x, xe in t['chars']:
+                if c == '-' and fnt.LYRIC_HYPHEN_SPLIT and cur:
+                    # a hyphen between two syllables set without spaces ("vis-ce-ra", Finale)
+                    words.append(cur)
+                    words.append([(c, x, xe)])
+                    cur, prev_x1 = [], xe
+                    continue
                 if c == ' ' or (fnt.LYRIC_GAP_SPLIT and prev_x1 is not None and x - prev_x1 > fnt.LYRIC_GAP_SPLIT * size):
                     if cur:
                         words.append(cur)
@@ -1500,7 +1588,7 @@ class PartProfile:
     @staticmethod
     def pitches(sd):
         return [common.DIATONIC.index(s) + 7 * o
-                for ch in sd['chords'] for h in ch for s, o in [common.note_name(sd['staff'].clef, h.steps)]]
+                for ch in sd['chords'] for h in ch for s, o in [common.note_name(h.clef or sd['staff'].clef, h.steps)]]
 
     def add(self, sysdata):
         for sd in sysdata:

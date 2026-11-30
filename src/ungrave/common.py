@@ -91,6 +91,7 @@ class Note:
         self.steps = steps
         self.acc = None
         self.ficta = False  # `acc` printed above the note (musica ficta): for this note only
+        self.clef = None  # the clef in force at the note (None: the measure's)
         self.dots = 0
         self.stem = None  # (x, yend, dir)
         self.beams = 0
@@ -112,8 +113,13 @@ class Staff:
     def __init__(self, yb, x0, x1):
         self.yb, self.x0, self.x1 = yb, x0, x1
         self.clef = None
+        self.clefchanges = []  # (x, clef) of the clefs after the opening one
         self.key = 0
         self.items = []  # notes/rests
+
+    def clef_at(self, x):
+        """The clef in force at x: the last one drawn before it."""
+        return next((c for cx, c in reversed(self.clefchanges) if cx < x), self.clef)
 
     @property
     def center(self):
@@ -311,7 +317,7 @@ def build(systems_all, log, nparts=4):
                 else:
                     show = time if ts or not parts[pi] else None
                 parts[pi].append(dict(hp_points=hpp, hp_kind=hpk, xa=a, xb=b, events=ev, time=show, key=curkey[pi],
-                                      clef=st.clef, dyn=dyn, words=words, meter=time, newsys=(mi == 0),
+                                      clef=st.clef_at(a), dyn=dyn, words=words, meter=time, newsys=(mi == 0),
                                       barstyle=sd.get('barstyles', {}).get(b),
                                       repeat_start='forward' in reps.get(a, ()), repeat_end='backward' in reps.get(b, ()),
                                       volta=volta,
@@ -452,7 +458,7 @@ def untie_pitch_changes(parts):
                 if kind != 'c':
                     continue
                 for h in obj:
-                    step, octv = note_name(m['clef'], h.steps)
+                    step, octv = note_name(h.clef or m['clef'], h.steps)
                     k = (step, octv)
                     if h.tie_stop and k in tied:
                         alter, a = tied[k]
@@ -562,7 +568,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                     continue
                 pitches = []
                 for h in obj:
-                    step, octv = note_name(m['clef'], h.steps)
+                    step, octv = note_name(h.clef or m['clef'], h.steps)
                     k = (step, octv)
                     if h.acc is not None and not h.ficta:
                         measure_acc[k] = h.acc
@@ -612,6 +618,10 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                             if t_on > total:
                                 hidden_rest(C, total, t_on - total)
                                 total = t_on
+                    if vi == ref_v and kind == 'c' and obj[0].clef and obj[0].clef != prevclef:
+                        # a clef change inside the measure, before the first note it applies to
+                        M.insert(float(total), m21_clef(obj[0].clef))
+                        prevclef = obj[0].clef
                     if kind == 'r':
                         # (a whole-measure rest of the upbeat lasts the upbeat)
                         dur = (pickup_len if pickup and mn == 1 else mlen) if only_rest else obj['dur']

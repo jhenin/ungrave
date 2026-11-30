@@ -56,7 +56,9 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `tests/test_scores.py`: `.venv/bin/python -m pytest -q tests` (or `-m unittest discover tests`). One class
   per reference score (`Base` subclass, with `KNOWN` differences and `KNOWN_WARNINGS`, each with its
   reason, or ceilings for a score expected to fail in places); every `X.pdf` + `X.mxl` pair in
-  `tests/private/` gets one automatically. A reference must have the PDF's name (`X.pdf`, `X.mxl`).
+  `tests/private/` gets one automatically, with its attributes from an optional `X.json` beside it (`KNOWN`
+  as `[part, measure]` pairs, `KNOWN_WARNINGS`, `BACKEND`; reasons in `"why"`). A reference must have the
+  PDF's name (`X.pdf`, `X.mxl`).
 - `tests/private/`: the owner's private test scores (gitignored). Don't name or describe them in versioned
   files (this one included); notes about them go in `CLAUDE.local.md`.
 
@@ -99,6 +101,10 @@ another engraving of the same piece when there is one.
   stops with `UnsupportedPDF` ("no notes or rests"). Recognising glyphs by outline is a possible later step.
   Without noteheads, a font counts as the music font only if most of its glyphs are music symbols
   (`vector.music_font`): otherwise Capella's letter clefs and rests are found in the title's text font.
+
+- `Victoria` (Finale NotePad 2002, PScript5 + Distiller, CPDL; reference exported by Finale 2014/Dolet): SATB,
+  4 pages, 74 measures (1/296, `KNOWN`: Bajo m67, the PDF prints a stray hyphen between two words). Expected
+  warning: m33 onsets (the Alto's eighths printed at the x of the Bajo's second half note).
 
 - `IMSLP19716-PMLP46230-O_Magnum_Mysterium` (LilyPond 2.18 + Ghostscript, IMSLP): SATB, 3 pages, 74
   measures. **No independent reference**: the `.mxl` is ungrave's own output, checked by eye against the
@@ -187,7 +193,9 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
   at x-height in the lyric row. Lyric extenders: thin lines at the baseline (ignored). The bracket: a thick vertical line.
 - Beams: filled black polygons. A beam belongs to a stem when it crosses the stem's x between head and tip.
 - Ties and slurs: one filled lens shape (`c` items) each; its first item's end points are the two tips.
-  A slur and a tie can both join the same two notes. Arcs running off a system end are resolved
+  A slur and a tie can both join the same two notes. A slur may join two equal pitches: its tips stand over
+  the heads' centres, ≥ 0.85 sp from them; a tie's are 0.73 sp off, at 0.55-0.64 of the head width
+  (`vector.slur_tips`, profile flag `SLUR_TIPS`, MuseScore only: Sibelius places ties otherwise). Arcs running off a system end are resolved
   across the break (`open_arcs` / `pending_cont` → tie if same pitch on the next chord, else slur).
 - Lyrics: one span per syllable, but PyMuPDF sometimes merges adjacent syllables into one span
   ("denund", "ben,und"). They are split at character gaps > 0.04 em. A '-' typed inside a syllable
@@ -236,7 +244,14 @@ profile for `vector`.
   rest above; two chords with stems the same way at one x: the upper one. A rest where one voice has a
   chord is the other voice's; a rest at its normal height goes with the nearest chord of its value. A note shared by both voices is printed twice at one place, one copy per stem. A
   stem that ends at a head beats one that only passes through it or whose tip is within 2 sp of it.
-- Lyric hyphens are text tokens `-` between syllables. Measure numbers are italic digits (also mid-system).
+- Lyric hyphens are text tokens `-` between syllables; close syllables are set without spaces ("vis-ce-ra"):
+  every '-' after a letter ends a syllable (`LYRIC_HYPHEN_SPLIT`).
+- Finale NotePad 2002 through a PostScript driver (PScript5 + Distiller): Maestro comes as Mac Roman text
+  (no U+F000), the title is "Finale NotePad 2002 - [x.mus]". Every line is a bundle of parallel hairlines
+  0.06 pt apart (one device pixel), split over several paths: `vector.merge_hairlines` makes staff lines,
+  stems and barlines of them, `hairline_beams` makes beams of bundles ≥ 1 pt thick (slanted ones too).
+  Arcs are curves flattened into filled polygons of many points (read as arcs: beams have 4).
+- `compare.py` ranks each part's verse numbers (Finale 2014 exported a part's only verse as verse 2). Measure numbers are italic digits (also mid-system).
 - Dynamics and text expressions sit ~4 sp below their staff, about as far above the next one: they go to
   the nearest staff with the staff above counted 0.5 sp nearer (`dyn_above_bias`).
 - The page-1 header has "Score" (part name) and the movement title at the left, larger than the
@@ -292,6 +307,12 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   header line continues it.
 
 ## Shared rules learned with Capella (vector)
+
+- Clef changes inside a staff: clefs after the opening one are `Staff.clefchanges` (x, clef), each in force
+  after its x (`Staff.clef_at`): MuseScore draws a change at a measure's start before its barline. A clef with
+  no note or rest after it is a courtesy clef at a system's end (ignored). Each note carries its clef
+  (`Note.clef`); a measure's clef is the one in force at its start, a change inside it is written before
+  the first note it applies to.
 
 - Beams belong to a stem from its tip inward (a beam crossing a stem further in is another voice's);
   a long beam reaching only one chord of a staff belongs to another staff.
@@ -432,7 +453,7 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
 - Encore: one voice per staff; only one score seen, so its tolerances (now scaled by u) were fitted to
   a 16pt staff and its lyric/text rules to that score. Slurs are deliberately not output
   (`to_music21(slurs=False)`, the development score has none).
-- All: segno/coda, D.C./D.S., clef changes within a staff, grace notes, ottava lines and chord
+- All: segno/coda, D.C./D.S., grace notes, ottava lines and chord
   symbols are not handled. MuseScore: one voice per staff (no `voices` hook yet); SMuFL brace glyphs
   join systems but don't make braced parts (no `BRACE_HEIGHT`). Dashed lines continuing across a system
   break become two separate lines. Slurs from one staff to another are dropped (warning).

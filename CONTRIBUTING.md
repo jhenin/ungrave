@@ -39,7 +39,9 @@ Each test converts a PDF in `tests/` and compares the result with the MusicXML f
 exported from: every measure must match, apart from listed known differences (each with its
 reason; most are quirks of the reference export), and the warnings must be the expected ones.
 Fermatas, text lines, staff groups and the title are checked too. A test is skipped when its PDF
-is absent. Every `X.pdf` + `X.mxl` pair in `tests/private/` (not versioned) gets a test too.
+is absent. Every `X.pdf` + `X.mxl` pair in `tests/private/` (not versioned) gets a test too; an
+optional `X.json` beside it sets that test's attributes (`BACKEND`, `KNOWN` as `[part, measure]`
+pairs, `KNOWN_WARNINGS`...), with the reasons in a `"why"` entry.
 
 | reference score | backend | staves | measures |
 |-----------------|---------|--------|----------|
@@ -49,7 +51,8 @@ is absent. Every `X.pdf` + `X.mxl` pair in `tests/private/` (not versioned) gets
 | the same piece, *Zum Schluss* | Capella | SATB + piano four hands | 26 |
 | Blacking, *Te Deum* | Sibelius 2022 | 7 parts, solo staves hidden | 195 |
 | Grudencz, *Panis evus typicatus* | Finale 27 (Opus fonts) | 5 voices, unmetered, incipits | 46 |
-| Victoria, *O magnum mysterium* | LilyPond 2.18 | SATB, incipits, musica ficta | 74 |
+| Victoria, *O magnum mysterium* | Finale NotePad 2002 | SATB | 74 |
+| the same piece, another edition | LilyPond 2.18 | SATB, incipits, musica ficta | 74 |
 
 The Encore backend has no freely distributable reference score yet. The LilyPond score has no
 independent reference: its `.mxl` is ungrave's own output, checked by eye against the PDF (a
@@ -100,6 +103,7 @@ The reference scores in `tests/` (except the one below) come from the
 - Johannes Brahms, *Neue Liebeslieder* op. 65 no. 15, *Zum Schluss*, in two engravings: one made
   with Sibelius, and one with Capella from James Gibb editions.
 - John Blacking, *Te Deum* (1963).
+- Tomás Luis de Victoria, *O magnum mysterium*, edited by Miguel Astor (2002).
 - Petrus Wilhelmi de Grudencz, *Panis evus typicatus – Pange exsul typicalem – Panis ecce angelorum –
   Patribus veteribus – Tantum ergo*, from the Codex Speciálník, edited by Michael Winter (2026), with
   funding from the Cavalli Research Charity.

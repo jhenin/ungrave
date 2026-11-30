@@ -82,7 +82,7 @@ to the places worth checking in the result.
   the parts by their labels, or else by clef and pitch range
 - Staff groups: brackets and square brackets become part groups; braced staves (piano) become one
   part with several staves
-- Clefs (treble, treble-8, bass, bass-8, C clefs), key signatures (including changes after a
+- Clefs (treble, treble-8, bass, bass-8, C clefs; changes inside a staff too), key signatures (including changes after a
   barline), time signatures (numbers, common and cut time, additive numerators such as 2+3+2/8)
 - Notes and chords, accidentals (double ones too), dots, rests (whole-measure rests too); rhythm
   from beams, flags and tuplet numbers; beaming is written as printed
@@ -102,7 +102,7 @@ to the places worth checking in the result.
 
 ## Current limits
 
-- Not handled: segno and coda, D.C./D.S., clef changes inside a staff, grace and cue
+- Not handled: segno and coda, D.C./D.S., grace and cue
   notes, ottava lines, chord symbols, multi-measure rests, lyric extender lines.
 - Slurs from one staff to another are dropped (with a warning). A dashed text line continued across
   a system break becomes two lines.

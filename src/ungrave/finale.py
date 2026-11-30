@@ -11,6 +11,7 @@ and a few hooks (see vector.BASE):
 - Two voices on a staff (Finale layers): the first voice has its stems up and its rests above the
   staff center, the second its stems down and its rests below.
 """
+import re
 from fractions import Fraction as F
 
 from . import vector
@@ -41,23 +42,27 @@ MAESTRO = vector.profile(
     decode=decode, text_tuplets=False, verticals=vector.same_width_verticals, voices=vector.layer_voices,
     # dynamics are placed below their staff by default (about 4 sp under it, as far above the next one)
     dyn_above_bias=0.5,
+    LYRIC_HYPHEN_SPLIT=True,
     # symbols of other fonts (e.g. the system separator) are not text
     text_filter=lambda s: not all(0xF000 <= ord(c) <= 0xF0FF for c in s["text"].strip()))
 PROFILE = MAESTRO
 
 
 def detect(doc):
-    """True for a PDF from Finale: '.musx'/'.mus' title or Finale creator, and Maestro noteheads."""
+    """True for a PDF from Finale: a '.musx'/'.mus' file in the title (also "Finale NotePad 2002 -
+    [x.mus]") or Finale creator, and Maestro noteheads (U+F000 + byte, or Mac Roman text in a font
+    named Maestro: Finale 2002 through a PostScript driver)."""
     meta = doc.metadata or {}
     named = any('finale' in (meta.get(k) or '').lower() for k in ('creator', 'producer')) \
-        or (meta.get('title') or '').lower().endswith(('.musx', '.mus'))
+        or re.search(r'\.musx?\b', (meta.get('title') or '').lower())
     if not named:
         return False
     for page in list(doc)[:2]:
         for b in page.get_text("rawdict")["blocks"]:
             for l in b.get("lines", []):
                 for s in l["spans"]:
-                    if sum(decode(c["c"]) in NOTEHEADS and ord(c["c"]) >= 0xF000 for c in s["chars"]) >= 1:
+                    maestro = 'maestro' in s["font"].lower()
+                    if any(decode(c["c"]) in NOTEHEADS and (maestro or ord(c["c"]) >= 0xF000) for c in s["chars"]):
                         return True
     return False
 

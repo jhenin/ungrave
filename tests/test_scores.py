@@ -4,6 +4,8 @@ Run with `python -m unittest discover tests` (or pytest). Skipped when the test 
 Besides the score in this directory, every `X.pdf` + `X.mxl` pair in `tests/private/` (not versioned)
 is tested the same way, with the expected values taken from the reference.
 """
+import html
+import json
 import pathlib
 import re
 import sys
@@ -123,9 +125,9 @@ class Base:
         title = self.TITLE
         if title is None:
             m = re.search(r'<credit-type>title</credit-type>.*?<credit-words[^>]*>([^<]+)<', self.ref_xml, re.S)
-            title = m and m.group(1).strip()
+            title = m and html.unescape(m.group(1).strip())
         if title:
-            self.assertIn(title, self.xml)
+            self.assertIn(title, html.unescape(self.xml))
 
 
 PANIS = HERE / "CS-015_Panis_ecce_panis_ewus_etc-v1.pdf"
@@ -162,6 +164,23 @@ class TestMagnum(Base, unittest.TestCase):
     TOTAL, TITLE, BACKEND = 296, "O magnum mysterium", "lilypond"
     # the final breve fills two 2/2 measures: printed so in the source (overfull last measure)
     KNOWN_WARNINGS = (r"m74: duration 8 != 4",)
+
+
+VICTORIA = HERE / "Victoria.pdf"
+
+
+@unittest.skipUnless(VICTORIA.exists() and VICTORIA.with_suffix(".mxl").exists(), "test score not present")
+class TestVictoria(Base, unittest.TestCase):
+    """Finale NotePad 2002 through the PScript5 driver and Distiller (CPDL); reference exported by Finale
+    2014 (Dolet). SATB, 4 pages, 74 measures. Maestro as Mac Roman text; every line is a bundle of
+    hairlines (staff lines, stems, barlines, beams), arcs are flattened into polygons; lyric syllables set
+    without spaces ("vis-ce-ra"). The reference numbers the Alto's only verse 2 (compare ranks verses)."""
+    PDF, REF = VICTORIA, VICTORIA.with_suffix(".mxl")
+    TOTAL, BACKEND = 296, "finale"
+    # Bajo m67: the PDF prints a stray hyphen between "ia," and "Al" (a layout leftover)
+    KNOWN = [(3, 67)]
+    # m33: the Alto's eighths (beat 3) are printed at the x of the Bajo's second half note (beat 2)
+    KNOWN_WARNINGS = (r"p2 s3 Bajo/Alto m33: notes at x280 start at 2 and 3",)
 
 
 SCHUTZ = HERE / "Schütz die mit Tränen.pdf"
@@ -273,12 +292,20 @@ class TestUnreadable(unittest.TestCase):
         self.assertEqual([ms[0]['meter'] for ms in parts], [(32, 32)] * 2)
 
 
-# one test class per private reference pair
+# one test class per private reference pair; an optional X.json beside it sets the class attributes
+# (BACKEND, KNOWN as [part, measure] pairs, KNOWN_WARNINGS, ...), each with its reason in "why"
 for _pdf in sorted(PRIVATE.glob("*.pdf")):
     _ref = _pdf.with_suffix(".mxl")
     if _ref.exists():
         _name = "TestPrivate_" + re.sub(r"\W", "_", _pdf.stem)
-        globals()[_name] = type(_name, (Base, unittest.TestCase), dict(PDF=_pdf, REF=_ref))
+        _attrs = dict(PDF=_pdf, REF=_ref)
+        if _pdf.with_suffix(".json").exists():
+            _cfg = json.loads(_pdf.with_suffix(".json").read_text(encoding="utf-8"))
+            _cfg.pop("why", None)
+            if "KNOWN" in _cfg:
+                _cfg["KNOWN"] = [tuple(k) for k in _cfg["KNOWN"]]
+            _attrs.update(_cfg)
+        globals()[_name] = type(_name, (Base, unittest.TestCase), _attrs)
 
 
 if __name__ == "__main__":

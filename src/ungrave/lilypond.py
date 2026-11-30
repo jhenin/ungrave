@@ -109,7 +109,7 @@ def stacked_digits(s):
 
 
 LILYPOND = vector.profile(
-    musescore.SMUFL, LYRIC_GAP_SPLIT=None, extra_fonts=FONTS,
+    musescore.SMUFL, LYRIC_GAP_SPLIT=None, SLUR_TIPS=False, extra_fonts=FONTS,
     TIME_DIGIT_DY=1,  # a time-signature digit's origin is its baseline
     CLEF8=CLEF8, TEXT_SYMBOLS=r'^8$', TEXT_SYMBOL_FONTS=ITALIC_FONTS, TEXT_SYMBOL_MAP={'8': CLEF8},
     text_filter=stacked_digits,
