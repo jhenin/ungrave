@@ -79,8 +79,18 @@ def render_pages(xml, hide_empty=False, aspect=None):
         svg = re.sub(r'<tspan font-family="[^"]*" font-size="([\d.]+)px">([\ueca0-\uecbf ]+)</tspan>',
                      lambda mo: '<tspan font-size="%dpx">%s</tspan>' % (
                          round(float(mo.group(1)) * 0.6), ''.join(MET_UNICODE.get(c, '') for c in mo.group(2))), svg)
-        page = pymupdf.open(stream=svg.encode(), filetype='svg')
-        out.insert_pdf(pymupdf.open('pdf', page.convert_to_pdf()))
+        page = pymupdf.open('pdf', pymupdf.open(stream=svg.encode(), filetype='svg').convert_to_pdf())
+        if aspect:
+            # all pages are as tall as the tallest content: one that needs less (vertical justification
+            # is limited) is cut to its content, as far as the source's shape
+            pg = page[0]
+            boxes = [d['rect'] for d in pg.get_drawings()] + [pymupdf.Rect(b[:4]) for b in pg.get_text('blocks')]
+            if boxes:
+                top, bottom = min(r.y0 for r in boxes), max(r.y1 for r in boxes)
+                h_ = max(pg.rect.width * aspect, bottom + max(top, 0))
+                if h_ < pg.rect.height - 1:
+                    pg.set_cropbox(pymupdf.Rect(0, 0, pg.rect.width, h_))
+        out.insert_pdf(page)
     return out, firsts, staves
 
 

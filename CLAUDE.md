@@ -37,7 +37,8 @@ project. Output goes through music21. One backend per source program: `encore`, 
   both ways and each page takes the rendering whose staff count is nearest the original's. Verovio's
   default `condense: auto` must be turned off for the other rendering. Pages get the source page's shape
   (`justifyVertically` spreads systems and staves), or the tallest content's height if larger (a fixed page
-  height cuts content off). MuPDF ignores verovio's CSS: polylines (hairpins) need a stroke colour and the
+  height cuts content off; verovio has one page height for all pages, so a page needing less, whose systems
+  can't be spread that far, is then cut to its content, but not below the source's shape). MuPDF ignores verovio's CSS: polylines (hairpins) need a stroke colour and the
   `placeholder` groups (one dot each) are dropped. Warning prefixes `pN sM`
   (page and system, both from 1) are part of this interface: keep them.
 - Breaks: `to_music21` writes the source's system/page breaks (`<print new-system/new-page>`), so the
