@@ -32,7 +32,7 @@ TIME_SYMBOL_DY = 1.0  # measured by ungrave-glyphs
 "‚" = 1
 "ƒ" = 2
 
-[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra'
+[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra', 'repeat_dot'
 "z" = "dot"
 "M" = "clef8"
 

@@ -15,7 +15,7 @@ program = "capella"
 "æ" = 1
 "ê" = 1
 
-[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra'
+[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra', 'repeat_dot'
 "þ" = "clef8"
 "." = "dot"
 

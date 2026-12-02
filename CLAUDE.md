@@ -263,6 +263,13 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
   They go through the hairpin plumbing as kind `'dashes'` (with the text as 5th element); MuseScore
   extends the line past the barline up to the next note, so an end before a measure's first note ends
   the previous measure.
+- Measured tremolos: strokes are short filled parallelograms centred on the stem (a beam, even a partial one,
+  starts at its stem): counted as `Note.tremolo`, not beams, written as music21 `Tremolo` marks. A tuplet number
+  at a single tremolo chord applies to it (six 16ths of tremolo in a beat: a dotted quarter in a 6:4 tuplet).
+- A tuplet number between two staves that matches no notes on its nearest staff goes to the neighbouring staff on
+  its side (a low passage of the staff above).
+- Other SMuFL notehead shapes (x, diamond, triangle...: whistled, spoken notes, harmonics) are read by their value
+  (smufl.toml); repeat barline dots are SMuFL `repeatDot` (`[symbol] repeat_dot`), not the augmentation dot.
 - Courtesy time signatures: `build` emits `<time>` on change (`time_on_change`), because MuseScore doesn't
   repeat the time signature at system starts.
 - Each staff is read with its own staff space when it differs from the page's (smaller staves).
@@ -447,6 +454,12 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   page state it changes as arguments (text kinds, labels, dashed lines, groups) so that a system can be read
   again on copies of it (plan: trying other settings on one system). Known blind spot: a voice starting late
   without printed rests (padded by x in `to_music21`). Tests: `MAX_ASSESSMENT` per score.
+- A page whose lyrics were too sparse to confirm their style (a few "doo"s under many notes) is read again with
+  that style once a later page confirms it (`habits['lyric_sparse']`, `vector.convert`, from the habits the page
+  was first read with; each page's warnings are buffered so a re-read replaces them).
+- Under a staff, lyric rows (verses) are at most 1.8 text sizes apart; a row after a wider gap is lyrics only at a
+  height (below its staff, in sp) where the score has lyrics elsewhere (`habits['lyric_heights']`), else a staff
+  text over the next staff ("sifflé"); under the page's bottom staff, the footer.
 - Lyrics need density: the dominant text style below the staves is the score's lyric style only once a page shows
   it with about one word per four noteheads of the staves it is under (vocal pages: 0.5-1.5; an instrumental
   score's "cresc.", "con sord.": 0.05-0.2). Confirmed once, it is remembered (`habits['lyric_style']`): a sparse

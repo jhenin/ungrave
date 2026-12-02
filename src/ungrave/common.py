@@ -116,6 +116,7 @@ class Note:
         self.beam_types = []
         self.grace = False  # a small notehead (grace note, or cue note)
         self.graces = []  # the grace chords just before this chord (on its first head), in order
+        self.tremolo = 0  # strokes of a measured tremolo across its stem
 
 
 class Staff:
@@ -792,6 +793,10 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                                 # (added after makeAccidentals: music21 would print the accidental of the
                                 # ornament's auxiliary note, a guess the source doesn't show, and count it)
                                 ornaments.append((n, getattr(expressions, ORNAMENTS[a])()))
+                        if getattr(h, 'tremolo', 0):
+                            tr = expressions.Tremolo()
+                            tr.numberOfMarks = min(h.tremolo, 4)
+                            n.expressions.append(tr)
                         for typ, direction in h.beam_types:
                             n.beams.append(typ, direction)
                         for v, (t, sy) in sorted(h.lyrics.items()):

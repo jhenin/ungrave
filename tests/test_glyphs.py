@@ -68,6 +68,13 @@ class TestTables(unittest.TestCase):
         self.assertEqual(t["DOT"], "c")
         self.assertEqual(t["IGNORED"], {"d"})
 
+    def test_smufl_shapes(self):
+        # other notehead shapes are read by their value; repeat barline dots are their own symbol
+        from ungrave.fonts import smufl
+        self.assertEqual(smufl.FONT.NOTEHEADS["\ue0d9"], "half")  # noteheadDiamondHalf
+        self.assertEqual(smufl.FONT.NOTEHEADS["\ue0a9"], "black")  # noteheadXBlack
+        self.assertIn("\ue044", smufl.FONT.REPEAT_DOTS)  # repeatDot
+
     def test_symbols(self):
         # [symbol] "glyph" = which symbol: a one-glyph symbol in a family replaces its parent's, others add to it;
         # two glyphs for a one-glyph symbol in one file are an error

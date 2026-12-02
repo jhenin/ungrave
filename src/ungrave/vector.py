@@ -8,6 +8,7 @@ placement habits) is a font profile `fnt` (see `profile`), given by each backend
 are in staff spaces (`sp`), measured from the staff lines.
 """
 import collections
+import copy
 import itertools
 import re
 import types
@@ -34,6 +35,7 @@ BASE = types.SimpleNamespace(
     TIME_DIGITS={}, TIME_SYMBOLS={}, FLAGS={}, DOT='\0', TUPLET_DIGITS={},
     ARTIC={}, DYN={}, IGNORED=set(), MET_NOTES={}, MET_DOT='\0',
     BRACE_GLYPHS='',     # brace/bracket glyphs joining the staves of a system
+    REPEAT_DOTS='',      # dots of a repeat barline, when not the augmentation dot (SMuFL repeatDot)
     BRACKET_ENDS='',     # the hooks at the ends of a bracket: known glyphs, joining nothing (their box may be a
                          # line-height text box reaching the next system)
     CLEF8='',            # glyph of a separate '8' under a clef (octave clef)
@@ -670,23 +672,37 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         if nwords >= 0.25 * heads:
             habits['lyric_style'] = lyr_style
         else:
-            # (a page where expressions outnumber the syllables: the score's lyric style, if confirmed)
+            # (a page where expressions outnumber the syllables: the score's lyric style, if confirmed; not
+            # confirmed yet, `convert` reads the page again if a later page confirms this style)
+            if 'lyric_style' not in habits:
+                habits.setdefault('lyric_sparse', {})[pageno] = lyr_style
             lyr_style = habits.get('lyric_style')
     for t in cand:
         if (t['font'], t['size']) == lyr_style and not any(
                 b.x0 - 1 <= t['x0'] and t['x1'] <= b.x1 + 1 and b.y0 <= t['y'] <= b.y1 + 1 for b in P['boxes']):
             t['kind'] = 'lyric'
             t['staff'] = next(st for sys_ in systems for st in sys_ if band[id(st)][0] < t['y'] < band[id(st)][1])
-    # under the page's bottom staff, the lyric rows end at a gap wider than verses are apart (1.8 text sizes):
-    # a line of the lyrics' style below it is a footer ("This edition (c) ...")
-    low_rows = sorted({round(t['y'], 1) for t in texts if t['kind'] == 'lyric' and t['staff'] is bottom_staff})
-    for a_, b_ in zip(low_rows, low_rows[1:]):
-        if b_ - a_ > 1.8 * lyr_style[1]:
-            for t in texts:
-                if t['kind'] == 'lyric' and t['staff'] is bottom_staff and t['y'] >= b_ - 0.5:
-                    t['kind'] = None
-                    del t['staff']
-            break
+    # under a staff, the lyric rows run on at most 1.8 text sizes apart (verses). A row of the lyrics' style after
+    # a wider gap is lyrics only where the score has lyrics at that height below a staff (another staff of the
+    # page, an earlier page: `habits['lyric_heights']`, in staff spaces); else a text over the next staff
+    # ("sifflé"). Under the page's bottom staff, it is the footer ("This edition (c) ...").
+    lyr_staves = {id(t['staff']): t['staff'] for t in texts if t['kind'] == 'lyric'}.values()
+    blocks, heights = {}, set(habits.get('lyric_heights', ()))
+    for st_ in lyr_staves:
+        rows_ = sorted({round(t['y'], 1) for t in texts if t['kind'] == 'lyric' and t['staff'] is st_})
+        cut = next((b_ for a_, b_ in zip(rows_, rows_[1:]) if b_ - a_ > 1.8 * lyr_style[1]), None)
+        blocks[id(st_)] = cut
+        heights |= {round((y - st_.yb) / st_.sp, 1) for y in rows_ if cut is None or y < cut - 0.5}
+    for st_ in lyr_staves:
+        cut = blocks[id(st_)]
+        if cut is None:
+            continue
+        for t in texts:
+            if t['kind'] == 'lyric' and t['staff'] is st_ and t['y'] >= cut - 0.5 and (
+                    st_ is bottom_staff or not any(abs((t['y'] - st_.yb) / st_.sp - h) < 0.75 for h in heights)):
+                t['kind'] = None
+                del t['staff']
+    habits['lyric_heights'] = sorted(heights)
     lfnt = lyric_convention(texts, hl, sp, fnt, habits)
     dyn_anchor(systems, mus, texts, sp, fnt, habits)
     # footer: text below the last staff and its lyrics
@@ -888,7 +904,69 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 (kind, xl, xr, 'above' if y < st.center else 'below'))
         # tuplets: numbers (music-font digit glyphs, or italic text) -> beam group containing them,
         # else the nearest run of n notes/rests
-        for st, sd in zip(system, sysdata):
+        def match_number(st, sd, n, nx0, nx1, ny, as_text):
+            """Give tuplet number n (x nx0-nx1, height ny) the notes it stands for on staff st: True, or
+            'text' (a number set as text that is no tuplet), or False (no notes)."""
+            def free(win):
+                # notes and rests not already in a tuplet: a tuplet never applies twice (a number printed
+                # under a measured tremolo has no notes of its own, and would take its neighbours')
+                return all(not (it[2].get('tuplet') if it[1] == 'r' else it[2][0].tuplet) for it in win)
+            gx = (nx0 + nx1) / 2
+            items = sorted([(ch[0].x, 'c', ch) for ch in sd['chords']] + [(r['x'], 'r', r) for r in sd['rests']],
+                           key=lambda it: it[0])
+            # bracket: the two halves on each side of the number give the extent of the tuplet
+            left = [h for h in P['hooks'] if nx0 - 1.5 * sp < h.x1 <= nx0 + 0.5 and h.y0 - sp < ny < h.y1 + sp]
+            right = [h for h in P['hooks'] if nx1 - 0.5 <= h.x0 < nx1 + 1.5 * sp and h.y0 - sp < ny < h.y1 + sp]
+            if left and right:
+                bx0, bx1 = max(h.x1 for h in left), min(h.x0 for h in right)
+                bx0 = min(h.x0 for h in left if h.x1 == bx0)
+                bx1 = max(h.x1 for h in right if h.x0 == bx1)
+                win = [it for it in items if bx0 - 0.5 * sp <= it[0] < bx1 - 0.3 * sp]
+                if len(win) != n:
+                    # two voices under one bracket's extent: the bracket is the one of the voice on its
+                    # side (above the staff: stems up and rests above the middle line)
+                    above = ny < st.center
+                    win = [it for it in win if (it[2]['y'] < st.center if it[1] == 'r' else
+                                                (it[2][0].stem[2] < 0 if it[2][0].stem
+                                                 else min(h.y for h in it[2]) < st.center)) == above]
+                if len(win) == n and free(win):
+                    apply_tuplet_items(win, n)
+                    return True
+            groups_ = collections.defaultdict(list)
+            for ch in sd['chords']:
+                if ch[0].beam_rects:
+                    groups_[id(ch[0].beam_rects[0])].append(ch)
+            hit = [chs for chs in groups_.values() if len(chs) == n and not any(c[0].tuplet for c in chs)
+                   and min(c[0].stem[0] for c in chs) - sp <= gx <= max(c[0].stem[0] for c in chs) + sp]
+            if hit:
+                apply_tuplet(hit[0], n)
+                return True
+            # a number at a single chord with tremolo strokes: its notes are the tremolo's (MuseScore writes six
+            # 16ths of tremolo in a beat as a dotted quarter in a 6:4 tuplet)
+            trem = [ch for ch in sd['chords'] if ch[0].tremolo and not ch[0].tuplet and ch[0].stem
+                    and abs(ch[0].stem[0] - gx) < sp]
+            if len(trem) == 1:
+                apply_tuplet([trem[0]], n)
+                return True
+            if as_text:
+                return 'text'
+            best = None
+            for k in range(len(items) - n + 1):
+                win = items[k:k + n]
+                # (the notes of a tuplet are in one measure, and its number stands over them)
+                if not free(win) or any(win[0][0] < b < win[-1][0] for b in sd['bars']) \
+                        or not win[0][0] - sp <= gx <= win[-1][0] + 2 * sp:
+                    continue
+                c = (win[0][0] + win[-1][0]) / 2
+                if best is None or abs(c - gx) < abs(best[0] - gx):
+                    best = (c, win)
+            if best is None or abs(best[0] - gx) > 4 * sp:
+                return False
+            apply_tuplet_items(best[1], n)
+            return True
+
+        missed = []
+        for si, (st, sd) in enumerate(zip(system, sysdata)):
             tg = sorted((g for g in sd['glyphs'] if g.c in fnt.TUPLET_DIGITS), key=lambda g: g.x)
             runs_ = []
             for g in tg:
@@ -902,62 +980,24 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             nums += [(int(t['text'].strip()), t['x0'], t['x1'], t['y'] - 0.35 * t['size'], False) for t in texts
                      if t['kind'] == 'tuplet' and staff_of(t['y']) is st]
             sd['unmatched_numbers'] = []
-
-            def free(win):
-                # notes and rests not already in a tuplet: a tuplet never applies twice (a number printed
-                # under a measured tremolo has no notes of its own, and would take its neighbours')
-                return all(not (it[2].get('tuplet') if it[1] == 'r' else it[2][0].tuplet) for it in win)
-            for n, nx0, nx1, ny, as_text in nums:
+            for num in nums:
+                n, nx0, _, _, as_text = num
                 if as_text and n < 3:
                     sd['unmatched_numbers'].append((nx0, str(n)))
                     continue
-                gx = (nx0 + nx1) / 2
-                items = sorted([(ch[0].x, 'c', ch) for ch in sd['chords']] + [(r['x'], 'r', r) for r in sd['rests']],
-                               key=lambda it: it[0])
-                # bracket: the two halves on each side of the number give the extent of the tuplet
-                left = [h for h in P['hooks'] if nx0 - 1.5 * sp < h.x1 <= nx0 + 0.5 and h.y0 - sp < ny < h.y1 + sp]
-                right = [h for h in P['hooks'] if nx1 - 0.5 <= h.x0 < nx1 + 1.5 * sp and h.y0 - sp < ny < h.y1 + sp]
-                if left and right:
-                    bx0, bx1 = max(h.x1 for h in left), min(h.x0 for h in right)
-                    bx0 = min(h.x0 for h in left if h.x1 == bx0)
-                    bx1 = max(h.x1 for h in right if h.x0 == bx1)
-                    win = [it for it in items if bx0 - 0.5 * sp <= it[0] < bx1 - 0.3 * sp]
-                    if len(win) != n:
-                        # two voices under one bracket's extent: the bracket is the one of the voice on its
-                        # side (above the staff: stems up and rests above the middle line)
-                        above = ny < st.center
-                        win = [it for it in win if (it[2]['y'] < st.center if it[1] == 'r' else
-                                                    (it[2][0].stem[2] < 0 if it[2][0].stem
-                                                     else min(h.y for h in it[2]) < st.center)) == above]
-                    if len(win) == n and free(win):
-                        apply_tuplet_items(win, n)
-                        continue
-                groups_ = collections.defaultdict(list)
-                for ch in sd['chords']:
-                    if ch[0].beam_rects:
-                        groups_[id(ch[0].beam_rects[0])].append(ch)
-                hit = [chs for chs in groups_.values() if len(chs) == n and not any(c[0].tuplet for c in chs)
-                       and min(c[0].stem[0] for c in chs) - sp <= gx <= max(c[0].stem[0] for c in chs) + sp]
-                if hit:
-                    apply_tuplet(hit[0], n)
-                    continue
-                if as_text:
+                got = match_number(st, sd, *num)
+                if got == 'text':
                     sd['unmatched_numbers'].append((nx0, str(n)))  # text, not a tuplet
-                    continue
-                best = None
-                for k in range(len(items) - n + 1):
-                    win = items[k:k + n]
-                    # (the notes of a tuplet are in one measure, and its number stands over them)
-                    if not free(win) or any(win[0][0] < b < win[-1][0] for b in sd['bars']) \
-                            or not win[0][0] - sp <= gx <= win[-1][0] + 2 * sp:
-                        continue
-                    c = (win[0][0] + win[-1][0]) / 2
-                    if best is None or abs(c - gx) < abs(best[0] - gx):
-                        best = (c, win)
-                if best is None or abs(best[0] - gx) > 4 * sp:
-                    log(f"{where}: tuplet {n} at x{gx:.0f} without notes")
-                    continue
-                apply_tuplet_items(best[1], n)
+                elif not got:
+                    missed.append((si, num))
+        for si, num in missed:
+            # a number between two staves stands for the notes of the staff they reach towards it (a low
+            # passage of the staff above): with none on its own staff, the neighbour on its side
+            n, nx0, nx1, ny, as_text = num
+            st = system[si]
+            sj = si - 1 if ny < st.top else si + 1 if ny > st.yb else None
+            if sj is None or not 0 <= sj < len(system) or match_number(system[sj], sysdata[sj], *num) is not True:
+                log(f"{where}: tuplet {n} at x{(nx0 + nx1) / 2:.0f} without notes")
         # ties and slurs
         # (filled curves left of the staves are braces and bracket ends)
         match_arcs([a for a in arcs if staff_of((a.ya + a.yb) / 2) in system and a.rect.x0 > system[0].x0 - 0.5],
@@ -1189,7 +1229,8 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
     repeats, rdots = {}, set()
     for c in cl:
         for side, xs in (('backward', (c[0][0] - 1.5 * sp, c[0][0])), ('forward', (c[-1][0], c[-1][0] + 1.5 * sp))):
-            ds = [g for g in gs if g.c == fnt.DOT and xs[0] < g.x < xs[1] and abs(g.y - st.center) < 0.9 * sp]
+            ds = [g for g in gs if (g.c == fnt.DOT or g.c in fnt.REPEAT_DOTS) and xs[0] < g.x < xs[1]
+                  and abs(g.y - st.center) < 0.9 * sp]
             if any(g.y < st.center for g in ds) and any(g.y > st.center for g in ds):
                 repeats.setdefault(c[-1][0], set()).add(side)
                 rdots.update(id(g) for g in ds)
@@ -1431,11 +1472,17 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
         h0 = ch[0]
         nbeam = 0
         ch_beams = []
+        strokes = 0
         if h0.stem:
             sx, ye, d = h0.stem
             hy = max(h.y for h in ch) if d < 0 else min(h.y for h in ch)
             ylo, yhi = min(hy, ye) - 0.5 * sp, max(hy, ye) + 0.5 * sp
+            strokes = 0
             for r in beams:
+                if r.x1 - r.x0 < 2 * sp and abs((r.x0 + r.x1) / 2 - sx) < 0.2 * (r.x1 - r.x0) \
+                        and min(hy, ye) < r.ymid_at(sx) < max(hy, ye):
+                    strokes += 1  # a tremolo stroke: short, across the stem (a beam starts at its stem)
+                    continue
                 if r.x0 - 0.5 <= sx <= r.x1 + 0.5 and r.thickness_at(min(max(sx, r.x0), r.x1)) < 3 * sp:
                     ym = r.ymid_at(min(max(sx, r.x0), r.x1))
                     if ylo <= ym <= yhi and abs(ym - ye) < 3.5 * sp:
@@ -1465,6 +1512,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
         dur = common.BASE_DUR[h0.kind] / (2 ** nbeam) * (2 - F(1, 2 ** dots))
         for h in ch:
             h.beams, h.dur, h.chord = nbeam, dur, ch
+            h.tremolo = strokes
             h.beam_rects = ch_beams
             h.beam_types = []
             h.flag_beams = nbeam if not ch_beams else 0
@@ -2047,9 +2095,25 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     allsys = []
     header = None
     habits = {}  # conventions measured on the pages read so far (see parse_page)
+    pages, before = {}, {}  # page -> (systems, info, warnings); the habits a page was first read with
     for pn in range(1, len(doc) + 1):
-        sy, _, inf = parse_page(doc[pn - 1], pn, logs.append if p0 <= pn <= p1 else (lambda *_: None), habits,
-                                fnt=fnt)
+        before[pn] = copy.deepcopy(habits)
+        msgs = []
+        sy, _, inf = parse_page(doc[pn - 1], pn, msgs.append, habits, fnt=fnt)
+        pages[pn] = (sy, inf, msgs)
+    # a page whose lyrics were too sparse to confirm their style (a few syllables under many notes), when a
+    # later page confirms that style: read again with it
+    for pn, style in sorted(habits.get('lyric_sparse', {}).items()):
+        if style == habits.get('lyric_style'):
+            h = dict(before[pn], lyric_style=style)
+            msgs = []
+            sy, _, inf = parse_page(doc[pn - 1], pn, msgs.append, h, fnt=fnt)
+            pages[pn] = (sy, inf, msgs)
+    for pn in range(1, len(doc) + 1):
+        sy, inf, msgs = pages[pn]
+        if p0 <= pn <= p1:
+            for m in msgs:
+                logs.append(m)
         allsys += sy
         if sy and header is None:
             header = inf.get('header', [])  # the first page with music (page 1 may be a title page)

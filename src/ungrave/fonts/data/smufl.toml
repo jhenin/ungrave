@@ -11,6 +11,41 @@ program = "musescore"
 "U+E0A2" = "whole"  # noteheadWhole
 "U+E0A3" = "half"  # noteheadHalf
 "U+E0A4" = "black"  # noteheadBlack
+# other notehead shapes (x, diamond, triangle...: harmonics, whistled or spoken notes), read by their value
+"U+E0A6" = "breve"  # noteheadXDoubleWhole
+"U+E0A7" = "whole"  # noteheadXWhole
+"U+E0A8" = "half"  # noteheadXHalf
+"U+E0A9" = "black"  # noteheadXBlack
+"U+E0AC" = "breve"  # noteheadPlusDoubleWhole
+"U+E0AD" = "whole"  # noteheadPlusWhole
+"U+E0AE" = "half"  # noteheadPlusHalf
+"U+E0AF" = "black"  # noteheadPlusBlack
+"U+E0B0" = "breve"  # noteheadCircleXDoubleWhole
+"U+E0B1" = "whole"  # noteheadCircleXWhole
+"U+E0B2" = "half"  # noteheadCircleXHalf
+"U+E0B9" = "black"  # noteheadSquareBlack
+"U+E0BA" = "breve"  # noteheadTriangleUpDoubleWhole
+"U+E0BB" = "whole"  # noteheadTriangleUpWhole
+"U+E0BC" = "half"  # noteheadTriangleUpHalf
+"U+E0BE" = "black"  # noteheadTriangleUpBlack
+"U+E0C0" = "black"  # noteheadTriangleLeftBlack
+"U+E0C2" = "black"  # noteheadTriangleRightBlack
+"U+E0C3" = "breve"  # noteheadTriangleDownDoubleWhole
+"U+E0C4" = "whole"  # noteheadTriangleDownWhole
+"U+E0C5" = "half"  # noteheadTriangleDownHalf
+"U+E0C7" = "black"  # noteheadTriangleDownBlack
+"U+E0CB" = "black"  # noteheadMoonBlack
+"U+E0CD" = "black"  # noteheadTriangleRoundDownBlack
+"U+E0D7" = "breve"  # noteheadDiamondDoubleWhole
+"U+E0D8" = "whole"  # noteheadDiamondWhole
+"U+E0D9" = "half"  # noteheadDiamondHalf
+"U+E0DA" = "half"  # noteheadDiamondHalfWide
+"U+E0DB" = "black"  # noteheadDiamondBlack
+"U+E0DC" = "black"  # noteheadDiamondBlackWide
+"U+E0DF" = "breve"  # noteheadDiamondDoubleWholeOld
+"U+E0E0" = "whole"  # noteheadDiamondWholeOld
+"U+E0E1" = "half"  # noteheadDiamondHalfOld
+"U+E0E2" = "black"  # noteheadDiamondBlackOld
 
 [rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve)
 "U+E4E2" = 8  # restDoubleWhole
@@ -141,7 +176,7 @@ program = "musescore"
 "U+ECA9" = "16th"  # metNote16thUp
 "U+ECAA" = "16th"  # metNote16thDown
 
-[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra'
+[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra', 'repeat_dot'
 "U+E1E7" = "dot"  # augmentationDot
 "U+ECB7" = "met_dot"  # metAugmentationDot
 "U+E26A" = "acc_paren"  # accidentalParensLeft
@@ -149,6 +184,7 @@ program = "musescore"
 "U+E000" = "brace"  # brace
 "U+E003" = "bracket_ends"  # bracketTop
 "U+E004" = "bracket_ends"  # bracketBottom
+"U+E044" = "repeat_dot"  # repeatDot
 
 [blank]  # known glyphs with nothing to read
-chars = ["U+E000", "U+E001", "U+E002", "U+E003", "U+E004", "U+E26A", "U+E26B"]
+chars = ["U+E000", "U+E001", "U+E002", "U+E003", "U+E004", "U+E26A", "U+E26B", "U+E0F5", "U+E0F6"]

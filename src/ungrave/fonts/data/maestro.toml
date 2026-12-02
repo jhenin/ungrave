@@ -83,7 +83,7 @@ program = "finale"
 
 [metronome_note]  # note value of a metronome mark: 'quarter', 'half', 'eighth'...
 
-[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra'
+[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra', 'repeat_dot'
 "." = "dot"
 "+" = "time_plus"
 "(" = "dyn_extra"

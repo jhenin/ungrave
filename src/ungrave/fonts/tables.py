@@ -57,6 +57,7 @@ SYMBOLS = {
     'brace': ('BRACE_GLYPHS', 'brace/bracket glyphs joining the staves of a system'),
     'bracket_ends': ('BRACKET_ENDS', 'the hooks at the ends of a bracket (join nothing)'),
     'dyn_extra': ('DYN_EXTRA', 'glyphs that may be part of a dynamic run without naming it'),
+    'repeat_dot': ('REPEAT_DOTS', 'the dots of a repeat barline, when not the augmentation dot'),
 }
 TODO_DOC = """
 [todo]: entries written by `ungrave-glyphs --write` or `--wizard`, one per unknown character, for you to complete:

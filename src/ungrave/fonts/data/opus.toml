@@ -32,7 +32,7 @@ extends = "maestro"
 "e" = "eighth"  # byte 0x65
 "x" = "16th"  # byte 0x78
 
-[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra'
+[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra', 'repeat_dot'
 "⁸" = "clef8"
 "{" = "brace"
 
