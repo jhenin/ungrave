@@ -12,7 +12,7 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "w" = "whole"  # byte 0x77
 "W" = "breve"  # byte 0x57
 
-[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve)
+[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
 "∑" = 4  # byte 0xB7
 "Ó" = 2  # byte 0xEE
 "Œ" = 1  # byte 0xCE

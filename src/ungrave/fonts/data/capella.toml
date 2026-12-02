@@ -15,7 +15,7 @@ DOT_IN_BOX = [0.12, 0.035]  # the dot glyph's origin is at its note, the dot at 
 "„" = "whole"
 "·" = "breve"
 
-[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve)
+[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
 "I" = 4
 "J" = 2
 "K" = 1

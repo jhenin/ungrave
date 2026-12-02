@@ -47,7 +47,7 @@ program = "musescore"
 "U+E0E1" = "half"  # noteheadDiamondHalfOld
 "U+E0E2" = "black"  # noteheadDiamondBlackOld
 
-[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve)
+[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
 "U+E4E2" = 8  # restDoubleWhole
 "U+E4E3" = 4  # restWhole
 "U+E4E4" = 2  # restHalf

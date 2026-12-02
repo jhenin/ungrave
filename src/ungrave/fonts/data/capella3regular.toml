@@ -11,6 +11,13 @@ program = "capella"
 "ä" = "half"
 "ã" = "whole"
 
+[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
+"°" = 8
+"±" = 16
+
+[time_symbol]  # [beats, beat type, symbol]: [4, 4, "common"]
+":" = [4, 4, "common"]
+
 [flag]  # number of beams it stands for: 1 eighth, 2 sixteenth...
 "æ" = 1
 "ê" = 1
@@ -19,5 +26,5 @@ program = "capella"
 "þ" = "clef8"
 "." = "dot"
 
-[blank]  # spaces of the font: nothing to read
-chars = ["U+0020"]
+[blank]  # known glyphs with nothing to read
+chars = ["U+0020", "¢", "¡"]

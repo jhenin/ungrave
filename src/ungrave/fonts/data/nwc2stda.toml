@@ -11,7 +11,7 @@ TIME_SYMBOL_DY = 1.0  # measured by ungrave-glyphs
 "j" = "half"
 "i" = "whole"
 
-[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve)
+[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
 "n" = 1
 "m" = 2
 "l" = 4
@@ -36,5 +36,5 @@ TIME_SYMBOL_DY = 1.0  # measured by ungrave-glyphs
 "z" = "dot"
 "M" = "clef8"
 
-[blank]  # spaces of the font: nothing to read
+[blank]  # known glyphs with nothing to read
 chars = ["U+0020"]

@@ -136,7 +136,8 @@ unknown glyphs ends with a hint.
    `"U+E566" = { role = "blank", value = "", ok = false, why = "..." }`. No character to type: check each
    on the sheet, set `role` and `value`, then `ok = true` (read from then on; `ok = false` entries are not).
    Or `--wizard`: it writes the sheet (and offers to open it), then asks for each character in turn,
-   most frequent first: Enter takes the guess, a letter picks another role and a numbered menu its value;
+   most frequent first: Enter takes the guess, a letter picks another role and a numbered menu its value (or
+   `=` and any value of that role: `=16` for a longa rest, `=3/2`);
    `l` leaves the entry for later (pre-filled, `ok = false`), `b` goes back, `q` stops. Each answer is saved at
    once in its section (`[notehead]`, `[symbol]`, `[blank]`...), and `[todo]` keeps only the entries left for
    later. Completed `[todo]` entries (`ok = true`, set by hand) are moved to their sections when the wizard

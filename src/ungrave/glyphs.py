@@ -1097,7 +1097,7 @@ def set_font(path, settings, extends=None, header=None, comment=None, blank=()):
     if blank and 'blank' not in d:
         keep = set(tables.raw(extends).get('blank', {}).get('chars', [])) if extends else set()
         keys = sorted(keep | {tables.key(c) for c in blank})
-        block += "[blank]  # spaces of the font: nothing to read\nchars = " + json.dumps(keys) + '\n\n'
+        block += "[blank]  # known glyphs with nothing to read (here: the font's spaces)\nchars = " + json.dumps(keys) + '\n\n'
     # (before the first section, or the [todo] legend; an older header naming the source PDF loses that)
     text = re.sub(r'^(# glyph tables for .*?) \(from [^)]*\)', r'\1', text, count=1)
     m = re.search(r'^(?:\[|# To complete)', text, re.M)
@@ -1238,7 +1238,7 @@ ROLE_KEYS = [('n', 'notehead'), ('r', 'rest'), ('a', 'accidental'), ('c', 'clef'
              ('d', 'dynamic'), ('m', 'metronome_note'), ('s', 'symbol'), ('k', 'blank')]
 CHOICES = {
     'notehead': [('black', 'black (filled)'), ('half', 'half (open)'), ('whole', 'whole'), ('breve', 'breve')],
-    'rest': [(8, 'breve'), (4, 'whole'), (2, 'half'), (1, 'quarter'), ('1/2', 'eighth'), ('1/4', '16th'),
+    'rest': [(16, 'longa'), (8, 'breve'), (4, 'whole'), (2, 'half'), (1, 'quarter'), ('1/2', 'eighth'), ('1/4', '16th'),
              ('1/8', '32nd'), ('1/16', '64th')],
     'accidental': [(-1, 'flat'), (0, 'natural'), (1, 'sharp'), (2, 'double sharp'), (-2, 'double flat')],
     'clef': [('treble', 'treble (G)'), ('treble8', 'treble, octave below'), ('treble8va', 'treble, octave above'),
@@ -1253,6 +1253,29 @@ CHOICES = {
     'metronome_note': [(v, v) for v in ('breve', 'whole', 'half', 'quarter', 'eighth', '16th')],
     'symbol': [(k, d) for k, (_, d) in tables.SYMBOLS.items()],
 }
+
+
+def _typed_value(role, text):
+    """A value typed for a role ('16', '3/2', 'treble', '3 2 cut' for a time symbol), as the tables write it
+    and checked with their parser; None if it isn't one."""
+    parse = tables.ROLES[role][1]
+    words = text.replace(',', ' ').split()
+    if not words:
+        return None
+    if role == 'time_symbol':
+        if len(words) < 2 or not words[0].isdigit() or not words[1].isdigit():
+            return None
+        return (int(words[0]), int(words[1])) + tuple(words[2:3])
+    v = words[0]
+    v = int(v) if re.fullmatch(r'-?\d+', v) else v
+    try:
+        parse(v)
+    except (ValueError, ZeroDivisionError, TypeError):
+        return None
+    if parse is str and role in ('notehead', 'clef', 'articulation', 'metronome_note') \
+            and v not in [x for x, _ in CHOICES.get(role, ())]:
+        return None  # (names the reader knows: the menu's)
+    return v
 
 
 def _ask_value(role, default, ask, say):
@@ -1282,14 +1305,21 @@ def _ask_value(role, default, ask, say):
     vals = [v for v, _ in opts]
     d = vals.index(default) + 1 if default in vals else None
     say('  ' + '  '.join(f"{i} {label}" for i, (_, label) in enumerate(opts, 1)))
+    other = role in tables.ROLES  # (a value of the tables' own kind can be typed: '=16', '=3/2')
     while True:
-        a = ask(f"  value 1-{len(opts)}{f' [Enter: {d}]' if d else ''}, b back: ").strip()
+        a = ask(f"  value 1-{len(opts)}{f' [Enter: {d}]' if d else ''}{', =other value' if other else ''}, "
+                "b back: ").strip()
         if a == 'b':
             return None
         if not a and d:
             return vals[d - 1]
         if a.isdigit() and 1 <= int(a) <= len(opts):
             return vals[int(a) - 1]
+        if other and a.startswith('='):
+            v = _typed_value(role, a[1:].strip())
+            if v is not None:
+                return v
+            say(f"  (not a value of {role}: {tables.ROLES[role][2]})")
 
 
 def wizard(chars, path, ask=input, say=print, sheet_pages=None, extends=None, header=None, names_path=None, fnt=None,

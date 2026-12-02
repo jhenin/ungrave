@@ -33,7 +33,7 @@ def _frac(v):
 # role (section) -> (profile attribute, value parser, what the value is)
 ROLES = {
     'notehead': ('NOTEHEADS', str, "'black', 'half', 'whole', 'breve'"),
-    'rest': ('RESTS', _frac, "duration in quarters: 1, \"1/2\", 4 (whole), 8 (breve)"),
+    'rest': ('RESTS', _frac, "duration in quarters: 1, \"1/2\", 4 (whole), 8 (breve), 16 (longa)"),
     'accidental': ('ACCID', int, "alteration in semitones: -1 flat, 0 natural, 1 sharp, 2, -2"),
     'clef': ('CLEFS', str, "'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position)"),
     'time_digit': ('TIME_DIGITS', int, "the digit's value"),

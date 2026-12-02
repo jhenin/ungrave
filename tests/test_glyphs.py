@@ -322,7 +322,7 @@ class TestWizard(unittest.TestCase):
         from ungrave.fonts import tables
         dg = glyphs.diagnose(str(DOWLAND))
         chars = dg.unread[:3]
-        answers = iter(['', '1', 'r', '4', 'b', 'r', '3', 'l'])
+        answers = iter(['', '1', 'r', '5', 'b', 'r', '4', 'l'])
         out = []
         with tempfile.TemporaryDirectory() as d:
             path = pathlib.Path(d) / "dowland.toml"
@@ -338,12 +338,22 @@ class TestWizard(unittest.TestCase):
                 tables.clear()
         self.assertEqual((res["done"], res["later"]), (2, 1))
         self.assertEqual(t["NOTEHEADS"], {chars[0].decoded: "black"})
-        self.assertEqual(t["RESTS"], {chars[1].decoded: 2})  # (4 = quarter, then back: 3 = half)
+        self.assertEqual(t["RESTS"], {chars[1].decoded: 2})  # (5 = quarter, then back: 4 = half)
         self.assertEqual(text.count(tables.key(chars[1].decoded) + '"'), 1)
         self.assertIn("ok = false", text)
         self.assertNotIn(", ok = true,", text)
         self.assertIn(f'[notehead]  # ', text)
         self.assertEqual(text.count("[rest]"), 1)
+
+    def test_typed_value(self):
+        # a value no menu item gives can be typed after '=', checked with the tables' parser
+        from ungrave import glyphs
+        out = []
+        for role, answers, want in (('rest', ['=16'], 16), ('rest', ['=x', '=3/2'], '3/2'), ('rest', ['1'], 16),
+                                    ('time_symbol', ['=3 2 cut'], (3, 2, 'cut')), ('clef', ['=foo', '=bass'], 'bass')):
+            it = iter(answers)
+            self.assertEqual(glyphs._ask_value(role, None, lambda _: next(it), out.append), want)
+        self.assertTrue(any("not a value of rest" in o for o in out))
 
     def test_settle(self):
         # completed [todo] entries move to their sections (a role, [symbol], [blank]); [todo] and its legend

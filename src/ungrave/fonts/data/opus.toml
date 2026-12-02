@@ -6,7 +6,7 @@ extends = "maestro"
 [notehead]  # 'black', 'half', 'whole', 'breve'
 "›" = "breve"  # byte 0xDD
 
-[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve)
+[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
 "▬" = 8  # (OpusSpecial 0xF2, see [special])
 
 [accidental]  # alteration in semitones: -1 flat, 0 natural, 1 sharp, 2, -2
