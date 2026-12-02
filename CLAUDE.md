@@ -506,6 +506,9 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
   measure as an invisible measure rest. Only a space after the last barline that is blank in every staff is a
   cautionary key/time area (no measure). Dropping it had shifted that part's measures, and with them its
   breaks, so every later system was rendered with an extra one-measure system.
+- A measure number at a system's start sits left of the staff, like a label: digits above a system's top staff
+  are never a label (they had made "20 Sopran 1"). A label naming a group of parts ("Sopran" in a chorale
+  over "Sopran 1"/"Sopran 2") is the first of them that keeps the staff order (`assign_parts`).
 
 ## music21 gotchas
 

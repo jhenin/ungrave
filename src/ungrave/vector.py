@@ -623,7 +623,9 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         return t['y'] > top_staff.top - 12 * sp and t['x0'] > top_staff.x0 + 2 * sp and not header_aligned(t)
     for t in texts:
         near_st = min(staves, key=lambda s: abs(s.center - t['y']))
-        if t['x1'] < near_st.x0 + 0.5 and near_st.top - 2 * sp <= t['y'] <= near_st.yb + 3 * sp:
+        sys_number = t['text'].strip().isdigit() and t['y'] < near_st.top \
+            and any(sys_[0] is near_st for sys_ in systems)  # (a measure number, below)
+        if t['x1'] < near_st.x0 + 0.5 and near_st.top - 2 * sp <= t['y'] <= near_st.yb + 3 * sp and not sys_number:
             t['kind'] = 'label'
             t['label_staff'] = near_st
         elif (t['y'] < top_staff.top - 6 * sp and not over_music(t)) \
@@ -1909,6 +1911,14 @@ def assign_parts(allsys, log):
             continue
         idx = [next((k for k in range(n) if sd['label'] and key(sd) in (key(full[k], names[k]), key(full[k], abbrevs[k]))),
                     None) for sd in sysdata]
+        # a label naming a group of parts ("Sopran" for "Sopran 1", "Sopran 2": they sing together) is the
+        # first of them, in staff order
+        for j, sd in enumerate(sysdata):
+            if idx[j] is None and sd['label']:
+                lo = max([k for k in idx[:j] if k is not None], default=-1)
+                hi = min([k for k in idx[j + 1:] if k is not None], default=n)
+                idx[j] = next((k for k in range(lo + 1, hi) if names[k].startswith(sd['label'] + ' ')
+                               and full[k].get('staffno', 1) == sd.get('staffno', 1)), None)
         if None in idx:
             # labels missing or unknown: by clef, range and continuity with the previous system
             idx = profile.match(sysdata, prev, idx)

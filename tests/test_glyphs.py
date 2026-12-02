@@ -340,6 +340,20 @@ class TestVectorRules(unittest.TestCase):
         self.assertEqual(vector.missing_barlines(staves, barls, 4), [(100, 80, 96, 0.6)])
         self.assertEqual(vector.missing_barlines(staves[:2], barls[:1], 4), [])
 
+    def test_group_label(self):
+        # a label naming a group of parts ("Sopran" for "Sopran 1" and "Sopran 2") is the first of them
+        import types
+        from ungrave import vector
+
+        def sysd(labels):
+            return [dict(label=lb, page=1, sysno=1, chords=[], staff=types.SimpleNamespace(clef=c))
+                    for lb, c in labels]
+        full = sysd([('Sopran 1', 'treble'), ('Sopran 2', 'treble'), ('Alt', 'treble'), ('Tenor', 'treble8'),
+                     ('Bass', 'bass')])
+        choral = sysd([('Sopran', 'treble'), ('Alt', 'treble'), ('Tenor', 'treble8'), ('Bass', 'bass')])
+        vector.assign_parts([full, choral], print)
+        self.assertEqual([sd['part'] for sd in choral], [0, 2, 3, 4])
+
     def test_blank_last_measure(self):
         # a staff left blank after its last barline while another staff plays there keeps that measure
         # (an invisible measure rest); blank in every staff, it is a cautionary area and no measure
