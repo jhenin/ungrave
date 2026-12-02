@@ -46,8 +46,9 @@ ROLES = {
     'dynamic': ('DYN', str, "the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)"),
     'metronome_note': ('MET_NOTES', str, "note value of a metronome mark: 'quarter', 'half', 'eighth'..."),
 }
-# [single]: one character (or a few: any of them) with a given meaning; [ignored] chars: understood, nothing read
-SINGLES = {
+# [symbol]: other symbols, "glyph" = which one (dot, met_dot, clef8 and time_plus are one glyph each; the
+# others may have several); [blank] chars: known glyphs with nothing to read
+SYMBOLS = {
     'dot': ('DOT', 'augmentation dot (also read as staccato where ARTIC says so)'),
     'met_dot': ('MET_DOT', 'the dot of a dotted metronome note'),
     'acc_paren': ('ACC_PAREN', 'parentheses around a cautionary accidental'),
@@ -60,17 +61,20 @@ SINGLES = {
 TODO_DOC = """
 [todo]: entries written by `ungrave-glyphs --write` or `--wizard`, one per unknown character, for you to complete:
 
-    "U+E566" = { role = "ignored", value = "", ok = false, why = "15x p2 x301; SMuFL ornamentTrill (Trill)" }
+    "U+E566" = { role = "blank", value = "", ok = false, why = "15x p2 x301; SMuFL ornamentTrill (Trill)" }
 
 The key (the character) is written by the tool: no character to type. Check the guess (`--sheet` shows each
-character in context), set `role` and `value` (a section name above and its value, "single" with the [single]
-name as value, or "ignored"), then `ok = true`: the entry is read like one of its section. Entries with
-`ok = false` are not read. Moving a confirmed entry to its section is optional.
+character in context), set `role` and `value` (a section name above and its value, "symbol" with which symbol
+as value, or "blank"), then `ok = true`: the entry is read like one of its section. Entries with
+`ok = false` are not read. `--wizard` writes its answers to their sections directly, and moves completed
+entries there when it starts (`glyphs.settle`).
 """
-ONE_CHAR = ('dot', 'met_dot', 'clef8', 'time_plus')  # [single]s holding exactly one character
+ONE_CHAR = ('dot', 'met_dot', 'clef8', 'time_plus')  # symbols with exactly one glyph
+SYMBOL_DOC = 'other symbols: ' + ', '.join(f"'{k}'" for k in SYMBOLS)
 __doc__ += ''.join(f"\n- [{r}] -> {a}: {d}" for r, (a, _, d) in ROLES.items()) \
-    + ''.join(f"\n- [single] {k} -> {a}: {d}" for k, (a, d) in SINGLES.items()) \
-    + "\n- [ignored] chars -> IGNORED: understood, nothing to read (spaces, drawn decorations)\n" \
+    + ''.join(f"\n- [symbol] \"glyph\" = \"{k}\" -> {a}: {d}" for k, (a, d) in SYMBOLS.items()) \
+    + "\n- [blank] chars -> IGNORED: known glyphs with nothing to read (spaces, drawn decorations); a glyph in no\n" \
+    + "  section is unknown, and reported\n" \
     + "Other sections hold a family's own data (Opus's OpusSpecial bytes, Emmentaler's glyph names).\n" + TODO_DOC
 
 _CODE = re.compile(r'^U\+([0-9A-Fa-f]{4,6})$')
@@ -83,7 +87,7 @@ def char(key):
 
 
 def chars(v):
-    """A [single] value (a string, or a list of keys) as a string of characters."""
+    """A [symbol] value (a string, or a list of keys) as a string of characters."""
     return ''.join(char(k) for k in v) if isinstance(v, list) else char(v)
 
 
@@ -126,6 +130,9 @@ def raw(family):
         return d
     out = {k: dict(v) if isinstance(v, dict) else v for k, v in raw(base).items() if k != 'font'}
     for sec, v in d.items():
+        if sec == 'symbol' and isinstance(out.get(sec), dict):
+            # a one-glyph symbol (dot, clef8...) replaces the parent's
+            out[sec] = {k: w for k, w in out[sec].items() if not (w in ONE_CHAR and w in v.values())}
         if isinstance(v, dict) and isinstance(out.get(sec), dict):
             out[sec].update(v)
         else:
@@ -141,10 +148,15 @@ def load(family):
     for role, (attr, parse, _) in ROLES.items():
         if role in d:
             out[attr] = {char(k): parse(v) for k, v in d[role].items()}
-    for k, v in d.get('single', {}).items():
-        out[SINGLES[k][0]] = chars(v)
-    if 'ignored' in d:
-        out['IGNORED'] = set(chars(d['ignored'].get('chars', [])))
+    for k, v in d.get('symbol', {}).items():
+        if v not in SYMBOLS:
+            raise ValueError(f"{path(family)}: [symbol] {k}: {v!r} is not one of {', '.join(SYMBOLS)}")
+        attr = SYMBOLS[v][0]
+        if v in ONE_CHAR and attr in out:
+            raise ValueError(f"{path(family)}: [symbol] {v!r} is one glyph: {key(out[attr])!r} and {k!r}")
+        out[attr] = out.get(attr, '') + char(k)
+    if 'blank' in d:
+        out['IGNORED'] = set(chars(d['blank'].get('chars', [])))
     for k, e in d.get('todo', {}).items():
         # completed [todo] entries (see TODO_DOC)
         if not e.get('ok'):
@@ -153,11 +165,11 @@ def load(family):
         if role in ROLES:
             attr, parse, _ = ROLES[role]
             out[attr] = dict(out.get(attr, {}), **{c: parse(v)})
-        elif role == 'single' and v in SINGLES:
-            attr = SINGLES[v][0]
+        elif role == 'symbol' and v in SYMBOLS:
+            attr = SYMBOLS[v][0]
             # (one character: dot, met_dot, clef8, time_plus; the others are sets of characters)
             out[attr] = c if v in ONE_CHAR else out.get(attr, '').strip('\0') + c
-        elif role == 'ignored':
+        elif role == 'blank':
             out['IGNORED'] = out.get('IGNORED', set()) | {c}
         else:
             raise ValueError(f"{path(family)}: [todo] {k}: role {role!r} / value {v!r} not understood")
@@ -217,22 +229,22 @@ def data_families():
 
 
 # the role sets callers use (see `known`)
-ALL = tuple(ROLES) + tuple(SINGLES) + ('ignored',)
+ALL = tuple(ROLES) + tuple(SYMBOLS) + ('blank',)
 # what a staff's glyphs may be without being reported as unknown (`vector.parse_staff`; metronome notes are
 # read from texts, not staves)
 STAFF_ROLES = ('notehead', 'rest', 'accidental', 'clef', 'time_digit', 'time_symbol', 'flag', 'tuplet_digit',
-               'articulation', 'dynamic', 'dot', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'ignored')
+               'articulation', 'dynamic', 'dot', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'blank')
 
 
 def known(fnt, roles=ALL):
-    """The characters a profile reads in the given roles (table keys, [single] characters, ignored ones)."""
+    """The characters a profile reads in the given roles (table keys, [symbol] characters, blank ones)."""
     out = set()
     for r in roles:
         if r in ROLES:
             out |= set(getattr(fnt, ROLES[r][0]))
-        elif r in SINGLES:
-            out |= set(getattr(fnt, SINGLES[r][0]))
-        elif r == 'ignored':
+        elif r in SYMBOLS:
+            out |= set(getattr(fnt, SYMBOLS[r][0]))
+        elif r == 'blank':
             out |= set(fnt.IGNORED)
     return out
 
@@ -240,9 +252,9 @@ def known(fnt, roles=ALL):
 def roles_of(fnt, c):
     """Every (role, value) character `c` has in profile `fnt` (Capella's '.': dot and staccato)."""
     out = [(r, getattr(fnt, attr)[c]) for r, (attr, _, _) in ROLES.items() if c in getattr(fnt, attr)]
-    out += [('single', k) for k, (attr, _) in SINGLES.items() if c and c in getattr(fnt, attr)]
+    out += [('symbol', k) for k, (attr, _) in SYMBOLS.items() if c and c in getattr(fnt, attr)]
     if c in fnt.IGNORED:
-        out.append(('ignored', None))
+        out.append(('blank', None))
     return out
 
 
@@ -253,9 +265,9 @@ def role_of(fnt, c):
         t = getattr(fnt, attr)
         if c in t:
             return r, t[c]
-    for k, (attr, _) in SINGLES.items():
+    for k, (attr, _) in SYMBOLS.items():
         if c and c in getattr(fnt, attr):
-            return 'single', k
+            return 'symbol', k
     if c in fnt.IGNORED:
-        return 'ignored', None
+        return 'blank', None
     return None

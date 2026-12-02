@@ -1531,7 +1531,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
     known = tables.known(fnt, tables.STAFF_ROLES)
     unknown = collections.Counter((f"U+{ord(g.c):04X}" if len(g.c) == 1 else repr(g.c)) for g in gs if g.c not in known)
     for c, n in sorted(unknown.items()):
-        log(f"{where}: unknown glyph {c} x{n} ignored")
+        log(f"{where}: unknown glyph {c} x{n} not read")
     return dict(bars=bars, barstyles=barstyles, repeats=repeats, chords=chords, rests=rests, times=times, keychanges=keychanges,
                 time_on_change=True)
 

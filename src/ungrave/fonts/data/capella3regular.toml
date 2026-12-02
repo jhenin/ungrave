@@ -6,29 +6,18 @@ extends = "capella"
 names = ["capella3Regular"]
 program = "capella"
 
-[ignored]  # spaces of the font: nothing to read
-chars = ["U+0020"]
+[notehead]  # 'black', 'half', 'whole', 'breve'
+"å" = "black"
+"ä" = "half"
+"ã" = "whole"
 
-# To complete: check each guess (`ungrave-glyphs <pdf> --sheet s.pdf` shows them, `--wizard` asks),
-# set role and value, then ok = true; entries with ok = false are not read. Roles and their values:
-#   notehead        'black', 'half', 'whole', 'breve'
-#   rest            duration in quarters: 1, "1/2", 4 (whole), 8 (breve)
-#   accidental      alteration in semitones: -1 flat, 0 natural, 1 sharp, 2, -2
-#   clef            'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position)
-#   time_digit      the digit's value
-#   time_symbol     [beats, beat type, symbol]: [4, 4, "common"]
-#   flag            number of beams it stands for: 1 eighth, 2 sixteenth...
-#   tuplet_digit    the digit's value
-#   articulation    'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', 'fermata-below', 'breath'
-#   dynamic         the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)
-#   metronome_note  note value of a metronome mark: 'quarter', 'half', 'eighth'...
-#   single          value: dot, met_dot, acc_paren, clef8, time_plus, brace, bracket_ends, dyn_extra
-#   ignored         understood, nothing to read
-[todo]
-"å" = { role = "notehead", value = "black", ok = true, why = "507x, p1 x225 y75, font capella3Regular; in staff 93%, on grid 100%, stem end 100%, head-sized 100%, ink 1.2 x 1.0 sp" }
-"ä" = { role = "notehead", value = "half", ok = true, why = "84x, p1 x277 y70, font capella3Regular; in staff 93%, on grid 100%, stem end 100%, head-sized 100%, ink 1.2 x 1.0 sp" }
-"æ" = { role = "flag", value = 1, ok = true, why = "61x, p1 x393 y61, font capella3Regular; in staff 49%, above 51%, on grid 100%, stem end 100%, tall 100%, ink 1.1 x 3.0 sp" }
-"ê" = { role = "flag", value = 1, ok = true, why = "54x, p1 x523 y168, font capella3Regular; below 78%, on grid 100%, stem end 100%, tall 100%, ink 1.1 x 3.0 sp" }
-"ã" = { role = "notehead", value = "whole", ok = true, why = "18x, p1 x163 y84, font capella3Regular; in staff 89%, on grid 100%, head-sized 100%, ink 1.7 x 1.0 sp (head-sized without a stem: whole or breve; or a rest)" }
-"þ" = { role = "single", value = "clef8", ok = true, why = "15x, p1 x89 y177, font capella3Regular; below 100%, staff start 100%, head-sized 100%, ink 0.9 x 1.2 sp (or dynamic)" }
-"." = { role = "single", value = "dot", ok = true, why = "88x, p1 x352 y75, font capella3Regular; in staff 86%, on grid 100%, right of head 100%, small 100%, ink 0.4 x 0.4 sp" }
+[flag]  # number of beams it stands for: 1 eighth, 2 sixteenth...
+"æ" = 1
+"ê" = 1
+
+[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra'
+"þ" = "clef8"
+"." = "dot"
+
+[blank]  # spaces of the font: nothing to read
+chars = ["U+0020"]

@@ -291,7 +291,7 @@ def parse_page(page, pageno, log):
             dyns = [(g.x, DYN[g.c], g.y) for g in gs if g.c in DYN and (g.y > st.yb + 2 * u or g.y < st.yb - 20 * u)]
             unknown = collections.Counter(g.c for g in gs if g.c not in KNOWN)
             for c, n in sorted(unknown.items()):
-                log(f"{where}: unknown glyph {c!r} (U+{ord(c):04X}) x{n} ignored")
+                log(f"{where}: unknown glyph {c!r} (U+{ord(c):04X}) x{n} not read")
             sysdata.append(dict(keychanges=keychanges, page=pageno, sysno=si + 1, staff=st, bars=bars, chords=chords,
                                 rests=rests, times=times, dyn=dyns, glyphs=gs,
                                 label=" ".join(t['text'].strip() for t in sorted(labels.get(id(st), []), key=lambda t: t['y']))))

@@ -141,12 +141,14 @@ program = "musescore"
 "U+ECA9" = "16th"  # metNote16thUp
 "U+ECAA" = "16th"  # metNote16thDown
 
-[single]
-dot = "U+E1E7"  # augmentationDot
-met_dot = "U+ECB7"  # metAugmentationDot
-acc_paren = ["U+E26A", "U+E26B"]  # accidentalParensLeft, accidentalParensRight
-brace = "U+E000"  # brace
-bracket_ends = ["U+E003", "U+E004"]  # bracketTop, bracketBottom
+[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra'
+"U+E1E7" = "dot"  # augmentationDot
+"U+ECB7" = "met_dot"  # metAugmentationDot
+"U+E26A" = "acc_paren"  # accidentalParensLeft
+"U+E26B" = "acc_paren"  # accidentalParensRight
+"U+E000" = "brace"  # brace
+"U+E003" = "bracket_ends"  # bracketTop
+"U+E004" = "bracket_ends"  # bracketBottom
 
-[ignored]
+[blank]  # known glyphs with nothing to read
 chars = ["U+E000", "U+E001", "U+E002", "U+E003", "U+E004", "U+E26A", "U+E26B"]

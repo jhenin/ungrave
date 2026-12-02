@@ -83,10 +83,12 @@ program = "finale"
 
 [metronome_note]  # note value of a metronome mark: 'quarter', 'half', 'eighth'...
 
-[single]
-dot = "."
-time_plus = "+"
-dyn_extra = ["(", ")", "U+0020"]
+[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra'
+"." = "dot"
+"+" = "time_plus"
+"(" = "dyn_extra"
+")" = "dyn_extra"
+"U+0020" = "dyn_extra"
 
-[ignored]
+[blank]  # known glyphs with nothing to read
 chars = ["U+0020", "(", ")"]

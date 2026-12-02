@@ -13,6 +13,7 @@ DOT_IN_BOX = [0.12, 0.035]  # the dot glyph's origin is at its note, the dot at 
 "Â" = "black"
 "‰" = "half"
 "„" = "whole"
+"·" = "breve"
 
 [rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve)
 "I" = 4
@@ -28,6 +29,8 @@ DOT_IN_BOX = [0.12, 0.035]  # the dot glyph's origin is at its note, the dot at 
 [clef]  # 'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position)
 "A" = "treble"
 "E" = "bass"
+"B" = "treble"
+"F" = "bass"
 
 [time_digit]  # the digit's value
 "0" = 0
@@ -42,6 +45,7 @@ DOT_IN_BOX = [0.12, 0.035]  # the dot glyph's origin is at its note, the dot at 
 "9" = 9
 
 [time_symbol]  # [beats, beat type, symbol]: [4, 4, "common"]
+";" = [2, 2, "cut"]
 
 [flag]  # number of beams it stands for: 1 eighth, 2 sixteenth...
 "Ê" = 1
@@ -52,6 +56,7 @@ DOT_IN_BOX = [0.12, 0.035]  # the dot glyph's origin is at its note, the dot at 
 [articulation]  # 'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', 'fermata-below', 'breath'
 "." = "staccato"
 "U" = "fermata"
+"u" = "fermata"
 
 [dynamic]  # the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)
 "p" = "p"
@@ -63,9 +68,9 @@ DOT_IN_BOX = [0.12, 0.035]  # the dot glyph's origin is at its note, the dot at 
 
 [metronome_note]  # note value of a metronome mark: 'quarter', 'half', 'eighth'...
 
-[single]
-dot = "."
-clef8 = "˛"
+[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra'
+"." = "dot"
+"˛" = "clef8"
 
-[ignored]
+[blank]  # known glyphs with nothing to read
 chars = ["U+0020"]

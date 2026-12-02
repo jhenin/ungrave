@@ -31,7 +31,7 @@ ENCODINGS = {
 }
 
 # the profile attributes that follow from the font (the rest are the program's habits)
-FONT_ATTRS = tuple(a for a, _, _ in tables.ROLES.values()) + tuple(a for a, _ in tables.SINGLES.values()) + (
+FONT_ATTRS = tuple(a for a, _, _ in tables.ROLES.values()) + tuple(a for a, _ in tables.SYMBOLS.values()) + (
     'IGNORED', 'decode', 'text_filter', 'extra_fonts') + tables.FONT_SETTINGS
 
 

@@ -104,7 +104,7 @@ read by the `generic` backend. A family `extends`-ing another takes its tables a
 (LilyPond's ancient-notation glyphs) have their own modules, and a new kind of encoding goes in
 `fonts/generic.py` (`ENCODINGS`).
 
-`ungrave` itself points there: a PDF it can't read gets a one-line diagnosis, and a conversion that ignored
+`ungrave` itself points there: a PDF it can't read gets a one-line diagnosis, and a conversion that met
 unknown glyphs ends with a hint.
 
 1. `ungrave-glyphs score.pdf`: every character of the music fonts that the tables don't read
@@ -117,12 +117,14 @@ unknown glyphs ends with a hint.
    with fontTools); its size (in staff spaces) is shown and helps the guesses (a flag is tall and narrow, a
    notehead about a space high, a dot tiny).
 3. `--write`: append them to the data file as `[todo]` entries, pre-filled with the guess:
-   `"U+E566" = { role = "ignored", value = "", ok = false, why = "..." }`. No character to type: check each
+   `"U+E566" = { role = "blank", value = "", ok = false, why = "..." }`. No character to type: check each
    on the sheet, set `role` and `value`, then `ok = true` (read from then on; `ok = false` entries are not).
    Or `--wizard`: it writes the sheet (and offers to open it), then asks for each character in turn,
    most frequent first: Enter takes the guess, a letter picks another role and a numbered menu its value;
    `l` leaves the entry for later (pre-filled, `ok = false`), `b` goes back, `q` stops. Each answer is saved at
-   once as a completed `[todo]` entry.
+   once in its section (`[notehead]`, `[symbol]`, `[blank]`...), and `[todo]` keeps only the entries left for
+   later. Completed `[todo]` entries (`ok = true`, set by hand) are moved to their sections when the wizard
+   starts.
 4. Convert again; `scripts/profile_dump.py` before/after shows exactly what changed in the reading.
 
 A glyph known only by a name no table maps (LilyPond's `scripts.mordent`, shown as `<scripts.mordent>`): the

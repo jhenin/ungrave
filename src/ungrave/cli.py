@@ -27,12 +27,12 @@ def hint_unsupported(pdf):
 
 
 def hint_warnings(pdf, warnings):
-    """A pointer to the glyph tool when the conversion ignored unknown glyphs, else None."""
+    """A pointer to the glyph tool when the conversion met unknown glyphs, else None."""
     kinds = {m.group(1) for w in warnings for m in [re.search(r'unknown glyph (\S+)', w)] if m}
     if not kinds:
         return None
     cmd = f"ungrave-glyphs {shlex.quote(pdf)}"
-    return (f"hint: {len(kinds)} kind(s) of unknown glyph were ignored; `{cmd}` shows what they may be, "
+    return (f"hint: {len(kinds)} kind(s) of unknown glyph were not read; `{cmd}` shows what they may be, "
             f"`{cmd} --wizard` records them")
 
 

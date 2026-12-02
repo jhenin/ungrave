@@ -42,7 +42,7 @@ class TestTables(unittest.TestCase):
         # opus extends maestro: Maestro's entries and its own
         self.assertEqual(opus.FONT.ACCID["b"], -1)
         self.assertEqual(opus.FONT.ACCID["∫"], -2)
-        self.assertEqual(tables.role_of(smufl.FONT, ""), ("single", "dot"))
+        self.assertEqual(tables.role_of(smufl.FONT, ""), ("symbol", "dot"))
 
     def test_todo_entries(self):
         # completed [todo] entries are read like their section's, the others not; a one-character single is replaced
@@ -51,13 +51,13 @@ class TestTables(unittest.TestCase):
             old = tables.DATA
             try:
                 tables.DATA = pathlib.Path(d)
-                (tables.DATA / "base.toml").write_text('[notehead]\n"a" = "black"\n[single]\ndot = "."\n')
+                (tables.DATA / "base.toml").write_text('[notehead]\n"a" = "black"\n[symbol]\n"." = "dot"\n')
                 (tables.DATA / "x.toml").write_text(
                     'extends = "base"\n[todo]\n'
                     '"U+E0A3" = { role = "notehead", value = "half", ok = true, why = "" }\n'
                     '"b" = { role = "rest", value = "1/2", ok = false, why = "" }\n'
-                    '"c" = { role = "single", value = "dot", ok = true, why = "" }\n'
-                    '"d" = { role = "ignored", value = "", ok = true, why = "" }\n')
+                    '"c" = { role = "symbol", value = "dot", ok = true, why = "" }\n'
+                    '"d" = { role = "blank", value = "", ok = true, why = "" }\n')
                 tables.clear()
                 t = tables.load("x")
             finally:
@@ -67,6 +67,26 @@ class TestTables(unittest.TestCase):
         self.assertNotIn("RESTS", t)
         self.assertEqual(t["DOT"], "c")
         self.assertEqual(t["IGNORED"], {"d"})
+
+    def test_symbols(self):
+        # [symbol] "glyph" = which symbol: a one-glyph symbol in a family replaces its parent's, others add to it;
+        # two glyphs for a one-glyph symbol in one file are an error
+        from ungrave.fonts import tables
+        with tempfile.TemporaryDirectory() as d:
+            old = tables.DATA
+            try:
+                tables.DATA = pathlib.Path(d)
+                (tables.DATA / "base.toml").write_text('[symbol]\n"." = "dot"\n"{" = "brace"\n')
+                (tables.DATA / "x.toml").write_text('extends = "base"\n[symbol]\n"z" = "dot"\n"[" = "brace"\n')
+                (tables.DATA / "bad.toml").write_text('[symbol]\n"." = "dot"\n"z" = "dot"\n')
+                tables.clear()
+                t = tables.load("x")
+                with self.assertRaises(ValueError):
+                    tables.load("bad")
+            finally:
+                tables.DATA = old
+                tables.clear()
+        self.assertEqual((t["DOT"], set(t["BRACE_GLYPHS"])), ("z", {"{", "["}))
 
 
 class DataDir:
@@ -153,7 +173,7 @@ class TestDataFamily(unittest.TestCase):
             path = d / "foo.toml"
             path.write_text('# glyph tables for the font Foo (from secret.pdf): see fonts/tables.py\n\n[notehead]\n'
                             '"œ" = "black"\n', encoding="utf-8")
-            self.assertTrue(glyphs.set_font(path, got, ignored=[" "]))
+            self.assertTrue(glyphs.set_font(path, got, blank=[" "]))
             self.assertFalse(glyphs.set_font(path, got))  # (once)
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("secret", text)
@@ -259,7 +279,7 @@ class TestInk(unittest.TestCase):
         # (years, measure numbers) don't measure time-digit conventions
         from ungrave import glyphs
         from ungrave.fonts import capella, tables
-        self.assertEqual({r for r, _ in tables.roles_of(capella.FONT, ".")}, {"single", "articulation"})
+        self.assertEqual({r for r, _ in tables.roles_of(capella.FONT, ".")}, {"symbol", "articulation"})
         zum = HERE / "Zum_schluss,_op.65_no.15_Brahms.pdf"
         if zum.exists():
             sv = glyphs.survey(str(zum), [1, 2])
@@ -290,7 +310,7 @@ class TestInk(unittest.TestCase):
 class TestWizard(unittest.TestCase):
     def test_answers(self):
         # Enter takes the guessed role, a menu number the value; b goes back and replaces; l leaves a pre-filled
-        # entry; q stops. The answers are completed [todo] entries, read by `tables.load`.
+        # entry; q stops. The answers go to their sections, read by `tables.load`; [todo] keeps the one left.
         from ungrave import glyphs
         from ungrave.fonts import tables
         dg = glyphs.diagnose(str(DOWLAND))
@@ -314,6 +334,43 @@ class TestWizard(unittest.TestCase):
         self.assertEqual(t["RESTS"], {chars[1].decoded: 2})  # (4 = quarter, then back: 3 = half)
         self.assertEqual(text.count(tables.key(chars[1].decoded) + '"'), 1)
         self.assertIn("ok = false", text)
+        self.assertNotIn(", ok = true,", text)
+        self.assertIn(f'[notehead]  # ', text)
+        self.assertEqual(text.count("[rest]"), 1)
+
+    def test_settle(self):
+        # completed [todo] entries move to their sections (a role, [symbol], [blank]); [todo] and its legend
+        # go once empty; the tables read the same
+        from ungrave import glyphs
+        from ungrave.fonts import tables
+        text = ('[notehead]\n"a" = "black"\n\n[symbol]\n"." = "dot"\n\n'
+                '# To complete: legend\n#   more legend\n[todo]\n'
+                '"b" = { role = "notehead", value = "half", ok = true, why = "" }\n'
+                '"c" = { role = "time_symbol", value = [2, 2, "cut"], ok = true, why = "" }\n'
+                '"d" = { role = "symbol", value = "brace", ok = true, why = "" }\n'
+                '"e" = { role = "blank", value = "", ok = true, why = "" }\n')
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "x.toml"
+            path.write_text(text)
+            old = tables.DATA
+            try:
+                tables.DATA = pathlib.Path(d)
+                tables.clear()
+                before = tables.load("x")
+                self.assertEqual(glyphs.settle(path), 4)
+                tables.clear()
+                after = tables.load("x")
+            finally:
+                tables.DATA = old
+                tables.clear()
+            out = path.read_text()
+        self.assertEqual(before, after)
+        self.assertNotIn("[todo]", out)
+        self.assertNotIn("legend", out)
+        self.assertIn('[notehead]\n"a" = "black"\n"b" = "half"\n\n', out)
+        self.assertIn('"c" = [2, 2, "cut"]', out)
+        self.assertIn('chars = ["e"]', out)
+        self.assertIn('"." = "dot"\n"d" = "brace"', out)
 
 
 class TestVectorRules(unittest.TestCase):
@@ -412,7 +469,7 @@ class TestHints(unittest.TestCase):
     def test_unknown_glyphs(self):
         from ungrave.cli import hint_warnings
         self.assertIsNone(hint_warnings("a.pdf", ["header: {}"]))
-        h = hint_warnings("a b.pdf", ["p1 s1 SOP: unknown glyph U+E566 x2 ignored", "p2 s1: unknown glyph U+E566 x1 ignored"])
+        h = hint_warnings("a b.pdf", ["p1 s1 SOP: unknown glyph U+E566 x2 not read", "p2 s1: unknown glyph U+E566 x1 not read"])
         self.assertIn("1 kind(s)", h)
         self.assertIn("ungrave-glyphs 'a b.pdf' --wizard", h)
 

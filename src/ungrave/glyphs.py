@@ -143,7 +143,7 @@ _SMUFL_ROLES = [
     (r'^rest(DoubleWhole|Whole|Half|Quarter|8th|16th|32nd|64th|128th)$', 'rest', lambda m: _DUR[m[1]]),
     (r'^accidental(Flat|Natural|Sharp|DoubleSharp|DoubleFlat)$', 'accidental',
      lambda m: {'Flat': -1, 'Natural': 0, 'Sharp': 1, 'DoubleSharp': 2, 'DoubleFlat': -2}[m[1]]),
-    (r'^accidentalParens(Left|Right)$', 'single', lambda m: 'acc_paren'),
+    (r'^accidentalParens(Left|Right)$', 'symbol', lambda m: 'acc_paren'),
     (r'^gClef$', 'clef', lambda m: 'treble'), (r'^gClef8vb$', 'clef', lambda m: 'treble8'),
     (r'^gClef8va$', 'clef', lambda m: 'treble8va'), (r'^fClef$', 'clef', lambda m: 'bass'),
     (r'^fClef8vb$', 'clef', lambda m: 'bass8'), (r'^cClef$', 'clef', lambda m: 'c'),
@@ -151,7 +151,7 @@ _SMUFL_ROLES = [
     (r'^timeSig(\d)$', 'time_digit', lambda m: int(m[1])),
     (r'^timeSigCommon$', 'time_symbol', lambda m: (4, 4, 'common')),
     (r'^timeSigCutCommon$', 'time_symbol', lambda m: (2, 2, 'cut')),
-    (r'^timeSigPlus(Small)?$', 'single', lambda m: 'time_plus'),
+    (r'^timeSigPlus(Small)?$', 'symbol', lambda m: 'time_plus'),
     (r'^flag(8th|16th|32nd|64th|128th)(Up|Down)$', 'flag', lambda m: _FLAG[m[1]]),
     (r'^tuplet(\d)$', 'tuplet_digit', lambda m: int(m[1])),
     (r'^artic(Accent|Staccato|Tenuto|Staccatissimo|Marcato)(Above|Below)$', 'articulation',
@@ -168,10 +168,10 @@ _SMUFL_ROLES = [
     (r'^metNote(DoubleWhole|Whole|Half|Quarter|8th|16th)', 'metronome_note',
      lambda m: {'DoubleWhole': 'breve', 'Whole': 'whole', 'Half': 'half', 'Quarter': 'quarter', '8th': 'eighth',
                 '16th': '16th'}[m[1]]),
-    (r'^metAugmentationDot$', 'single', lambda m: 'met_dot'),
-    (r'^augmentationDot$', 'single', lambda m: 'dot'),
-    (r'^brace$', 'single', lambda m: 'brace'),
-    (r'^bracket(Top|Bottom)$', 'single', lambda m: 'bracket_ends'),
+    (r'^metAugmentationDot$', 'symbol', lambda m: 'met_dot'),
+    (r'^augmentationDot$', 'symbol', lambda m: 'dot'),
+    (r'^brace$', 'symbol', lambda m: 'brace'),
+    (r'^bracket(Top|Bottom)$', 'symbol', lambda m: 'bracket_ends'),
 ]
 
 
@@ -378,14 +378,14 @@ def guess(ch):
         r = smufl_role(ch.smufl[0])
         if r:
             return r[0], r[1], f"SMuFL {ch.smufl[0]}"
-        return 'ignored', None, f"SMuFL {ch.smufl[0]} ({ch.smufl[1]}): nothing ungrave reads"
+        return 'blank', None, f"SMuFL {ch.smufl[0]} ({ch.smufl[1]}): nothing ungrave reads"
     if ch.count < 2:
         return None
     s = ch.share
     inked = ch.ink_size() is not None
     why = ', '.join(t for t in (ch.hint_text(), ch.ink_text()) if t)
     if s('small') >= 0.7 and (s('right of head') >= 0.3 or (inked and s('on grid') >= 0.7 and s('left of head') < 0.3)):
-        return 'single', 'dot', why
+        return 'symbol', 'dot', why
     if s('left of head') >= 0.5 or (s('left of head') >= 0.3 and s('tall') >= 0.5):
         return 'accidental', None, why
     if s('staff start') >= 0.7 and s('in staff') >= 0.7:
@@ -468,7 +468,7 @@ def doubts(sv):
             continue
         for c in f.chars.values():
             g = c.guess
-            if c.role is None or g is None or c.smufl or g[0] in ('ignored', 'clef', 'articulation'):
+            if c.role is None or g is None or c.smufl or g[0] in ('blank', 'clef', 'articulation'):
                 continue
             roles = tables.roles_of(sv.fnt, c.decoded)
             if any(r == g[0] and g[1] in (None, v) for r, v in roles):
@@ -477,7 +477,7 @@ def doubts(sv):
                 # (whole and breve heads look alike)
                 if g[1] is not None and g[1] != c.role[1] and {g[1], c.role[1]} != {'whole', 'breve'}:
                     out.append((c, c.role, g))
-            elif (g[0] == 'flag' and c.share('tall') >= 0.5) or g[:2] == ('single', 'dot'):
+            elif (g[0] == 'flag' and c.share('tall') >= 0.5) or g[:2] == ('symbol', 'dot'):
                 # (another role, where the shape is telling: a flag, a dot)
                 out.append((c, c.role, g))
     return sorted(out, key=lambda t: -t[0].count)
@@ -548,15 +548,13 @@ def snippet(sv, chars=None):
         k = tables.key(dec) if len(dec) == 1 else dec
         if g is None:
             groups[(file, '?')].append(f'"{k}" = "?"  # {why}')
-        elif g[0] == 'single':
-            groups[(file, 'single')].append(f'{g[1]} = "{k}"  # {why}  (add to the existing value if any)')
-        elif g[0] == 'ignored':
-            groups[(file, 'ignored')].append(f'chars += "{k}"  # {why}')
+        elif g[0] == 'blank':
+            groups[(file, 'blank')].append(f'chars += "{k}"  # {why}')
         else:
             groups[(file, g[0])].append(f'"{k}" = {_toml_value(g[1])}  # {why}')
     out = []
     for (file, sec), lines in sorted(groups.items()):
-        head = {'?': 'section unknown', 'ignored': "[ignored] chars (add to the list)"}.get(sec, f"[{sec}]")
+        head = {'?': 'section unknown', 'blank': "[blank] chars (add to the list)"}.get(sec, f"[{sec}]")
         out.append(f"# {file}, {head}")
         out += lines
         out.append('')
@@ -842,12 +840,9 @@ def _skeleton(chars, head):
         v = g[1]
         if g[0] == 'notehead' and v is None and first_head:
             v, first_head = 'black', False  # the most frequent notehead
-        if g[0] == 'single':
-            sec['single'].append(f'{v} = "{k}"  # ? {c.count}x, {g[2]}')
-        else:
-            sec[g[0]].append(f'"{k}" = {_toml_value(v)}  # ? {c.count}x, {g[2]}')
+        sec[g[0]].append(f'"{k}" = {_toml_value(v)}  # ? {c.count}x, {g[2]}')
     out = [head]
-    order = list(tables.ROLES) + ['single', 'ignored', '?']
+    order = list(tables.ROLES) + ['symbol', 'blank', '?']
     for s in sorted(sec, key=order.index):
         out.append(f"\n[{s}]" if s != '?' else "\n# role unknown")
         out += sec[s]
@@ -886,7 +881,7 @@ def writable(c):
 
 def entry(key, role, value, ok, why):
     """One [todo] line."""
-    if role == 'ignored':
+    if role == 'blank':
         value = ''
     return (f'"{key}" = {{ role = "{role}", value = {_todo_value(value)}, ok = {"true" if ok else "false"}, '
             f'why = {json.dumps(why, ensure_ascii=False)} }}')
@@ -911,7 +906,7 @@ def _with_todo(text, path, header=None, extends=None):
     if any(x.group(1) == 'todo' for x in m):
         raise ValueError(f"{path}: [todo] must be the last section to add to it")
     legend = ''.join(f"#   {r:<15} {d}\n" for r, (_, _, d) in tables.ROLES.items()) \
-        + f"#   {'single':<15} value: {', '.join(tables.SINGLES)}\n#   {'ignored':<15} understood, nothing to read\n"
+        + f"#   {'symbol':<15} value: {', '.join(tables.SYMBOLS)}\n#   {'blank':<15} known, nothing to read (spaces, decorations)\n"
     return text.rstrip() + "\n\n# To complete: check each guess (`ungrave-glyphs <pdf> --sheet s.pdf` shows them, " \
         "`--wizard` asks),\n# set role and value, then ok = true; entries with ok = false are not read. " \
         "Roles and their values:\n" + legend + "[todo]\n"
@@ -963,14 +958,133 @@ def set_todo(path, c, role, value, ok, extends=None, header=None):
     _save(path, head + (todo if n else todo + line + '\n'))
 
 
+def _section_span(text, sec):
+    """(start of the body, end) of section [sec] in the file's text (its end: the next section or the [todo]
+    legend), or None."""
+    m = re.search(r'^\[' + re.escape(sec) + r'\][^\n]*\n', text, re.M)
+    if not m:
+        return None
+    nxt = re.search(r'^(?:\[|# To complete)', text[m.end():], re.M)
+    return m.end(), m.end() + (nxt.start() if nxt else len(text) - m.end())
+
+
+def _put_line(text, sec, pat, line, comment=None):
+    """The text with `line` in section [sec]: replacing the line matching `pat` there, else at the section's end;
+    a missing section is made before the [todo] legend (or [todo]), else at the file's end."""
+    span = _section_span(text, sec)
+    if span:
+        a, b = span
+        body, n = pat.subn(lambda m: line + ('\n' if m.group(0).endswith('\n') else ''), text[a:b], count=1)
+        if not n:
+            stripped = body.rstrip('\n')
+            body = stripped + ('\n' if stripped else '') + line + ('\n\n' if b < len(text) else '\n')
+        return text[:a] + body + text[b:]
+    block = f"[{sec}]{'  # ' + comment if comment else ''}\n" + line + '\n'
+    # (before the first section that comes after it in the usual order, else before the [todo] legend)
+    order = list(tables.ROLES) + ['symbol', 'blank']
+    later = order[order.index(sec) + 1:] if sec in order else []
+    t = re.search(r'^\[(?:' + '|'.join(map(re.escape, later)) + r')\]', text, re.M) if later else None
+    t = t or re.search(r'^(?:# To complete|\[todo\])', text, re.M)
+    if t:
+        return text[:t.start()] + block + '\n' + text[t.start():]
+    return text.rstrip('\n') + '\n\n' + block if text.strip() else block
+
+
+def _key_pat(k):
+    return re.compile(r'^' + re.escape(json.dumps(k, ensure_ascii=False)) + r' = .*\n?', re.M)
+
+
+def _drop_todo(text, k):
+    """The text without the [todo] entry of key `k`; without [todo] and its legend once it is empty."""
+    span = _section_span(text, 'todo')
+    if not span:
+        return text
+    a, b = span
+    body = _key_pat(k).sub('', text[a:b])
+    text = text[:a] + body + text[b:]
+    if not body.strip():
+        m = re.search(r'^(?:# To complete[^\n]*\n(?:#[^\n]*\n)*)?\[todo\][^\n]*\n', text, re.M)
+        text = text[:m.start()].rstrip('\n') + '\n' + text[m.end():].strip('\n')
+        text = text.rstrip('\n') + '\n'
+    return text
+
+
+def _drop_entry(text, c, role, value):
+    """The text without the answer (role, value) of character `c` in its section (see `set_entry`)."""
+    k = tables.key(c)
+    if role in tables.ROLES or role == 'symbol':
+        span = _section_span(text, role)
+        if span:
+            text = text[:span[0]] + _key_pat(k).sub('', text[span[0]:span[1]], count=1) + text[span[1]:]
+        return text
+    if role == 'blank':
+        keys = [x for x in _toml().loads(text).get('blank', {}).get('chars', []) if x != k]
+        return _put_line(text, 'blank', re.compile(r'^chars = .*\n?', re.M), "chars = " + json.dumps(keys, ensure_ascii=False))
+    return text
+
+
+def set_entry(path, c, role, value, extends=None, header=None, replaces=None):
+    """Write the confirmed meaning of character `c` into its section of the data file `path` (made if missing):
+    [role] or [symbol] "key" = value, or [blank] chars; its [todo] entry, if any, is removed (and [todo]
+    with its legend once empty). `replaces`: an earlier (role, value) of `c` to take out (an answer changed)."""
+    import pathlib
+    path = pathlib.Path(path)
+    text = path.read_text(encoding='utf-8') if path.exists() else _preamble(header, extends)
+    k = tables.key(c.decoded if hasattr(c, 'decoded') else c)
+    ch = tables.char(k)
+    if replaces:
+        text = _drop_entry(text, ch, *replaces)
+    d = _toml().loads(text) if text.strip() else {}
+    if role in tables.ROLES:
+        text = _put_line(text, role, _key_pat(k), f"{json.dumps(k, ensure_ascii=False)} = {_todo_value(value)}",
+                         tables.ROLES[role][2])
+    elif role == 'symbol':
+        if value in tables.ONE_CHAR:  # (one glyph each: it replaces the file's earlier one)
+            for other, v in d.get('symbol', {}).items():
+                if v == value and other != k:
+                    text = _drop_entry(text, tables.char(other), 'symbol', v)
+        text = _put_line(text, 'symbol', _key_pat(k), f"{json.dumps(k, ensure_ascii=False)} = {json.dumps(value)}",
+                         tables.SYMBOL_DOC)
+    elif role == 'blank':
+        keys = [x for x in d.get('blank', {}).get('chars', []) if x != k] + [k]
+        text = _put_line(text, 'blank', re.compile(r'^chars = .*\n?', re.M),
+                         "chars = " + json.dumps(keys, ensure_ascii=False))
+    else:
+        raise ValueError(f"role {role!r}")
+    _save(path, _drop_todo(text, k))
+
+
+def _unset(path, c, answer):
+    """Take character `c`'s answer (role, value) out of its section of the data file `path`."""
+    import pathlib
+    path = pathlib.Path(path)
+    _save(path, _drop_entry(path.read_text(encoding='utf-8'), c, *answer))
+
+
+def settle(path):
+    """Move the completed (ok = true) [todo] entries of the data file `path` to their sections. Returns how many."""
+    import pathlib
+    path = pathlib.Path(path)
+    if not path.exists():
+        return 0
+    todo = _toml().loads(path.read_text(encoding='utf-8')).get('todo', {})
+    n = 0
+    for k, e in todo.items():
+        if e.get('ok'):
+            v = e.get('value')
+            set_entry(path, k, e.get('role'), tuple(v) if isinstance(v, list) else v)
+            n += 1
+    return n
+
+
 def _preamble(header=None, extends=None):
     return (f"# {header}\n" if header else '') + (f'\nextends = "{extends}"\n' if extends else '')
 
 
-def set_font(path, settings, extends=None, header=None, comment=None, ignored=()):
+def set_font(path, settings, extends=None, header=None, comment=None, blank=()):
     """Give the data file `path` a [font] section (`settings`: its keys, see `tables.FONT_KEYS`), placed before
-    its other sections, unless it has one; `ignored`: characters for an [ignored] section after it (the font's
-    spaces; with `extends`, the parent's ignored characters are kept). Returns whether it was written."""
+    its other sections, unless it has one; `blank`: characters for a [blank] section after it (the font's
+    spaces; with `extends`, the parent's blank characters are kept). Returns whether it was written."""
     import pathlib
     path = pathlib.Path(path)
     text = path.read_text(encoding='utf-8') if path.exists() else _preamble(header, extends)
@@ -980,10 +1094,10 @@ def set_font(path, settings, extends=None, header=None, comment=None, ignored=()
         f"{k} = {json.dumps(list(v) if isinstance(v, tuple) else v, ensure_ascii=False)}\n"
         for k, v in settings.items()) + '\n'
     d = _toml().loads(text) if text else {}
-    if ignored and 'ignored' not in d:
-        keep = set(tables.raw(extends).get('ignored', {}).get('chars', [])) if extends else set()
-        keys = sorted(keep | {tables.key(c) for c in ignored})
-        block += "[ignored]  # spaces of the font: nothing to read\nchars = " + json.dumps(keys) + '\n\n'
+    if blank and 'blank' not in d:
+        keep = set(tables.raw(extends).get('blank', {}).get('chars', [])) if extends else set()
+        keys = sorted(keep | {tables.key(c) for c in blank})
+        block += "[blank]  # spaces of the font: nothing to read\nchars = " + json.dumps(keys) + '\n\n'
     # (before the first section, or the [todo] legend; an older header naming the source PDF loses that)
     text = re.sub(r'^(# glyph tables for .*?) \(from [^)]*\)', r'\1', text, count=1)
     m = re.search(r'^(?:\[|# To complete)', text, re.M)
@@ -1034,13 +1148,11 @@ def defined(path):
     d = _toml().loads(path.read_text(encoding='utf-8')) if path.exists() else {}
     out = set()
     for sec, v in d.items():
-        if sec in tables.ROLES:
+        if sec in tables.ROLES or sec == 'symbol':
             out |= {tables.char(k) for k in v}
         elif sec == 'todo':
             out |= {tables.char(k) for k, e in v.items() if e.get('ok')}
-        elif sec == 'single':
-            out |= set(''.join(tables.chars(x) for x in v.values()))
-        elif sec == 'ignored':
+        elif sec == 'blank':
             out |= set(tables.chars(v.get('chars', [])))
     return out
 
@@ -1123,7 +1235,7 @@ def ask_font(settings, ask, say):
 
 ROLE_KEYS = [('n', 'notehead'), ('r', 'rest'), ('a', 'accidental'), ('c', 'clef'), ('f', 'flag'),
              ('t', 'time_digit'), ('T', 'time_symbol'), ('u', 'tuplet_digit'), ('x', 'articulation'),
-             ('d', 'dynamic'), ('m', 'metronome_note'), ('s', 'single'), ('i', 'ignored')]
+             ('d', 'dynamic'), ('m', 'metronome_note'), ('s', 'symbol'), ('k', 'blank')]
 CHOICES = {
     'notehead': [('black', 'black (filled)'), ('half', 'half (open)'), ('whole', 'whole'), ('breve', 'breve')],
     'rest': [(8, 'breve'), (4, 'whole'), (2, 'half'), (1, 'quarter'), ('1/2', 'eighth'), ('1/4', '16th'),
@@ -1139,13 +1251,13 @@ CHOICES = {
                      ('mordent', 'mordent (with a stroke)'), ('inverted-mordent', 'inverted mordent (short trill)'),
                      ('turn', 'turn'), ('inverted-turn', 'inverted turn')],
     'metronome_note': [(v, v) for v in ('breve', 'whole', 'half', 'quarter', 'eighth', '16th')],
-    'single': [(k, d) for k, (_, d) in tables.SINGLES.items()],
+    'symbol': [(k, d) for k, (_, d) in tables.SYMBOLS.items()],
 }
 
 
 def _ask_value(role, default, ask, say):
     """The value of a role, asked with a menu (or typed: digits, dynamic letters). None: go back."""
-    if role == 'ignored':
+    if role == 'blank':
         return ''
     if role in ('time_digit', 'tuplet_digit'):
         while True:
@@ -1183,14 +1295,18 @@ def _ask_value(role, default, ask, say):
 def wizard(chars, path, ask=input, say=print, sheet_pages=None, extends=None, header=None, names_path=None, fnt=None,
            backend=None):
     """Go through the characters one by one: show what is known of each, ask its role and value (Enter takes
-    the guess), and write the answer to the data file `path` as a completed [todo] entry (`l`: pre-filled, for
-    later; `b`: back to the previous one; `q`: stop). A character known only by a glyph name no table maps
+    the guess), and write the answer into its section of the data file `path` (`set_entry`; `l`: a pre-filled
+    [todo] entry, for later; `b`: back to the previous one; `q`: stop). Completed [todo] entries already in the
+    file are first moved to their sections (`settle`). A character known only by a glyph name no table maps
     ('<scripts.mordent>') is first matched to a SMuFL glyph, recorded in the [names] of `names_path`; its role
     is then asked unless the profile `fnt` reads it. Returns {'done': n, 'later': n, 'by hand': [lines]}."""
     keys = dict(ROLE_KEYS)
     menu = ', '.join(f"{k} {r}" for k, r in ROLE_KEYS) + ', l later, b back, q quit'
     res = {'done': 0, 'later': 0, 'by hand': []}
     done, later = set(), set()  # (a character answered again counts once)
+    placed = {}  # character -> (role, value) answered in this run (b: an answer changed replaces it)
+    if settle(path):
+        say(f"(completed [todo] entries moved to their sections in {path})")
     chars = list(chars)
     i = 0
     while i < len(chars):
@@ -1243,6 +1359,8 @@ def wizard(chars, path, ask=input, say=print, sheet_pages=None, extends=None, he
             i = max(0, i - 1)
             continue
         if a == 'l':
+            if c.decoded in placed:  # (answered, then back: taken out of its section)
+                _unset(path, c.decoded, placed.pop(c.decoded))
             set_todo(path, c, *(('?', None) if g is None else g[:2]), ok=False, extends=extends, header=header)
             later.add(c.decoded)
             done.discard(c.decoded)
@@ -1255,7 +1373,8 @@ def wizard(chars, path, ask=input, say=print, sheet_pages=None, extends=None, he
         value = _ask_value(role, g[1] if g and g[0] == role else None, ask, say)
         if value is None:
             continue
-        set_todo(path, c, role, value, ok=True, extends=extends, header=header)
+        set_entry(path, c, role, value, extends=extends, header=header, replaces=placed.pop(c.decoded, None))
+        placed[c.decoded] = (role, value)
         say(f"  -> {role}{'' if value == '' else ' ' + str(value)}")
         done.add(c.decoded)
         later.discard(c.decoded)
@@ -1358,7 +1477,7 @@ def main(argv=None):
         if path is None:
             sys.exit("--write: no data file for these tables (Encore's are in encore.py): give a FILE")
         if font_new:
-            set_font(path, settings, extends, header, comment="guessed by ungrave-glyphs: check", ignored=spaces)
+            set_font(path, settings, extends, header, comment="guessed by ungrave-glyphs: check", blank=spaces)
             print(f"\n{path}: [font] " + ', '.join(f"{k} = {v}" for k, v in settings.items()))
         n, skipped = write_todo(unknown, path, extends=extends, header=header)
         print(f"\n{path}: {n} [todo] entries written" + (f"; not writable as [todo] (add by hand, see the lines "
@@ -1383,7 +1502,7 @@ def main(argv=None):
                 settings = ask_font(settings, input, print)
                 if settings is None:
                     return 1
-                set_font(path, settings, extends, header, ignored=spaces)
+                set_font(path, settings, extends, header, blank=spaces)
             # (glyph names no table maps are recorded where the PDF's names are read: Emmentaler's, or the family's)
             names_path = tables.path('emmentaler') if sv.backend == 'lilypond' else \
                 path if (dg and dg.step == 'names') or (sv.fnt is not None and sv.backend == 'generic') else None

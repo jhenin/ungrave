@@ -34,8 +34,10 @@ project. Output goes through music21. One backend per source program: `encore`, 
   (`src/ungrave/generic.py`, never claims by metadata; `-s generic`). Being phased in (plan: font-first detection; for now it runs
   beside `detect` and agrees with it on every test score).
 - Glyph tables are data: `src/ungrave/fonts/data/<family>.toml` (sections = roles, keys = decoded characters,
-  "U+XXXX" for invisible ones), loaded by `fonts/tables.py` (`ROLES`/`SINGLES` registry, `load`, `known`,
-  `role_of`; `extends` merges a family over another; `[todo]` entries count only with `ok = true`).
+  "U+XXXX" for invisible ones; every section is "glyph" = meaning, `[symbol]` included: other symbols, the value
+  says which, e.g. `"." = "dot"`), loaded by `fonts/tables.py` (`ROLES`/`SYMBOLS` registry, `load`, `known`,
+  `role_of`; `extends` merges a family over another, a one-glyph symbol (dot, met_dot, clef8, time_plus) replacing
+  the parent's; `[todo]` entries count only with `ok = true`).
   `[font]` is not merged through `extends` by `raw` (`font_section` inherits it, minus `names`); `tables.clear()`
   empties every cache built on the files. `fonts/data/smufl_names.json`: every SMuFL name/codepoint/description. `fonts/outlines.py`: what a glyph draws (its
   ink), from the embedded font program (TrueType glyf, CFF; fontTools) placed by `page.get_texttrace()` (glyph
@@ -51,8 +53,10 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `src/ungrave/glyphs.py` (command `ungrave-glyphs` = `glyphs.main`; `scripts/glyphs.py` wraps it):
   development tool, not used by conversion: `survey` (every font character, role or UNKNOWN, name, geometry
   hints, guess), `snippet`, `context_sheet` (vector crops, numbered rows), `write_todo` (pre-filled `[todo]`
-  entries), `set_todo`, `wizard` (asks role/value per character, `ask`/`say` injectable for tests), `font_guess`/`ask_font`/
-  `set_font` (the wizard first makes an unread font a data family: [font] + its spaces as [ignored]; headers
+  entries), `set_todo`, `set_entry` (a confirmed answer into its section; [todo] and its legend go once empty),
+  `settle` (completed [todo] entries to their sections), `wizard` (asks role/value per character, answers
+  written by `set_entry`, `ask`/`say` injectable for tests), `font_guess`/`ask_font`/
+  `set_font` (the wizard first makes an unread font a data family: [font] + its spaces as [blank]; headers
   never name the PDF), `defined` (characters already answered are skipped),
   `diagnose` (strategy for an unread font: rasterized / family / names / near / new-family / reencoded).
   `cli.py` prints `hint_unsupported` (the diagnosis) on UnsupportedPDF and `hint_warnings` after unknown
