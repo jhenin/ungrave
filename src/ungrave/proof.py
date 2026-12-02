@@ -178,15 +178,21 @@ def make_proof(src, result, warnings, dst, first_page=None, last_page=None):
     # the rendering's pages get the shape of the source's first page with music
     first = min((pg for pg, _ in geo['systems']), default=p0)
     shape = doc[first - 1].rect.height / doc[first - 1].rect.width
-    variants = []
-    for hide in ([True, False] if geo['hides_staves'] else [False]):
-        rendered, firsts, staves = render_pages(system_marks_on_top(xml, geo) if hide else xml,
-                                                hide_empty=hide, aspect=shape)
-        variants.append((rendered, source_pages(xml, firsts, geo, p0), staves))
     printed = collections.defaultdict(set)
     for places in geo['measures'].values():
         for pg, box in places:
             printed[pg].add(round(box[3]))
+
+    def misses(v):
+        # how far a rendering's staff count is from the source's, on a page
+        return lambda pno: abs(sum(v[2][j] for j in v[1].get(pno, [])) - len(printed[pno]))
+    variants = []
+    for hide in ([True, False] if geo['hides_staves'] else [False]):
+        if variants and not any(misses(variants[0])(pno) for pno in range(p0, p1 + 1)):
+            break  # (every page as printed with empty staves hidden: the other rendering can't be chosen)
+        rendered, firsts, staves = render_pages(system_marks_on_top(xml, geo) if hide else xml,
+                                                hide_empty=hide, aspect=shape)
+        variants.append((rendered, source_pages(xml, firsts, geo, p0), staves))
     out = pymupdf.open()
     for i, pno in enumerate(range(p0, p1 + 1)):
         sp = doc[pno - 1]
@@ -201,8 +207,7 @@ def make_proof(src, result, warnings, dst, first_page=None, last_page=None):
                 page.draw_rect(r, color=RED, fill=RED, fill_opacity=0.12, width=1)
                 page.insert_text((r.x0 + 1, r.y0 - 2), str(num), fontsize=8, color=RED)
         # the rendered pages of this source page, one under the other, scaled to fit beside it
-        rendered, paired, staves = min(
-            variants, key=lambda v: abs(sum(v[2][j] for j in v[1].get(pno, [])) - len(printed[pno])))
+        rendered, paired, staves = min(variants, key=lambda v: misses(v)(pno))
         mine = [rendered[j].rect for j in paired.get(pno, [])]
         if mine:
             k = min(W / max(r.width for r in mine), H / sum(r.height for r in mine))
