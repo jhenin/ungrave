@@ -372,7 +372,10 @@ def build(systems_all, log, nparts=4):
                 if kc:
                     curkey[pi] = kc[-1]
                 # hairpin end points falling in this measure: (x, hairpin id, 0=start / 1=stop)
-                hpp = [(x_, id(hp), k_) for hp in sd['hairpins'] for k_, x_ in enumerate(hp[1:3]) if a - 1 <= x_ < b - 1]
+                # (one ending on the system's closing barline, continued on the next system: the last measure's)
+                last = mi == len(starts) - 1
+                hpp = [(x_, id(hp), k_) for hp in sd['hairpins'] for k_, x_ in enumerate(hp[1:3])
+                       if a - 1 <= x_ < (b + 1 if last else b - 1)]
                 # (a dashed line continued from the previous system: see to_music21)
                 hpc = {id(hp) for hp in sd['hairpins'] if len(hp) > 5 and hp[5]}
                 hpk = {id(hp): (hp[0], hp[3] if len(hp) > 3 else None, hp[4] if len(hp) > 4 else None)
@@ -391,6 +394,39 @@ def build(systems_all, log, nparts=4):
                                       # where the measure is printed (None for a hidden staff's filler)
                                       box=None if sd.get('filler') else (a, st.top, b, st.yb)))
     return parts
+
+
+def measured_symbols(parts):
+    """A time symbol (C, cut C) whose measures hold twice its usual length in every part, through a run of
+    measures under it, means that length (an early-music edition: cut C over a breve per measure, 4/2): the
+    measures' meter becomes it, the symbol is kept. Judged on the measures with music (most of them, 75%)."""
+    def fullest(m):
+        tot = collections.defaultdict(F)
+        for k, _, o in m['events']:
+            tot[voice_of(k, o)] += o['dur'] if k == 'r' else o[0].dur
+        return max(tot.values(), default=F(0))
+    n = min((len(ms) for ms in parts), default=0)
+    mi = 0
+    while mi < n:
+        met = parts[0][mi]['meter']
+        run = mi
+        while run < n and all(ms[run]['meter'] == met for ms in parts):
+            run += 1
+        if run == mi:
+            mi += 1
+            continue
+        if met and len(met) > 2 and met[2] in ('cut', 'common'):
+            nominal = F(met[0] * 4, met[1])
+            lens = [max(fullest(ms[k]) for ms in parts) for k in range(mi, run)]
+            lens = [x for x in lens if x]
+            if len(lens) >= 2 and sum(1 for x in lens if x == 2 * nominal) >= 0.75 * len(lens):
+                new = (int(nominal), 2)  # (twice the length, in half notes)
+                for ms in parts:
+                    for k in range(mi, run):
+                        ms[k]['meter'] = new + tuple(ms[k]['meter'][2:])
+                        if ms[k]['time']:
+                            ms[k]['time'] = new + tuple(ms[k]['time'][2:])
+        mi = run
 
 
 def fill_unmetered(parts):

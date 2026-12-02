@@ -263,6 +263,16 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
   They go through the hairpin plumbing as kind `'dashes'` (with the text as 5th element); MuseScore
   extends the line past the barline up to the next note, so an end before a measure's first note ends
   the previous measure.
+- Short barlines (early-music editions: MuseScore's "short"/"tick" styles): a stroke of barline width shorter
+  than the staff, at the same x on every staff of the system, is a barline of each (`tick_barlines`). So are
+  barlines between the staves (Mensurstriche): a stroke across every gap of the system, from a staff's bottom line
+  to the next one's top line without entering either. Not seen in a score yet: only a unit test.
+- A range indication (ambitus) between the key and the opening time signature (MuseScore): noteheads before the
+  opening time signature are not music.
+- A time symbol (C, cut C) whose measures hold twice its usual length in every part through a run of measures
+  means that length (cut C over a breve per measure: 4/2), judged per run (`common.measured_symbols`).
+- A hairpin ending on the system's closing barline (continued on the next system) ends in the last measure.
+- LilyPond 2.12 draws barlines as filled rectangles 0.84 pt wide: a tall narrow filled rectangle is a line.
 - Measured tremolos: strokes are short filled parallelograms centred on the stem (a beam, even a partial one,
   starts at its stem): counted as `Note.tremolo`, not beams, written as music21 `Tremolo` marks. A tuplet number
   at a single tremolo chord applies to it (six 16ths of tremolo in a beat: a dotted quarter in a 6:4 tuplet).

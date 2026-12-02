@@ -214,9 +214,11 @@ def read_page(page, fnt):
                     boxes.append(d["rect"])
         elif 'f' in d["type"] and d.get("fill") == (0.0, 0.0, 0.0):
             r = d["rect"]
-            if kinds == {'re'} and len(d["items"]) == 1 and min(r.width, r.height) < 0.8 \
-                    and max(r.width, r.height) > 4 * min(r.width, r.height):
-                # a thin filled rectangle is a line (Capella stems and barlines)
+            if kinds == {'re'} and len(d["items"]) == 1 and (
+                    (min(r.width, r.height) < 0.8 and max(r.width, r.height) > 4 * min(r.width, r.height))
+                    or (r.width < 1.2 and r.height > 8 * r.width)):
+                # a thin filled rectangle is a line (Capella stems and barlines; LilyPond 2.12's barlines,
+                # 0.84 pt: a tall narrow one is never a beam)
                 if r.height > r.width:
                     vl.append(((r.x0 + r.x1) / 2, r.y0, r.y1, r.width))
                 else:
@@ -820,7 +822,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 if cover:
                     thick_brackets.append(dict(symbol='square', staves=cover, barthrough=through_(cover)))
         sysdata = []
-        sys_barls = barls + missing_barlines(system, barls, sp)
+        sys_barls = barls + tick_barlines(system, barls, sp)
+        sys_barls += missing_barlines(system, sys_barls, sp)
         for pi, st in enumerate(system):
             gs = sorted(by_staff[id(st)], key=lambda g: g.x)
             # a staff of another size (e.g. a smaller one) is read with its own staff space
@@ -1181,6 +1184,33 @@ def staff_barlines(st, barls, sp):
     return [v for v in barls if v[1] <= st.top + 0.2 * sp and v[2] >= st.yb - 0.2 * sp and st.x0 + 0.5 < v[0] <= st.x1 + 0.5]
 
 
+def tick_barlines(system, barls, sp):
+    """Barlines of early-music editions that don't cross the staves: short ones (tick or short styles: a stroke
+    of barline width shorter than the staff, within it or across its top line, at the same x on every staff of
+    the system) and ones between the staves (Mensurstriche, across every gap). Returned as verticals over
+    each staff."""
+    def ticks(st):
+        return [v for v in barls if 1 * sp < v[2] - v[1] < 3.5 * sp and st.top - 1.5 * sp < v[1] and v[2] < st.yb + 0.5 * sp
+                and st.x0 + 0.5 < v[0] <= st.x1 + 0.5]
+    xs = [ticks(st) for st in system]
+    out = []
+    for v in xs[0]:
+        if all(any(abs(v[0] - w[0]) < 0.5 for w in o) for o in xs[1:]):
+            out += [(v[0], st.top, st.yb, v[3]) for st in system]
+    # barlines between the staves (Mensurstriche): a stroke across each gap of the system, from one staff's
+    # bottom line to the next one's top line without entering either, at the same x in every gap
+    def gap(a, b):
+        return [v for v in barls if v[1] < a.yb + 0.5 * sp and v[2] > b.top - 0.5 * sp
+                and v[1] > a.yb - 1.5 * sp and v[2] < b.top + 1.5 * sp and a.x0 + 0.5 < v[0] <= a.x1 + 0.5]
+    if len(system) > 1:
+        gs_ = [gap(a, b) for a, b in zip(system, system[1:])]
+        for v in gs_[0]:
+            if all(any(abs(v[0] - w[0]) < 0.5 for w in o) for o in gs_[1:]) \
+                    and not any(abs(v[0] - w[0]) < 0.5 for w in out):
+                out += [(v[0], st.top, st.yb, v[3]) for st in system]
+    return out
+
+
 def missing_barlines(system, barls, sp):
     """Barlines a staff lacks where every other staff of the system (at least two) has one: measures line up
     across a system, so the source left it out (NoteWorthy drew one short of the staff below). Returned as
@@ -1354,6 +1384,12 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
     for g in gs:
         if g.c in fnt.TIME_SYMBOLS and near(g.y - fnt.TIME_SYMBOL_DY * sp, st.center, 0.5 * sp):
             times.append((g.x,) + fnt.TIME_SYMBOLS[g.c])
+    # a range indication (ambitus) after the clef and key, before the opening time signature (MuseScore):
+    # noteheads cannot come before it, they and their accidentals are not music
+    t0 = min((t[0] for t in times if not any(st.x0 + 0.5 < b < t[0] for b in bars)), default=None)
+    if t0 is not None and any(h.x < t0 for h in heads):
+        heads = [h for h in heads if h.x >= t0]
+        accs = [g for g in accs if g.x >= t0 or id(g) in keyset]
     # accidentals on notes: nearest free accidental to the left at the same height
     for g in accs:
         if id(g) in keyset:
@@ -2128,6 +2164,7 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
         raise common.UnsupportedPDF(f"{src}: staves found but no notes or rests: its music font is not "
                                     f"read (unknown, or re-encoded by the PDF printer)")
     common.fill_unmetered(parts)
+    common.measured_symbols(parts)
     single_voice_runs(parts)
     fix_ties(parts)
     resolve_open_arcs(parts)

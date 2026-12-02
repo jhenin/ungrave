@@ -418,6 +418,37 @@ class TestVectorRules(unittest.TestCase):
         vector.assign_parts([full, choral], print)
         self.assertEqual([sd['part'] for sd in choral], [0, 2, 3, 4])
 
+    def test_short_barlines(self):
+        # a short stroke of barline width inside each staff, at one x in every staff: a barline of each staff
+        import types
+        from ungrave import vector
+        staves = [types.SimpleNamespace(top=t, yb=t + 16, x0=0, x1=200) for t in (0, 40)]
+        ticks = [(100, 4, 12, 0.65), (100, 44, 52, 0.65), (150, 4, 12, 0.65)]  # (x 150: one staff only)
+        self.assertEqual(vector.tick_barlines(staves, ticks, 4), [(100, 0, 16, 0.65), (100, 40, 56, 0.65)])
+        # between the staves (Mensurstrich): across every gap, without entering the staves
+        staves3 = staves + [types.SimpleNamespace(top=80, yb=96, x0=0, x1=200)]
+        strokes = [(120, 16, 40, 0.65), (120, 56, 80, 0.65), (170, 16, 40, 0.65)]  # (x 170: one gap only)
+        self.assertEqual(vector.tick_barlines(staves3, strokes, 4),
+                         [(120, 0, 16, 0.65), (120, 40, 56, 0.65), (120, 80, 96, 0.65)])
+        # a barline through the whole system is not one of these (it enters the staves)
+        self.assertEqual(vector.tick_barlines(staves3, [(60, 0, 96, 0.65)], 4), [])
+
+    def test_measured_symbols(self):
+        # cut C over measures of a breve in every part means 4/2; over measures of 2/2 it stays 2/2
+        from fractions import Fraction as F
+        from ungrave import common
+
+        def part(durs, meter=(2, 2, 'cut')):
+            return [dict(meter=meter, time=meter if i == 0 else None,
+                         events=[('r', 0, dict(dur=F(d), y=0, x=0))]) for i, d in enumerate(durs)]
+        parts = [part([8, 8, 8, 4]), part([8, 8, 8, 8])]
+        common.measured_symbols(parts)
+        self.assertEqual(parts[0][0]['meter'], (4, 2, 'cut'))
+        self.assertEqual(parts[1][0]['time'], (4, 2, 'cut'))
+        parts = [part([4, 4, 8])]
+        common.measured_symbols(parts)
+        self.assertEqual(parts[0][0]['meter'], (2, 2, 'cut'))
+
     def test_blank_last_measure(self):
         # a staff left blank after its last barline while another staff plays there keeps that measure
         # (an invisible measure rest); blank in every staff, it is a cautionary area and no measure

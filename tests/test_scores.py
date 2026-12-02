@@ -269,7 +269,7 @@ class TestZumSchluss(Base, unittest.TestCase):
     KNOWN_WARNINGS = (r"m26: duration 6 != 9",  # as in the Sibelius engraving: a 6-beat last measure in 9/4
                       r"m22: duration 17/2 != 9",  # an eighth rest the source doesn't print
                       r"dynamic 's'",  # "sf" whose f isn't extractable text
-                      r"incomplete diminuendo hairpin", r"slur end without a start")
+                      r"slur end without a start")
 
 
 TEDEUM = HERE / "Blacking_Te_Deum.pdf"
