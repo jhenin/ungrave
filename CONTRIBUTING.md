@@ -125,6 +125,12 @@ unknown glyphs ends with a hint.
    once as a completed `[todo]` entry.
 4. Convert again; `scripts/profile_dump.py` before/after shows exactly what changed in the reading.
 
+The tool also checks what is recorded against the glyphs' shapes and places: **doubts** (a rest recorded as
+whole that sits on its line like a half rest, a "notehead" as tall as a flag...) are listed, and `--wizard`
+asks them again first, the shape's guess as default. Font **conventions** it can measure from the ink (where a
+time symbol's or digit's origin is: `TIME_SYMBOL_DY`, `TIME_DIGIT_DY`) are proposed when they differ from the
+profile's, and `--write`/`--wizard` set them in the family's `[font]` section.
+
 For a PDF no font family reads, `ungrave-glyphs` gives a diagnosis instead: rasterized (bitmap glyphs,
 out of scope), which font holds the music (by geometry alone), whether the font's glyph names tell its
 characters, whether it is a variant of a known layout, or an unknown font. In the last three cases `--wizard`

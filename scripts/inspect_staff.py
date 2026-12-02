@@ -11,7 +11,7 @@ import sys
 
 import pymupdf
 
-from ungrave import BACKENDS, detect, vector
+from ungrave import detect, profile_for, vector
 from ungrave import encore as E
 
 
@@ -21,7 +21,7 @@ def main():
     page = pymupdf.open(pdf)[pg - 1]
     backend = detect(pdf)
     if backend != 'encore':
-        fnt = BACKENDS[backend].PROFILE
+        fnt = profile_for(pdf, backend)
         beams = vector.read_page(page, fnt)['beams']
         systems, _, _ = vector.parse_page(page, pg, print, fnt=fnt)
         skip = set(fnt.NOTEHEADS)

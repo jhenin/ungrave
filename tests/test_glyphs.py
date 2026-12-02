@@ -222,6 +222,46 @@ class TestInk(unittest.TestCase):
         self.assertEqual(self.chars[chr(0xF06A)].guess[0], "flag")
         self.assertEqual(self.chars[chr(0xF04A)].guess[0], "flag")
 
+    def test_rest_values(self):
+        # a flat rest hangs from its line (whole) or sits on one (half)
+        self.assertEqual(self.chars[chr(0xF0B7)].guess[:2], ("rest", 4))
+        self.assertGreater(self.chars[chr(0xF0EE)].share("sits"), 0.7)
+
+    def test_doubts(self):
+        # an entry the shapes contradict (whole rest recorded as a half one) is reported
+        from fractions import Fraction as F
+        from ungrave import glyphs, profile_for, vector
+        fnt = profile_for(str(DIXIT))
+        rests = dict(fnt.RESTS, **{"∑": F(2)})
+        sv = glyphs.survey(str(DIXIT), [1, 2, 3], fnt=vector.profile(fnt, RESTS=rests))
+        d = [(c.decoded, role, g[:2]) for c, role, g in glyphs.doubts(sv)]
+        self.assertIn(("∑", ("rest", 2), ("rest", 4)), d)
+        self.assertEqual(glyphs.doubts(glyphs.survey(str(DIXIT), [1, 2, 3])), [])
+
+    def test_conventions(self):
+        # the time symbol's origin vs its ink: agrees with the profile (nothing proposed), or measures a
+        # wrong setting
+        from ungrave import glyphs, profile_for, vector
+        self.assertEqual(glyphs.conventions(glyphs.survey(str(DIXIT), [1])), [])
+        sv = glyphs.survey(str(DIXIT), [1], fnt=vector.profile(profile_for(str(DIXIT)), TIME_SYMBOL_DY=1))
+        self.assertEqual([c[:3] for c in glyphs.conventions(sv)], [("TIME_SYMBOL_DY", 0.0, 1)])
+        with DataDir() as d:
+            path = d / "foo.toml"
+            path.write_text('[font]\nnames = ["Foo"]\n\n[notehead]\n"a" = "black"\n', encoding="utf-8")
+            glyphs.set_font_setting(path, "TIME_SYMBOL_DY", 1.0)
+            glyphs.set_font_setting(path, "TIME_SYMBOL_DY", 0.5)
+            from ungrave.fonts import generic
+            self.assertEqual(generic.family_font("foo").TIME_SYMBOL_DY, 0.5)
+            self.assertEqual(path.read_text(encoding="utf-8").count("TIME_SYMBOL_DY"), 1)
+
+    @unittest.skipUnless(SCHUTZ.exists(), "test score not present")
+    def test_hollow_heads(self):
+        from ungrave import glyphs, vector
+        sv = glyphs.survey(str(SCHUTZ), [1], fnt=vector.BASE)
+        ch = sv.fonts["Leland"].chars
+        self.assertEqual(ch["\ue0a3"].guess[:2], ("notehead", "half"))
+        self.assertEqual(ch["\ue0a4"].guess[:2], ("notehead", "black"))
+
     def test_sheet_draws_glyphs(self):
         # the glyph is drawn over in red from its outline
         from ungrave import glyphs
@@ -263,6 +303,31 @@ class TestWizard(unittest.TestCase):
         self.assertEqual(t["RESTS"], {chars[1].decoded: 2})  # (4 = quarter, then back: 3 = half)
         self.assertEqual(text.count(tables.key(chars[1].decoded) + '"'), 1)
         self.assertIn("ok = false", text)
+
+
+class TestVectorRules(unittest.TestCase):
+    """General reading rules found with the wizard's scores."""
+
+    def test_beam_pieces(self):
+        # a beam drawn as one polygon per pair of stems is one beam; a secondary beam stays apart
+        import pymupdf
+        from ungrave import common, vector
+
+        def beam(x0, x1, y0, y1):
+            return common.Beam(pymupdf.Rect(x0, y0, x1, y1), [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+        out = vector.merge_beam_pieces([beam(10, 20, 0, 2), beam(20, 30, 0, 2), beam(20, 30, 4, 6)])
+        self.assertEqual(sorted((round(b.x0), round(b.x1), round(b.y0)) for b in out), [(10, 30, 0), (20, 30, 4)])
+        # (a beam continuing at another height, or another slope, is not the same beam)
+        self.assertEqual(len(vector.merge_beam_pieces([beam(10, 20, 0, 2), beam(20, 30, 3, 5)])), 2)
+
+    def test_missing_barline(self):
+        # a barline every other staff of a system has is added to the one lacking it (2 others at least)
+        import types
+        from ungrave import vector
+        staves = [types.SimpleNamespace(top=t, yb=t + 16, x0=0, x1=200) for t in (0, 40, 80)]
+        barls = [(100, 0, 56, 0.6), (150, 0, 96, 0.6), (200, 0, 96, 0.6)]
+        self.assertEqual(vector.missing_barlines(staves, barls, 4), [(100, 80, 96, 0.6)])
+        self.assertEqual(vector.missing_barlines(staves[:2], barls[:1], 4), [])
 
 
 class TestHints(unittest.TestCase):

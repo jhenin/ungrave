@@ -40,7 +40,10 @@ project. Output goes through music21. One backend per source program: `encore`, 
   empties every cache built on the files. `fonts/data/smufl_names.json`: every SMuFL name/codepoint/description. `fonts/outlines.py`: what a glyph draws (its
   ink), from the embedded font program (TrueType glyf, CFF; fontTools) placed by `page.get_texttrace()` (glyph
   ids): text boxes are line-height tall, so a flag's box covers its note. Tool only (`ungrave-glyphs`: `Occ.ink`,
-  shape hints `small`/`head-sized`/`tall`, glyphs drawn in red on the context sheet). `fonts/names.py`: glyph names in a
+  shape hints `small`/`head-sized`/`tall`/`hollow` (two contours)/`hangs`/`sits` (flat rest on a line), value
+  guesses (black/half heads, whole/half rests), glyphs drawn in red on the context sheet; `glyphs.conventions`
+  measures font settings from the ink (`CONVENTIONS`: TIME_SYMBOL_DY, TIME_DIGIT_DY), written to [font] by
+  `--write`/`--wizard`; `glyphs.doubts`: recorded meanings the shapes contradict, asked again by the wizard). `fonts/names.py`: glyph names in a
   PDF (/Differences, embedded programs via fontTools) and their meaning (SMuFL, Emmentaler, `make_decode`).
 - `src/ungrave/glyphs.py` (command `ungrave-glyphs` = `glyphs.main`; `scripts/glyphs.py` wraps it):
   development tool, not used by conversion: `survey` (every font character, role or UNKNOWN, name, geometry
@@ -461,6 +464,18 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   italic digits mid-system are measure numbers (could be measured: a tuplet needs a bracket or beam group).
 - `compare.py` rounds durations to 1/96 quarter (Sibelius exports triplets as 0.6640625) and counts
   measures by position (a pickup is numbered 0 or 1).
+
+## Learned with NoteWorthy's font and a Capella 3 font
+
+- Beams drawn as one polygon per pair of stems (NoteWorthy): pieces meeting end to end at the same height and
+  slope are one beam (`vector.merge_beam_pieces`, in `read_page`); otherwise the middle note counts it twice.
+- A barline every other staff of a system (at least two) has is added to a staff lacking it
+  (`vector.missing_barlines`): NoteWorthy drew one stopping short of the staff below.
+- A flag belongs to a stem when its origin is at the tip or along the stem above the head's space (NoteWorthy's
+  stem-up flags have their origin 2 sp below the tip).
+- Time symbols: `TIME_SYMBOL_DY` (origin below the middle line, NoteWorthy 1), as `TIME_DIGIT_DY`.
+- Under a page's bottom staff, lyric rows end at a gap over 1.8 text sizes: a line in the lyric style below it is
+  the footer ("This edition ...").
 
 ## LilyPond backend: how the PDF encodes music
 

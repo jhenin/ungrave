@@ -178,7 +178,7 @@ FONT_KEYS = {
 }
 # profile settings a [font] may give (vector.BASE explains each); lists are read as tuples
 FONT_SETTINGS = ('music_fonts_by_heads', 'TEXT_SYMBOLS', 'TEXT_SYMBOL_MAP', 'TEXT_SYMBOL_FONTS', 'DOT_IN_BOX',
-                 'BRACE_HEIGHT', 'TIME_DIGIT_DY', 'MET_FONTS')
+                 'BRACE_HEIGHT', 'TIME_DIGIT_DY', 'TIME_SYMBOL_DY', 'MET_FONTS')
 __doc__ += ("\n[font] (optional): the file is a font family of its own, read with no Python module:\n"
             + ''.join(f"- {k}: {d}\n" for k, d in FONT_KEYS.items())
             + f"- and any of {', '.join(FONT_SETTINGS)} (see vector.BASE)\n"

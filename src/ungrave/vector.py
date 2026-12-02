@@ -39,6 +39,7 @@ BASE = types.SimpleNamespace(
     CLEF8='',            # glyph of a separate '8' under a clef (octave clef)
     TIME_PLUS='',        # glyph of the '+' of an additive time signature (2+3+2/8)
     TIME_DIGIT_DY=0,     # sp: a time-signature digit's origin below its center (LilyPond: 1, the baseline)
+    TIME_SYMBOL_DY=0,    # sp: a time symbol's (C, cut C) origin below the staff's middle line (NoteWorthy: 1)
     LYRIC_GAP_SPLIT=None,  # em: a gap this wide between two characters of a lyric span splits it (MuseScore)
     SLUR_TIPS=False,     # an arc between equal pitches with its tips placed like a slur's is one (MuseScore)
     LYRIC_HYPHEN_SPLIT=False,  # every '-' in a lyric span after a letter ends a syllable (Finale sets close
@@ -258,10 +259,43 @@ def read_page(page, fnt):
                for t in ticks for e in (a, b)):
             hooks.append(r)
     hb, hl = hairline_beams(hl, slant)
-    beams += hb
+    beams = merge_beam_pieces(beams + hb)
     hl, vl = merge_hairlines(hl), [(x, y0, y1, w) for y0, y1, x, w in merge_hairlines([(y0, y1, x, w) for x, y0, y1, w in vl])]
     return dict(mus=mus, glyphs=glyphs, musfonts={musfont} | extra, texts=texts, hl=hl, vl=vl, beams=beams, arcs=arcs, boxes=boxes, hooks=hooks, dashed=dashed, squares=squares,
                 width=page.rect.width, height=page.rect.height)
+
+
+def merge_beam_pieces(beams):
+    """Beams drawn as one piece per pair of stems (NoteWorthy: a beam over three notes is two polygons meeting at
+    the middle stem): pieces meeting end to end, with the same height there and the same slope, are one beam.
+    Otherwise the middle note counts the beam twice (it ends there and starts again)."""
+    def edge(r, x):
+        ys = r._ys_at(x)
+        return (min(ys), max(ys)) if ys else (r.y0, r.y1)
+
+    def slope(r):
+        (t0, _), (t1, _) = edge(r, r.x0), edge(r, r.x1)
+        return (t1 - t0) / max(0.01, r.x1 - r.x0)
+    beams = sorted(beams, key=lambda r: r.x0)
+    changed = True
+    while changed:
+        changed = False
+        for i, a in enumerate(beams):
+            for j, b in enumerate(beams):
+                if i == j or abs(b.x0 - a.x1) > 0.6 or a.x1 - a.x0 < 1 or b.x1 - b.x0 < 1:
+                    continue
+                (at, ab), (bt, bb) = edge(a, a.x1), edge(b, b.x0)
+                th = max(ab - at, bb - bt, 0.1)
+                if abs(at - bt) < 0.25 * th and abs(ab - bb) < 0.25 * th and abs(slope(a) - slope(b)) < 0.05:
+                    (t0, b0), (t1, b1) = edge(a, a.x0), edge(b, b.x1)
+                    pts = [(a.x0, t0), (b.x1, t1), (b.x1, b1), (a.x0, b0)]
+                    m = common.Beam(pymupdf.Rect(a.x0, min(t0, t1, a.y0, b.y0), b.x1, max(b0, b1, a.y1, b.y1)), pts)
+                    beams = [r for k, r in enumerate(beams) if k not in (i, j)] + [m]
+                    changed = True
+                    break
+            if changed:
+                break
+    return beams
 
 
 def hairline_beams(hl, slant):
@@ -641,6 +675,16 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 b.x0 - 1 <= t['x0'] and t['x1'] <= b.x1 + 1 and b.y0 <= t['y'] <= b.y1 + 1 for b in P['boxes']):
             t['kind'] = 'lyric'
             t['staff'] = next(st for sys_ in systems for st in sys_ if band[id(st)][0] < t['y'] < band[id(st)][1])
+    # under the page's bottom staff, the lyric rows end at a gap wider than verses are apart (1.8 text sizes):
+    # a line of the lyrics' style below it is a footer ("This edition (c) ...")
+    low_rows = sorted({round(t['y'], 1) for t in texts if t['kind'] == 'lyric' and t['staff'] is bottom_staff})
+    for a_, b_ in zip(low_rows, low_rows[1:]):
+        if b_ - a_ > 1.8 * lyr_style[1]:
+            for t in texts:
+                if t['kind'] == 'lyric' and t['staff'] is bottom_staff and t['y'] >= b_ - 0.5:
+                    t['kind'] = None
+                    del t['staff']
+            break
     lfnt = lyric_convention(texts, hl, sp, fnt, habits)
     dyn_anchor(systems, mus, texts, sp, fnt, habits)
     # footer: text below the last staff and its lyrics
@@ -758,11 +802,12 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 if cover:
                     thick_brackets.append(dict(symbol='square', staves=cover, barthrough=through_(cover)))
         sysdata = []
+        sys_barls = barls + missing_barlines(system, barls, sp)
         for pi, st in enumerate(system):
             gs = sorted(by_staff[id(st)], key=lambda g: g.x)
             # a staff of another size (e.g. a smaller one) is read with its own staff space
             ssp = st.sp if abs(st.sp - sp) > 0.02 * sp else sp
-            sdata = parse_staff(st, gs, stems, barls, beams, ssp, hsize, where, log, fnt)
+            sdata = parse_staff(st, gs, stems, sys_barls, beams, ssp, hsize, where, log, fnt)
             sdata.update(page=pageno, sysno=si + 1, staff=st, glyphs=gs)
             # (voices are told apart geometrically: rests off their place, stems both ways at one x)
             (fnt.voices or layer_voices)(st, sdata, ssp, log, where)
@@ -1089,10 +1134,33 @@ def apply_tuplet_items(items, n):
             it[2]['tuplet'] = (n, normal)
 
 
+def staff_barlines(st, barls, sp):
+    """The verticals crossing the whole staff (its barlines, as `parse_staff` takes them)."""
+    return [v for v in barls if v[1] <= st.top + 0.2 * sp and v[2] >= st.yb - 0.2 * sp and st.x0 + 0.5 < v[0] <= st.x1 + 0.5]
+
+
+def missing_barlines(system, barls, sp):
+    """Barlines a staff lacks where every other staff of the system (at least two) has one: measures line up
+    across a system, so the source left it out (NoteWorthy drew one short of the staff below). Returned as
+    verticals over the staff lacking it."""
+    if len(system) < 3:
+        return []
+    xs = [[v[0] for v in staff_barlines(st, barls, sp)] for st in system]
+    out = []
+    for i, st in enumerate(system):
+        others = [x for j, x in enumerate(xs) if j != i]
+        for x in others[0]:
+            if all(any(abs(x - y) < 1 for y in o) for o in others[1:]) and not any(abs(x - y) < 1 for y in xs[i]) \
+                    and st.x0 + 0.5 < x <= st.x1 + 0.5:
+                w = next(v[3] for v in barls if abs(v[0] - x) < 1)
+                out.append((x, st.top, st.yb, w))
+    return out
+
+
 def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
     """Clef, signatures, barlines, chords and rests of one staff of one system."""
     # barlines: thick-enough vertical lines covering the whole staff
-    bl = [v for v in barls if v[1] <= st.top + 0.2 * sp and v[2] >= st.yb - 0.2 * sp and st.x0 + 0.5 < v[0] <= st.x1 + 0.5]
+    bl = staff_barlines(st, barls, sp)
     cl = []
     for v in sorted(bl):
         if cl and abs(v[0] - cl[-1][-1][0]) < 0.3 and abs(v[3] - cl[-1][-1][3]) < 0.05:
@@ -1241,7 +1309,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
             else:
                 times.append((min(c[0], bg[0].x), int(beats), den))
     for g in gs:
-        if g.c in fnt.TIME_SYMBOLS and near(g.y, st.center, 0.5 * sp):
+        if g.c in fnt.TIME_SYMBOLS and near(g.y - fnt.TIME_SYMBOL_DY * sp, st.center, 0.5 * sp):
             times.append((g.x,) + fnt.TIME_SYMBOLS[g.c])
     # accidentals on notes: nearest free accidental to the left at the same height
     for g in accs:
@@ -1382,8 +1450,12 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
                 prev = ym
             ch_beams = kept
             nbeam = len(ch_beams)
+            # a flag on the stem: its origin at the tip, or along the stem above the head's own space
+            # (NoteWorthy's stem-up flags have their origin 2 sp below the tip)
+            toward = 1 if hy > ye else -1
             for g in gs:
-                if g.c in fnt.FLAGS and abs(g.x - sx) < 1 and abs(g.y - ye) < 1.5 * sp:
+                if g.c in fnt.FLAGS and abs(g.x - sx) < 1 and (
+                        abs(g.y - ye) < 1.5 * sp or 0 < (g.y - ye) * toward < abs(hy - ye) - 0.75 * sp):
                     nbeam = max(nbeam, fnt.FLAGS[g.c])
         for h in ch:
             h.dots = sum(1 for g in gs if g.c == fnt.DOT and dot_owner.get(id(g)) == id(h))

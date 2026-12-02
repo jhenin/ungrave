@@ -32,7 +32,7 @@ from .fonts import names, outlines, tables
 BACKEND_FILE = {'musescore': 'smufl', 'finale': 'maestro', 'sibelius': 'opus', 'capella': 'capella',
                 'lilypond': 'smufl'}
 HINTS = ('in staff', 'above', 'below', 'on grid', 'staff start', 'stem end', 'left of head', 'right of head',
-         'small', 'head-sized', 'tall')
+         'small', 'head-sized', 'tall', 'hollow', 'hangs', 'sits')
 
 
 @dataclasses.dataclass
@@ -45,6 +45,7 @@ class Occ:
     hints: frozenset = frozenset()
     ink: tuple = None       # (x0, y0, x1, y1) of what the glyph draws (from the font program), None: unknown
     outline: object = None  # fonts.outlines.Outline: the glyph's contours on the page
+    sp: float = None        # staff space of the nearest staff (None: no staff nearby)
 
     @property
     def box(self):
@@ -75,8 +76,8 @@ class Char:
 
     def ink_size(self):
         """(width, height) of the glyph's ink in staff spaces (median over its occurrences), or None."""
-        ws = sorted((o.ink[2] - o.ink[0]) / max(1.0, o.size / 4) for o in self.occ if o.ink)
-        hs = sorted((o.ink[3] - o.ink[1]) / max(1.0, o.size / 4) for o in self.occ if o.ink)
+        ws = sorted((o.ink[2] - o.ink[0]) / (o.sp or max(1.0, o.size / 4)) for o in self.occ if o.ink)
+        hs = sorted((o.ink[3] - o.ink[1]) / (o.sp or max(1.0, o.size / 4)) for o in self.occ if o.ink)
         return (ws[len(ws) // 2], hs[len(hs) // 2]) if ws else None
 
     def ink_text(self):
@@ -216,7 +217,7 @@ def _nearest_staff(staves, y):
     return best and best[1]
 
 
-def _hints(x, y, bbox, staves, stems, ink=None):
+def _hints(x, y, bbox, staves, stems, ink=None, contours=0):
     """Where a glyph is drawn, and its shape when its ink is known (`ink`: the outline's box)."""
     st = _nearest_staff(staves, y)
     if st is None:
@@ -241,6 +242,15 @@ def _hints(x, y, bbox, staves, stems, ink=None):
             h.add('head-sized')
         if ht >= 1.8 and w <= 1.4:
             h.add('tall')  # (a flag, a stem-like sign)
+        if contours >= 2 and 'head-sized' in h:
+            h.add('hollow')  # (an open notehead: an outer contour and a hole)
+        if w >= 1.0 and ht <= 0.7:
+            # a flat sign: hanging from a staff line (whole rest) or sitting on one (half rest)
+            lines = [st.yb - k * sp for k in range(5)]
+            top = any(abs(box[1] - ly) < 0.15 * sp for ly in lines)
+            bot = any(abs(box[3] - ly) < 0.15 * sp for ly in lines)
+            if top != bot:
+                h.add('hangs' if top else 'sits')
     for sx, y0, y1, _ in stems:
         if not (box[0] - 0.15 * sp <= sx <= box[2] + 0.15 * sp and y1 - y0 > 2 * sp):
             continue
@@ -317,8 +327,10 @@ def survey(pdf, pages=None, backend=None, fnt=None):
                         x, y = c["origin"]
                         ol = outlines.find(outs, fname, x, y)
                         ink = ol.bbox if ol is not None else None
-                        o = Occ(pn, x, y, tuple(c["bbox"]), s["size"], _hints(x, y, c["bbox"], staves, stems, ink),
-                                ink, ol)
+                        st = _nearest_staff(staves, y)
+                        nc = sum(op[0] == 'm' for op in ol.ops) if ol is not None else 0
+                        o = Occ(pn, x, y, tuple(c["bbox"]), s["size"], _hints(x, y, c["bbox"], staves, stems, ink, nc),
+                                ink, ol, st.sp if st else None)
                         ch.occ.append(o)
                         if dec in base.NOTEHEADS:
                             allheads.append((pn, o))
@@ -335,7 +347,7 @@ def survey(pdf, pages=None, backend=None, fnt=None):
     for f in sv.fonts.values():
         for ch in f.chars.values():
             for i, o in enumerate(ch.occ):
-                sp = max(1.0, o.size / 4)
+                sp = o.sp or max(1.0, o.size / 4)
                 extra = set()
                 for h in heads[o.page]:
                     if abs(h.y - o.y) < 0.75 * sp:
@@ -370,19 +382,88 @@ def guess(ch):
     if s('stem end') >= 0.4 and s('tall') >= 0.5:
         return 'flag', None, why
     if s('stem end') >= 0.4 and s('on grid') >= 0.7 and (not inked or s('head-sized') >= 0.5):
-        return 'notehead', None, why
+        return 'notehead', (None if not inked else 'half' if s('hollow') >= 0.5 else 'black'), why
     if s('stem end') >= 0.4:
         return 'flag', None, why
     if s('in staff') >= 0.8:
         if inked and s('head-sized') >= 0.7:
-            return 'notehead', None, why + ' (head-sized without a stem: whole or breve; or a rest)'
+            return 'notehead', 'whole' if s('hollow') >= 0.5 else None, \
+                why + ' (head-sized without a stem: whole or breve; or a rest)'
+        if s('hangs') >= 0.7:
+            return 'rest', 4, why + ' (hangs from a line: a whole rest)'
+        if s('sits') >= 0.7:
+            return 'rest', 2, why + ' (sits on a line: a half rest)'
         return 'rest', None, why + ' (or a stemless notehead: whole, breve)'
     if s('above') + s('below') >= 0.7:
         return 'articulation', None, why + ' (or dynamic)'
     return None
 
 
+# ---------- conventions measured on the glyphs ----------
+
+# font settings measured from the ink of the glyphs of a role: setting -> (role, what it is)
+CONVENTIONS = {
+    'TIME_SYMBOL_DY': ('time_symbol', "a time symbol's origin below its centre (sp)"),
+    'TIME_DIGIT_DY': ('time_digit', "a time digit's origin below its centre (sp)"),
+}
+
+
+def conventions(sv):
+    """[(setting, measured value, the profile's value, evidence)] for the font settings the glyphs' ink
+    measures (`CONVENTIONS`), where the measure differs from the profile's by a quarter space or more. The
+    value is rounded to half spaces."""
+    if sv.fnt is None:
+        return []
+    out = []
+    for key, (role, _) in CONVENTIONS.items():
+        dys = sorted((o.y - (o.ink[1] + o.ink[3]) / 2) / o.sp for f in sv.fonts.values() for c in f.chars.values()
+                     if c.role and c.role[0] == role for o in c.occ if o.ink and o.sp and 'in staff' in o.hints)
+        if len(dys) < 2:
+            continue
+        dy = dys[len(dys) // 2]
+        if abs(dy - getattr(sv.fnt, key)) >= 0.25:
+            out.append((key, round(dy * 2) / 2, getattr(sv.fnt, key),
+                        f"{len(dys)} {role} glyphs: origin {dy:.2f} sp below the ink's centre"))
+    return out
+
+
+def set_font_setting(path, key, value):
+    """Set `key = value` in the [font] section of the data file `path` (which must have one)."""
+    import pathlib
+    path = pathlib.Path(path)
+    text = path.read_text(encoding='utf-8')
+    m = re.search(r'^\[font\][^\n]*\n', text, re.M)
+    if m is None:
+        raise ValueError(f"{path}: no [font] section")
+    line = f"{key} = {json.dumps(value)}  # measured by ungrave-glyphs\n"
+    end = re.search(r'^\s*$|^\[', text[m.end():], re.M)
+    body_end = m.end() + (end.start() if end else len(text) - m.end())
+    body = text[m.end():body_end]
+    body, n = re.subn(r'^' + re.escape(key) + r'\s*=.*\n', line, body, flags=re.M)
+    _save(path, text[:m.end()] + (body if n else body + line) + text[body_end:])
+
+
 # ---------- output ----------
+
+def doubts(sv):
+    """The characters the tables read one way while their shape and place say another: [(char, (role, value)
+    of the tables, the geometric guess)] (same role with another value, or a confident other role). Only the
+    characters of fonts no SMuFL name explains (a name outranks the geometry)."""
+    out = []
+    for f in sv.fonts.values():
+        for c in f.chars.values():
+            g = c.guess
+            if c.role is None or g is None or c.smufl or g[0] in ('ignored', 'clef', 'articulation'):
+                continue
+            if g[0] == c.role[0]:
+                # (whole and breve heads look alike)
+                if g[1] is not None and g[1] != c.role[1] and {g[1], c.role[1]} != {'whole', 'breve'}:
+                    out.append((c, c.role, g))
+            elif (g[0] == 'flag' and c.share('tall') >= 0.5) or g[:2] == ('single', 'dot'):
+                # (another role, where the shape is telling: a flag, a dot)
+                out.append((c, c.role, g))
+    return sorted(out, key=lambda t: -t[0].count)
+
 
 def report(sv, all_fonts=False):
     """The survey as text: fonts, then each character (unknown ones of the music fonts, or all)."""
@@ -1058,6 +1139,8 @@ def wizard(chars, path, ask=input, say=print, sheet_pages=None, extends=None, he
             res['by hand'].append(line)
             i += 1
             continue
+        if c.role:
+            say(f"  recorded: {c.role[0]}{'' if c.role[1] in (None, '') else ' ' + str(c.role[1])}  (in doubt)")
         if g:
             say(f"  guess: {g[0]}{'' if g[1] in (None, '') else ' ' + str(g[1])}  ({g[2]})")
         say(f"  role? {menu}")
@@ -1136,7 +1219,25 @@ def main(argv=None):
             print('\n' + (snippet(sv) or '# nothing unknown in the music fonts'))
         unknown = sv.unknown()
         target = tables.path(pathlib.Path(sv.file).stem) if sv.file and sv.file.endswith('.toml') else None
+    dbt = doubts(sv) if not dg else []
+    if dbt:
+        print("\ndoubts: read one way by the tables, their shape and place say another:")
+        for c, role, g in dbt:
+            print(f"  {c.label}  x{c.count}: tables {role[0]} {role[1]}, looks like {g[0]}"
+                  f"{'' if g[1] is None else ' ' + str(g[1])} ({g[2]})")
     path = pathlib.Path(a.write) if isinstance(a.write, str) else target
+    conv = conventions(sv) if not dg else []
+    if conv:
+        print("\nconventions measured on the glyphs (font settings, see vector.BASE):")
+        for key, v, cur, ev in conv:
+            print(f"  {key} = {v}  (now {cur}; {ev})")
+        if (a.write or a.wizard) and path is not None and path.exists() \
+                and 'font' in _toml().loads(path.read_text(encoding='utf-8')):
+            for key, v, _, _ in conv:
+                set_font_setting(path, key, v)
+            print(f"  -> written to the [font] section of {path}")
+        elif a.write or a.wizard:
+            print("  (to set by hand: the family's data file has no [font] section, or its module sets them)")
     extends = dg.family if dg and dg.step == 'near' else None
     # (no PDF name: data files are versioned, the scores often aren't)
     header = f"glyph tables for the font {dg.font}: see fonts/tables.py" if dg else None
@@ -1151,6 +1252,9 @@ def main(argv=None):
         if have:
             print(f"\n{len(have)} characters already defined in {path}: skipped")
             unknown = [c for c in unknown if c.decoded not in have]
+    if a.wizard and dbt:
+        # the doubtful ones first: asked again, the geometric guess as default
+        unknown = [c for c, _, _ in dbt] + [c for c in unknown if c not in [d for d, _, _ in dbt]]
     sheet = a.sheet
     if a.wizard and unknown and not sheet:
         sheet = str(pathlib.Path(tempfile.mkdtemp(prefix='ungrave-')) / (pathlib.Path(a.pdf).stem + '.glyphs.pdf'))
