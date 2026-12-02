@@ -31,3 +31,4 @@ chars = ["U+0020"]
 "ê" = { role = "flag", value = 1, ok = true, why = "54x, p1 x523 y168, font capella3Regular; below 78%, on grid 100%, stem end 100%, tall 100%, ink 1.1 x 3.0 sp" }
 "ã" = { role = "notehead", value = "whole", ok = true, why = "18x, p1 x163 y84, font capella3Regular; in staff 89%, on grid 100%, head-sized 100%, ink 1.7 x 1.0 sp (head-sized without a stem: whole or breve; or a rest)" }
 "þ" = { role = "single", value = "clef8", ok = true, why = "15x, p1 x89 y177, font capella3Regular; below 100%, staff start 100%, head-sized 100%, ink 0.9 x 1.2 sp (or dynamic)" }
+"." = { role = "single", value = "dot", ok = true, why = "88x, p1 x352 y75, font capella3Regular; in staff 86%, on grid 100%, right of head 100%, small 100%, ink 0.4 x 0.4 sp" }

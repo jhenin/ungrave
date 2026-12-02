@@ -416,8 +416,10 @@ def conventions(sv):
         return []
     out = []
     for key, (role, _) in CONVENTIONS.items():
-        dys = sorted((o.y - (o.ink[1] + o.ink[3]) / 2) / o.sp for f in sv.fonts.values() for c in f.chars.values()
-                     if c.role and c.role[0] == role for o in c.occ if o.ink and o.sp and 'in staff' in o.hints)
+        # (music fonts only: a text font's digits are years and measure numbers)
+        dys = sorted((o.y - (o.ink[1] + o.ink[3]) / 2) / o.sp for f in sv.fonts.values() if f.usage == 'music'
+                     for c in f.chars.values() if c.role and c.role[0] == role
+                     for o in c.occ if o.ink and o.sp and 'in staff' in o.hints)
         if len(dys) < 2:
             continue
         dy = dys[len(dys) // 2]
@@ -451,10 +453,15 @@ def doubts(sv):
     characters of fonts no SMuFL name explains (a name outranks the geometry)."""
     out = []
     for f in sv.fonts.values():
+        if f.usage != 'music':
+            continue
         for c in f.chars.values():
             g = c.guess
             if c.role is None or g is None or c.smufl or g[0] in ('ignored', 'clef', 'articulation'):
                 continue
+            roles = tables.roles_of(sv.fnt, c.decoded)
+            if any(r == g[0] and g[1] in (None, v) for r, v in roles):
+                continue  # (one of its roles: Capella's '.' is a dot and a staccato)
             if g[0] == c.role[0]:
                 # (whole and breve heads look alike)
                 if g[1] is not None and g[1] != c.role[1] and {g[1], c.role[1]} != {'whole', 'breve'}:

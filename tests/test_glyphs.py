@@ -254,6 +254,17 @@ class TestInk(unittest.TestCase):
             self.assertEqual(generic.family_font("foo").TIME_SYMBOL_DY, 0.5)
             self.assertEqual(path.read_text(encoding="utf-8").count("TIME_SYMBOL_DY"), 1)
 
+    def test_several_roles(self):
+        # Capella's '.' is a dot and a staccato: no doubt when the shape says either; digits of a text font
+        # (years, measure numbers) don't measure time-digit conventions
+        from ungrave import glyphs
+        from ungrave.fonts import capella, tables
+        self.assertEqual({r for r, _ in tables.roles_of(capella.FONT, ".")}, {"single", "articulation"})
+        zum = HERE / "Zum_schluss,_op.65_no.15_Brahms.pdf"
+        if zum.exists():
+            sv = glyphs.survey(str(zum), [1, 2])
+            self.assertEqual((glyphs.doubts(sv), glyphs.conventions(sv)), ([], []))
+
     @unittest.skipUnless(SCHUTZ.exists(), "test score not present")
     def test_hollow_heads(self):
         from ungrave import glyphs, vector

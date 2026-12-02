@@ -236,6 +236,15 @@ def known(fnt, roles=ALL):
     return out
 
 
+def roles_of(fnt, c):
+    """Every (role, value) character `c` has in profile `fnt` (Capella's '.': dot and staccato)."""
+    out = [(r, getattr(fnt, attr)[c]) for r, (attr, _, _) in ROLES.items() if c in getattr(fnt, attr)]
+    out += [('single', k) for k, (attr, _) in SINGLES.items() if c and c in getattr(fnt, attr)]
+    if c in fnt.IGNORED:
+        out.append(('ignored', None))
+    return out
+
+
 def role_of(fnt, c):
     """(role, value) of character `c` in profile `fnt`, or None. A character in several roles (Maestro's
     '.': dot and staccato) gives the first."""
