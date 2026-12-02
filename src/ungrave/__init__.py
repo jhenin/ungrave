@@ -7,17 +7,18 @@ import os
 
 import pymupdf
 
-from . import capella, common, encore, finale, fonts, lilypond, musescore, sibelius
+from . import capella, common, encore, finale, fonts, generic, lilypond, musescore, sibelius
 from .common import UnsupportedPDF
 
 __version__ = "0.1.0"
 
 BACKENDS = {"encore": encore, "musescore": musescore, "finale": finale, "sibelius": sibelius,
-            "capella": capella, "lilypond": lilypond}
+            "capella": capella, "lilypond": lilypond, "generic": generic}
 
 
 # the backend built on each font family (`fonts.identify`): for a PDF no backend claims, e.g. one whose
-# printer driver replaced the program's name in its metadata
+# printer driver replaced the program's name in its metadata. Any other family (a data file with a [font]
+# section) goes to the `generic` backend.
 FAMILY_BACKENDS = {"maestro": "finale", "opus": "sibelius", "smufl": "musescore", "emmentaler": "lilypond",
                    "capella": "capella"}
 
@@ -31,7 +32,7 @@ def detect_why(src):
     if name is not None:
         return name, None
     family = fonts.identify(doc)
-    return FAMILY_BACKENDS.get(family), family
+    return (FAMILY_BACKENDS.get(family, 'generic') if family else None), family
 
 
 def profile_for(src, backend=None):
@@ -43,6 +44,8 @@ def profile_for(src, backend=None):
     if backend == 'lilypond':
         from . import vector
         return vector.profile(lilypond.LILYPOND, decode=lilypond.make_decode(pymupdf.open(src)))
+    if backend == 'generic':
+        return generic.profile_for(pymupdf.open(src))
     return BACKENDS[backend].PROFILE
 
 
@@ -83,7 +86,8 @@ def convert(src, dst, first_page=None, last_page=None, source=None, breaks=True,
     warnings = BACKENDS[name].convert(src, dst, first_page, last_page)
     if family:
         # (the program's habits are then the backend's, unconfirmed)
-        warnings.insert(0, f"source: not recognised; read as {name} from its music font ({family} family)")
+        how = name if name != 'generic' else f"its family's data, with {fonts.generic.program(family)} habits"
+        warnings.insert(0, f"source: not recognised; read as {how} from its music font ({family} family)")
     if proof:
         # made before the breaks are removed: the proof follows the source's pages whatever `breaks`
         from .proof import make_proof

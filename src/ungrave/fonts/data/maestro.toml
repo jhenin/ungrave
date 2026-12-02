@@ -1,5 +1,9 @@
 # The Maestro layout (Finale's Maestro, Sonata's byte layout): keys are the Mac Roman character of the font
-# byte (decoded by fonts/maestro.py). See fonts/tables.py for the sections.
+# byte (decoded by the "symbol" encoding, fonts/generic.py). See fonts/tables.py for the sections.
+
+[font]  # a family of its own (see fonts/tables.py): a symbol font, recognised by content
+encoding = "symbol"  # U+F000 + byte (or Mac Roman text): the keys below are Mac Roman characters
+program = "finale"
 
 [notehead]  # 'black', 'half', 'whole', 'breve'
 "œ" = "black"  # byte 0xCF

@@ -1,6 +1,10 @@
 # SMuFL fonts (Leland, Bravura...): keys are the standard codepoints; see fonts/tables.py for the sections.
 # Every SMuFL name and codepoint: fonts/data/smufl_names.json.
 
+[font]  # a family of its own (see fonts/tables.py): standard codepoints, recognised by content
+encoding = "unicode"
+program = "musescore"
+
 [notehead]  # 'black', 'half', 'whole', 'breve'
 "U+E0A0" = "breve"  # noteheadDoubleWhole
 "U+E0A1" = "breve"  # noteheadDoubleWholeSquare

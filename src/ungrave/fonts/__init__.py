@@ -11,11 +11,51 @@ on top by the backends. The glyph tables themselves are data: `data/<family>.tom
 - `smufl`: SMuFL fonts (Leland, Bravura...): standard codepoints.
 - `emmentaler`: LilyPond's Emmentaler, re-encoded by Ghostscript: read through its glyph names, as SMuFL.
 - `capella`: Capella's own font, in anonymous TrueType subsets.
+
+`smufl`, `maestro` and `capella` are defined by their data files alone (a [font] section: `generic`); so is any
+other `data/*.toml` with a [font] section: a new font needs no module. `opus` and `emmentaler` have code of their
+own. `families()` lists them all, for `identify` and `ungrave-glyphs`.
 """
 import collections
 import re
+from typing import Callable, NamedTuple
 
-from . import capella, emmentaler, maestro, opus, smufl, tables
+from . import capella, emmentaler, generic, maestro, opus, smufl, tables
+
+# the families with a module of their own, and the program whose habits their PDFs are read with
+CODE_PROGRAMS = {'opus': 'sibelius', 'emmentaler': 'lilypond'}
+
+
+class Family(NamedTuple):
+    name: str
+    font: object            # the FONT profile
+    names: tuple            # font names that are this family (subset prefix left out); (): recognised by content
+    by_name: bool           # the name alone says it (glyph names: the content can't be read without the PDF)
+    font_for: Callable      # doc -> the profile for this PDF
+
+
+def families():
+    """Every font family: those with a module, then those defined by a data file ([font])."""
+    out = [Family('opus', opus.FONT, opus.MUSIC_FONTS + opus.SPECIAL_FONTS, False, lambda doc: opus.FONT),
+           Family('emmentaler', emmentaler.FONT, emmentaler.FONTS, True, emmentaler.font_for)]
+    for fam in tables.data_families():
+        f = generic.settings(fam)
+        out.append(Family(fam, generic.family_font(fam), tuple(f.get('names', ())),
+                          f.get('encoding') == 'glyph-names', lambda doc, fam=fam: generic.font_for(fam, doc)))
+    return out
+
+
+def family(name):
+    """The family called `name` (KeyError if none)."""
+    for f in families():
+        if f.name == name:
+            return f
+    raise KeyError(name)
+
+
+def font_for(name, doc):
+    """Family `name`'s profile for this PDF."""
+    return family(name).font_for(doc)
 
 
 def _name(font):
@@ -46,16 +86,18 @@ def evidence(doc):
     the PDF's fonts. Only content is used: font names where a family has its own (Opus, Emmentaler)."""
     chars = font_chars(doc)
     found = collections.defaultdict(list)
+    fams = families()
     for font, cnt in chars.items():
         total = sum(cnt.values())
         name = _name(font)
-        if name in emmentaler.FONTS:
-            found['emmentaler'].append((font, total, 1.0))
+        named = [f for f in fams if f.by_name and name in f.names]
+        if named:
+            found[named[0].name].append((font, total, 1.0))
             continue
-        for fam, fnt, dec in (('opus', opus.FONT, opus.decode), ('maestro', maestro.FONT, maestro.decode),
-                              ('smufl', smufl.FONT, None), ('capella', capella.FONT, None)):
-            if fam == 'opus' and name not in opus.MUSIC_FONTS:
+        for f in fams:
+            if f.by_name or (f.names and name not in f.names):
                 continue
+            fam, fnt, dec = f.name, f.font, f.font.decode
             known = _known(fnt)
             read = collections.Counter()
             for c, n in cnt.items():
@@ -70,12 +112,18 @@ def evidence(doc):
 def identify(doc):
     """The music font family of the PDF, from its fonts' content, or None. A family needs a font with
     noteheads made mostly (80%) of its symbols (a text font holding a few 'w' or 'Â' is mostly other letters);
-    the family with the most noteheads in such fonts wins."""
+    the family with the most noteheads in such fonts wins. A family recognised by its font names beats those
+    recognised by content alone, and a family beats the one it `extends` (Opus has Maestro's layout: the Opus
+    reading includes it)."""
     best = {}
     for fam, fonts in evidence(doc).items():
         heads = sum(h for _, h, share in fonts if share >= 0.8)
         if heads >= 3:
             best[fam] = heads
-    if 'opus' in best:
-        best.pop('maestro', None)  # (Opus has Maestro's layout: the Opus reading includes it)
+    named = {f.name for f in families() if f.names} & set(best)
+    if named:
+        best = {f: h for f, h in best.items() if f in named}
+    for fam in list(best):
+        for a in tables.ancestors(fam):
+            best.pop(a, None)
     return max(best, key=best.get) if best else None

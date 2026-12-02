@@ -91,9 +91,18 @@ Each source program has its own backend, because every program draws slightly di
 
 What a font character means is data: `src/ungrave/fonts/data/<family>.toml` (`smufl`, `maestro`, `opus`,
 `capella`; `emmentaler` holds LilyPond's glyph names), one section per role (`[notehead]`, `[rest]`,
-`[clef]`...; the list, with the values each takes, is in `src/ungrave/fonts/tables.py`). The family modules
-(`src/ungrave/fonts/*.py`) hold only behaviour: how the PDF encodes the characters (`decode`), companion
-fonts, metrics. Encore keeps its own tables at the top of `encore.py`.
+`[clef]`...; the list, with the values each takes, is in `src/ungrave/fonts/tables.py`). Encore keeps its own
+tables at the top of `encore.py`.
+
+A font family can be its data file alone: a `[font]` section says which fonts it is (`names`, or recognised
+by content), how the PDF encodes their characters (`encoding`: `unicode`, `symbol` for Maestro-like symbol
+fonts, `glyph-names`), whose drawing habits to read its PDFs with (`program`: a backend's, or `generic`) and
+a few font settings (`src/ungrave/fonts/tables.py` lists them). `smufl`, `maestro` and `capella` are defined
+this way; such a family is found by `fonts.identify` with no registration, and a PDF no backend claims is
+read by the `generic` backend. A family `extends`-ing another takes its tables and `[font]` settings (not its
+`names`). Python is needed only for what data can't say: `opus.py` (OpusSpecial's byte map) and `emmentaler.py`
+(LilyPond's ancient-notation glyphs) have their own modules, and a new kind of encoding goes in
+`fonts/generic.py` (`ENCODINGS`).
 
 `ungrave` itself points there: a PDF it can't read gets a one-line diagnosis, and a conversion that ignored
 unknown glyphs ends with a hint.
@@ -102,7 +111,11 @@ unknown glyphs ends with a hint.
    (also reported by the conversion as `unknown glyph U+XXXX`), with the glyph name the font gives it, its
    SMuFL name and description, where it is drawn (on a staff line or space, at a stem end, left of a
    notehead...) and a guess; then the lines it would take, by file and section.
-2. `--sheet s.pdf`: each of them in context, cropped from the source pages (vector, the glyph boxed in red).
+2. `--sheet s.pdf`: each of them in context, cropped from the source pages (vector), the glyph drawn over in
+   red from its outline. A glyph's text box is as tall as a line of the font (a flag's covers its whole note),
+   so what a glyph draws (its ink) is read from the font program embedded in the PDF (`fonts/outlines.py`,
+   with fontTools); its size (in staff spaces) is shown and helps the guesses (a flag is tall and narrow, a
+   notehead about a space high, a dot tiny).
 3. `--write`: append them to the data file as `[todo]` entries, pre-filled with the guess:
    `"U+E566" = { role = "ignored", value = "", ok = false, why = "..." }`. No character to type: check each
    on the sheet, set `role` and `value`, then `ok = true` (read from then on; `ok = false` entries are not).
@@ -114,11 +127,13 @@ unknown glyphs ends with a hint.
 
 For a PDF no font family reads, `ungrave-glyphs` gives a diagnosis instead: rasterized (bitmap glyphs,
 out of scope), which font holds the music (by geometry alone), whether the font's glyph names tell its
-characters (a name-based `decode`, as Emmentaler's: `fonts.names.make_decode`), whether it is a variant of a
-known layout (`--write` then makes a data file `extends`-ing that family), or an unknown font (a new family:
-`--write` creates its data file with every character as a `[todo]` entry; the steps to register it are
-printed). A font whose codes are renumbered by the PDF printer (codes 1, 2, 3... in order of use) can only be
-read per PDF.
+characters, whether it is a variant of a known layout, or an unknown font. In the last three cases `--wizard`
+makes the font a family of its own: it writes `src/ungrave/fonts/data/<font>.toml` with a `[font]` section
+(the font's name; the encoding and the program guessed from the font and the PDF's metadata, confirmed from a
+menu; `extends` the near family, or `smufl` for glyph names), then asks for the characters. `ungrave` then
+reads such PDFs with no Python added (`--write` does the same without questions, guesses marked to check).
+Data files are versioned: don't name private scores in them (the tool doesn't). A font whose codes are
+renumbered by the PDF printer (codes 1, 2, 3... in order of use) can only be read per PDF.
 
 ## Adding a backend
 

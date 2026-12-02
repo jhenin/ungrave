@@ -23,18 +23,31 @@ project. Output goes through music21. One backend per source program: `encore`, 
   there), `vector.profile(base, **changes)` makes one.
 - `src/ungrave/fonts/`: music font families (`maestro`, `opus`, `smufl`, `emmentaler`, `capella`), each a
   `FONT` profile holding only what follows from the font (glyph tables, `decode`, metrics, companion fonts).
+  A family may be a data file alone (`[font]` section: `names`, `encoding` unicode/symbol/glyph-names,
+  `program` whose habits, font settings; `fonts/generic.py`: `family_font`, `font_for`, `profile` = font
+  attributes `FONT_ATTRS` over the program's `PROFILE` or `vector.BASE`): smufl, maestro and capella are (their
+  modules only alias `FONT`); opus and emmentaler keep code (`fonts.CODE_PROGRAMS`). `fonts.families()` is the
+  one registry (code families + `tables.data_families()`), used by `identify` and `ungrave-glyphs`.
   `fonts.identify(doc)` names the family from the fonts' content alone (no metadata): a font with noteheads
-  made mostly (80%) of a family's symbols. Being phased in (plan: font-first detection; for now it runs
+  made mostly (80%) of a family's symbols; a family named by its font beats content-only ones, and a family
+  beats the one it `extends`. A family not in `FAMILY_BACKENDS` is read by the `generic` backend
+  (`src/ungrave/generic.py`, never claims by metadata; `-s generic`). Being phased in (plan: font-first detection; for now it runs
   beside `detect` and agrees with it on every test score).
 - Glyph tables are data: `src/ungrave/fonts/data/<family>.toml` (sections = roles, keys = decoded characters,
   "U+XXXX" for invisible ones), loaded by `fonts/tables.py` (`ROLES`/`SINGLES` registry, `load`, `known`,
   `role_of`; `extends` merges a family over another; `[todo]` entries count only with `ok = true`).
-  `fonts/data/smufl_names.json`: every SMuFL name/codepoint/description. `fonts/names.py`: glyph names in a
+  `[font]` is not merged through `extends` by `raw` (`font_section` inherits it, minus `names`); `tables.clear()`
+  empties every cache built on the files. `fonts/data/smufl_names.json`: every SMuFL name/codepoint/description. `fonts/outlines.py`: what a glyph draws (its
+  ink), from the embedded font program (TrueType glyf, CFF; fontTools) placed by `page.get_texttrace()` (glyph
+  ids): text boxes are line-height tall, so a flag's box covers its note. Tool only (`ungrave-glyphs`: `Occ.ink`,
+  shape hints `small`/`head-sized`/`tall`, glyphs drawn in red on the context sheet). `fonts/names.py`: glyph names in a
   PDF (/Differences, embedded programs via fontTools) and their meaning (SMuFL, Emmentaler, `make_decode`).
 - `src/ungrave/glyphs.py` (command `ungrave-glyphs` = `glyphs.main`; `scripts/glyphs.py` wraps it):
   development tool, not used by conversion: `survey` (every font character, role or UNKNOWN, name, geometry
   hints, guess), `snippet`, `context_sheet` (vector crops, numbered rows), `write_todo` (pre-filled `[todo]`
-  entries), `set_todo`, `wizard` (asks role/value per character, `ask`/`say` injectable for tests),
+  entries), `set_todo`, `wizard` (asks role/value per character, `ask`/`say` injectable for tests), `font_guess`/`ask_font`/
+  `set_font` (the wizard first makes an unread font a data family: [font] + its spaces as [ignored]; headers
+  never name the PDF), `defined` (characters already answered are skipped),
   `diagnose` (strategy for an unread font: rasterized / family / names / near / new-family / reencoded).
   `cli.py` prints `hint_unsupported` (the diagnosis) on UnsupportedPDF and `hint_warnings` after unknown
   glyphs (CLI only: `convert`'s messages and warnings are unchanged). Tests: `tests/test_glyphs.py`; private PDFs get a

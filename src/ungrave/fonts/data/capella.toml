@@ -1,5 +1,13 @@
 # Capella's music font (anonymous TrueType subsets): keys are its Latin-1 codes. Dynamics and fermatas are
-# letters of a text font (fonts/capella.py: TEXT_SYMBOLS). See fonts/tables.py for the sections.
+# letters of a text font ([font] TEXT_SYMBOLS). See fonts/tables.py for the sections.
+
+[font]  # a family of its own (see fonts/tables.py): anonymous subsets, recognised by content
+encoding = "unicode"
+program = "capella"
+music_fonts_by_heads = 3  # the subset names change per PDF: every font with noteheads is a music font
+TEXT_SYMBOLS = '^(?:[pfmszr]+|u)$'  # dynamics and fermatas are letters of a text font (u = fermata)
+TEXT_SYMBOL_MAP = { u = "U" }
+DOT_IN_BOX = [0.12, 0.035]  # the dot glyph's origin is at its note, the dot at the right of its box
 
 [notehead]  # 'black', 'half', 'whole', 'breve'
 "Â" = "black"

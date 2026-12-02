@@ -100,14 +100,30 @@ def path(family):
 
 
 @functools.lru_cache(maxsize=None)
-def raw(family):
-    """The family's file, merged over the one it `extends` (sections merged entry by entry)."""
+def own(family):
+    """The family's file as written (no `extends` merge)."""
     with open(path(family), 'rb') as f:
-        d = tomllib.load(f)
+        return tomllib.load(f)
+
+
+CACHES = []  # cached functions built on the files (fonts.generic adds its own)
+
+
+def clear():
+    """Forget the files read and what was built on them (after writing one, or changing DATA)."""
+    for f in [own, raw] + CACHES:
+        f.cache_clear()
+
+
+@functools.lru_cache(maxsize=None)
+def raw(family):
+    """The family's file, merged over the one it `extends` (sections merged entry by entry; [font] is
+    `font_section`'s business)."""
+    d = dict(own(family))
     base = d.pop('extends', None)
     if base is None:
         return d
-    out = {k: dict(v) if isinstance(v, dict) else v for k, v in raw(base).items()}
+    out = {k: dict(v) if isinstance(v, dict) else v for k, v in raw(base).items() if k != 'font'}
     for sec, v in d.items():
         if isinstance(v, dict) and isinstance(out.get(sec), dict):
             out[sec].update(v)
@@ -150,6 +166,53 @@ def load(family):
 def section(family, name):
     """Another section of a family's file (its own data), keys as characters."""
     return {char(k) if isinstance(k, str) else k: v for k, v in raw(family).get(name, {}).items()}
+
+
+# [font]: what makes a data file a font family of its own (read without Python: fonts/generic.py)
+FONT_KEYS = {
+    'names': "font names (subset prefix left out) that are this family; [] or absent: recognised by content",
+    'encoding': "how the PDF gives its characters: 'unicode' (as they are), 'symbol' (U+F000 + byte, or Mac "
+                "Roman text: decoded as Mac Roman), 'glyph-names' (read by the glyph names the PDF stores)",
+    'program': "whose drawing habits to read with: 'generic' or a backend (musescore, finale, sibelius, capella...)",
+    'extra_fonts': "other fonts whose glyphs are music symbols of this family",
+}
+# profile settings a [font] may give (vector.BASE explains each); lists are read as tuples
+FONT_SETTINGS = ('music_fonts_by_heads', 'TEXT_SYMBOLS', 'TEXT_SYMBOL_MAP', 'TEXT_SYMBOL_FONTS', 'DOT_IN_BOX',
+                 'BRACE_HEIGHT', 'TIME_DIGIT_DY', 'MET_FONTS')
+__doc__ += ("\n[font] (optional): the file is a font family of its own, read with no Python module:\n"
+            + ''.join(f"- {k}: {d}\n" for k, d in FONT_KEYS.items())
+            + f"- and any of {', '.join(FONT_SETTINGS)} (see vector.BASE)\n"
+              "A family `extends`-ing another takes its [font] settings, except `names`.\n")
+
+
+def font_section(family):
+    """The family's [font] settings, merged over those of the family it `extends` (`names` not inherited).
+    {} for a family whose files have none. Unknown keys are an error."""
+    d = own(family)
+    out = dict(font_section(d['extends'])) if 'extends' in d else {}
+    out.pop('names', None)
+    f = d.get('font', {})
+    bad = set(f) - set(FONT_KEYS) - set(FONT_SETTINGS)
+    if bad:
+        raise ValueError(f"{path(family)}: [font] {', '.join(sorted(bad))} not understood; known: "
+                         f"{', '.join(list(FONT_KEYS) + list(FONT_SETTINGS))}")
+    out.update(f)
+    return {k: tuple(v) if isinstance(v, list) else v for k, v in out.items()}
+
+
+def ancestors(family):
+    """The families `family` extends, nearest first."""
+    out = []
+    while family and path(family).exists():
+        family = own(family).get('extends')
+        if family:
+            out.append(family)
+    return out
+
+
+def data_families():
+    """The families defined by a data file with its own [font] section, by name."""
+    return sorted(p.stem for p in DATA.glob('*.toml') if 'font' in own(p.stem))
 
 
 # the role sets callers use (see `known`)

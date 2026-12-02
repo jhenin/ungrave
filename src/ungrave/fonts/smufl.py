@@ -1,14 +1,10 @@
 """SMuFL fonts (Leland, Bravura...): glyphs at their standard codepoints; metronome notes in the
-companion text font (e.g. LelandText)."""
-from .. import vector
-from . import tables
+companion text font (e.g. LelandText). Defined by its data file alone: fonts/data/smufl.toml."""
+from . import generic
 
-# the glyph tables: fonts/data/smufl.toml (module names kept for the backends that import them)
-_T = tables.load('smufl')
-NOTEHEADS, RESTS, ACCID, CLEFS = _T['NOTEHEADS'], _T['RESTS'], _T['ACCID'], _T['CLEFS']
-TIME_DIGITS, TIME_SYMBOLS, FLAGS, TUPLET_DIGITS = _T['TIME_DIGITS'], _T['TIME_SYMBOLS'], _T['FLAGS'], _T['TUPLET_DIGITS']
-ARTIC, DYN, MET_NOTES, IGNORED = _T['ARTIC'], _T['DYN'], _T['MET_NOTES'], _T['IGNORED']
-DOT, MET_DOT, ACC_PAREN = _T['DOT'], _T['MET_DOT'], _T['ACC_PAREN']
-
-
-FONT = vector.profile(**_T)
+FONT = generic.family_font('smufl')
+# (the tables under their old names, for the backends that import them)
+NOTEHEADS, RESTS, ACCID, CLEFS = FONT.NOTEHEADS, FONT.RESTS, FONT.ACCID, FONT.CLEFS
+TIME_DIGITS, TIME_SYMBOLS, FLAGS, TUPLET_DIGITS = FONT.TIME_DIGITS, FONT.TIME_SYMBOLS, FONT.FLAGS, FONT.TUPLET_DIGITS
+ARTIC, DYN, MET_NOTES, IGNORED = FONT.ARTIC, FONT.DYN, FONT.MET_NOTES, FONT.IGNORED
+DOT, MET_DOT, ACC_PAREN = FONT.DOT, FONT.MET_DOT, FONT.ACC_PAREN

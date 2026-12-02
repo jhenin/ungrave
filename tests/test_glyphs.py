@@ -15,6 +15,7 @@ PRIVATE = HERE / "private"
 SCHUTZ = HERE / "Schütz die mit Tränen.pdf"
 DOWLAND = HERE / "Dowland_lachrimae_antiquae_Flow_my_tears_a_5.pdf"
 MAGNUM = HERE / "IMSLP19716-PMLP46230-O_Magnum_Mysterium.pdf"
+DIXIT = HERE / "1.DixitDominus-RV595.pdf"
 # each readable test score's music font family, found by `diagnose` without metadata
 FAMILIES = {"Schütz die mit Tränen.pdf": "smufl", "Victoria.pdf": "maestro", "1.DixitDominus-RV595.pdf": "maestro",
             "Brahms-Neue_Liebeslieder-15.pdf": "opus", "Zum_schluss,_op.65_no.15_Brahms.pdf": "capella",
@@ -57,15 +58,110 @@ class TestTables(unittest.TestCase):
                     '"b" = { role = "rest", value = "1/2", ok = false, why = "" }\n'
                     '"c" = { role = "single", value = "dot", ok = true, why = "" }\n'
                     '"d" = { role = "ignored", value = "", ok = true, why = "" }\n')
-                tables.raw.cache_clear()
+                tables.clear()
                 t = tables.load("x")
             finally:
                 tables.DATA = old
-                tables.raw.cache_clear()
+                tables.clear()
         self.assertEqual(t["NOTEHEADS"], {"a": "black", "": "half"})
         self.assertNotIn("RESTS", t)
         self.assertEqual(t["DOT"], "c")
         self.assertEqual(t["IGNORED"], {"d"})
+
+
+class DataDir:
+    """A copy of the data files in a temporary directory, as `tables.DATA` (with `files`: name -> text added)."""
+    def __init__(self, **files):
+        self.files = files
+
+    def __enter__(self):
+        import shutil
+        from ungrave.fonts import tables
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = tables.DATA
+        d = pathlib.Path(self.tmp.name) / "data"
+        shutil.copytree(self.old, d)
+        for name, text in self.files.items():
+            (d / f"{name}.toml").write_text(text, encoding="utf-8")
+        tables.DATA = d
+        tables.clear()
+        return d
+
+    def __exit__(self, *exc):
+        from ungrave.fonts import tables
+        tables.DATA = self.old
+        tables.clear()
+        self.tmp.cleanup()
+
+
+class TestDataFamily(unittest.TestCase):
+    """A font family defined by a data file alone ([font] section)."""
+
+    def test_migrated(self):
+        # smufl, maestro and capella are data families; the symbol encoding decodes U+F000 + byte as Mac Roman
+        from ungrave.fonts import capella, generic, maestro, tables
+        self.assertTrue({"smufl", "maestro", "capella"} <= set(tables.data_families()))
+        self.assertEqual(maestro.decode(chr(0xF0CF)), "œ")
+        self.assertEqual(capella.FONT.DOT_IN_BOX, (0.12, 0.035))
+        self.assertEqual(generic.program("maestro"), "finale")
+        self.assertEqual(generic.program("opus"), "sibelius")
+
+    def test_settings_checked(self):
+        from ungrave.fonts import generic
+        with DataDir(x='[font]\nnames = ["X"]\ncolour = "red"\n'):
+            with self.assertRaisesRegex(ValueError, "colour"):
+                generic.family_font("x")
+        with DataDir(x='[font]\nencoding = "ebcdic"\n'):
+            with self.assertRaisesRegex(ValueError, "ebcdic"):
+                generic.family_font("x")
+
+    def test_inherits_settings_not_names(self):
+        from ungrave.fonts import generic, tables
+        with DataDir(x='extends = "capella"\n[font]\nnames = ["capella3Regular"]\n'):
+            f = tables.font_section("x")
+            self.assertEqual((f["names"], f["program"], f["music_fonts_by_heads"]), (("capella3Regular",), "capella", 3))
+            self.assertEqual(generic.family_font("x").DOT_IN_BOX, (0.12, 0.035))
+            self.assertNotIn("names", tables.font_section("capella"))
+
+    @unittest.skipUnless(SCHUTZ.exists(), "test score not present")
+    def test_generic_backend(self):
+        # a family named by its font beats the one recognised by content (and the one it extends); read with the
+        # habits its [font] names, the generic backend gives exactly the musescore backend's output
+        import pymupdf
+        import ungrave
+        from ungrave import fonts
+        norm = lambda t: re.sub(r'"P[0-9a-f]{32}"', '"P"', re.sub(r"encoding-date>[^<]*", "", t))
+        with tempfile.TemporaryDirectory() as out:
+            ref = pathlib.Path(out) / "ref.musicxml"
+            ungrave.convert(str(SCHUTZ), str(ref), source="musescore")
+            with DataDir(x='extends = "smufl"\n[font]\nnames = ["Leland"]\nprogram = "musescore"\n'):
+                self.assertEqual(fonts.identify(pymupdf.open(str(SCHUTZ))), "x")
+                self.assertEqual(ungrave.detect_why(str(SCHUTZ)), ("musescore", None))  # (metadata first)
+                got = pathlib.Path(out) / "got.musicxml"
+                ungrave.convert(str(SCHUTZ), str(got), source="generic")
+            self.assertEqual(norm(got.read_text()), norm(ref.read_text()))
+
+    def test_wizard_font(self):
+        # the wizard's [font] step: guesses confirmed or changed from menus, written before the other sections
+        from ungrave import glyphs
+        from ungrave.fonts import generic, tables
+        settings = {"names": ["Foo"], "encoding": "unicode", "program": "generic"}
+        answers = iter(["2", "5"])
+        got = glyphs.ask_font(settings, lambda _: next(answers), lambda _: None)
+        self.assertEqual((got["encoding"], got["program"]), ("symbol", "capella"))
+        with DataDir() as d:
+            path = d / "foo.toml"
+            path.write_text('# glyph tables for the font Foo (from secret.pdf): see fonts/tables.py\n\n[notehead]\n'
+                            '"œ" = "black"\n', encoding="utf-8")
+            self.assertTrue(glyphs.set_font(path, got, ignored=[" "]))
+            self.assertFalse(glyphs.set_font(path, got))  # (once)
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("secret", text)
+            self.assertLess(text.index("[font]"), text.index("[notehead]"))
+            self.assertIn("foo", tables.data_families())
+            fnt = generic.family_font("foo")
+            self.assertEqual(fnt.decode(chr(0xF0CF)), "œ")
+            self.assertEqual(fnt.IGNORED, {" "})
 
 
 @unittest.skipUnless(SCHUTZ.exists(), "test score not present")
@@ -97,6 +193,48 @@ class TestSurvey(unittest.TestCase):
             self.assertTrue(sheet.stat().st_size > 1000)
 
 
+@unittest.skipUnless(DIXIT.exists(), "test score not present")
+class TestInk(unittest.TestCase):
+    """Glyph outlines from the embedded font programs: what a glyph draws, not its line-height text box."""
+
+    @classmethod
+    def setUpClass(cls):
+        from ungrave import glyphs, vector
+        try:
+            import fontTools  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest("fontTools not installed")
+        # (no tables: every character is guessed from where it is drawn and its shape)
+        cls.sv = glyphs.survey(str(DIXIT), [1, 2, 3], fnt=vector.BASE)
+        cls.chars = {c.raw: c for f in cls.sv.fonts.values() for c in f.chars.values() if f.name == "F1"}
+
+    def test_shapes(self):
+        head, flag = self.chars[chr(0xF0CF)], self.chars[chr(0xF06A)]
+        w, h = head.ink_size()
+        self.assertTrue(1.1 < w < 1.5 and 0.8 < h < 1.2, (w, h))
+        self.assertGreater(flag.ink_size()[1], 2.5)  # (its text box is as tall as a line of the font)
+        self.assertGreater(head.share("head-sized"), 0.9)
+        self.assertGreater(flag.share("tall"), 0.9)
+
+    def test_guesses(self):
+        # flags and noteheads both sit at stem ends on the grid: their ink tells them apart
+        self.assertEqual(self.chars[chr(0xF0CF)].guess[0], "notehead")
+        self.assertEqual(self.chars[chr(0xF06A)].guess[0], "flag")
+        self.assertEqual(self.chars[chr(0xF04A)].guess[0], "flag")
+
+    def test_sheet_draws_glyphs(self):
+        # the glyph is drawn over in red from its outline
+        from ungrave import glyphs
+        import pymupdf
+        with tempfile.TemporaryDirectory() as d:
+            out = pathlib.Path(d) / "s.pdf"
+            glyphs.context_sheet(self.sv, str(out), [self.chars[chr(0xF06A)]])
+            fills = [p for p in pymupdf.open(str(out))[0].get_drawings() if p.get("fill") and p["fill"][0] > 0.8
+                     and p["fill"][1] < 0.1]
+        self.assertGreaterEqual(len(fills), 1)
+        self.assertTrue(any(it[0] == "c" for p in fills for it in p["items"]))
+
+
 @unittest.skipUnless(DOWLAND.exists(), "test score not present")
 class TestWizard(unittest.TestCase):
     def test_answers(self):
@@ -115,11 +253,11 @@ class TestWizard(unittest.TestCase):
             old = tables.DATA
             try:
                 tables.DATA = pathlib.Path(d)
-                tables.raw.cache_clear()
+                tables.clear()
                 t = tables.load("dowland")
             finally:
                 tables.DATA = old
-                tables.raw.cache_clear()
+                tables.clear()
         self.assertEqual((res["done"], res["later"]), (2, 1))
         self.assertEqual(t["NOTEHEADS"], {chars[0].decoded: "black"})
         self.assertEqual(t["RESTS"], {chars[1].decoded: 2})  # (4 = quarter, then back: 3 = half)

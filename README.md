@@ -83,7 +83,8 @@ music font ungrave doesn't know yet. The command `ungrave-glyphs score.pdf` (ins
 at the PDF's fonts in detail. It shows the symbols ungrave doesn't know, with a guess for each, and
 `--sheet symbols.pdf` shows each of them in place in the score. With a development install,
 `ungrave-glyphs score.pdf --wizard` goes through those symbols one by one and records your answers in
-ungrave's glyph tables.
+ungrave's glyph tables; for a music font ungrave doesn't know at all, it first asks a couple of questions about
+the font, and ungrave then reads it with no programming.
 
 ## What is converted
 

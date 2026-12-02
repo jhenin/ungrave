@@ -1,0 +1,42 @@
+# glyph tables for NWC2STDA: see fonts/tables.py
+
+[font]
+names = ["NWC2STDA"]
+encoding = "unicode"
+program = "generic"
+
+[ignored]  # spaces of the font: nothing to read
+chars = ["U+0020"]
+
+# To complete: check each guess (`ungrave-glyphs <pdf> --sheet s.pdf` shows them, `--wizard` asks),
+# set role and value, then ok = true; entries with ok = false are not read. Roles and their values:
+#   notehead        'black', 'half', 'whole', 'breve'
+#   rest            duration in quarters: 1, "1/2", 4 (whole), 8 (breve)
+#   accidental      alteration in semitones: -1 flat, 0 natural, 1 sharp, 2, -2
+#   clef            'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position)
+#   time_digit      the digit's value
+#   time_symbol     [beats, beat type, symbol]: [4, 4, "common"]
+#   flag            number of beams it stands for: 1 eighth, 2 sixteenth...
+#   tuplet_digit    the digit's value
+#   articulation    'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', 'fermata-below', 'breath'
+#   dynamic         the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)
+#   metronome_note  note value of a metronome mark: 'quarter', 'half', 'eighth'...
+#   single          value: dot, met_dot, acc_paren, clef8, time_plus, brace, bracket_ends, dyn_extra
+#   ignored         understood, nothing to read
+[todo]
+"k" = { role = "notehead", value = "black", ok = true, why = "443x, p1 x249 y144, font NWC2STDA; in staff 86%, on grid 100%, stem end 100%" }
+"j" = { role = "notehead", value = "half", ok = true, why = "200x, p1 x177 y148, font NWC2STDA; in staff 90%, on grid 100%, stem end 100%" }
+"z" = { role = "single", value = "dot", ok = true, why = "55x, p1 x255 y234, font NWC2STDA; in staff 76%, on grid 100%, small 100%" }
+"n" = { role = "rest", value = 1, ok = true, why = "45x, p1 x165 y374, font NWC2STDA; in staff 100%, on grid 100% (or a stemless notehead: whole, breve)" }
+"d" = { role = "accidental", value = 1, ok = true, why = "38x, p1 x171 y148, font NWC2STDA; in staff 89%, on grid 100%, left of head 45% (or a stemless notehead: whole, breve)" }
+"‡" = { role = "flag", value = 1, ok = true, why = "35x, p1 x107 y386, font NWC2STDA; below 74%, on grid 100%, stem end 100%, tall 100%, ink 0.8 x 2.2 sp" }
+"‚" = { role = "flag", value = 1, ok = true, why = "35x, p1 x112 y416, font NWC2STDA; in staff 100%, on grid 100% (or a stemless notehead: whole, breve)" }
+"a" = { role = "clef", value = "treble", ok = true, why = "27x, p1 x79 y152, font NWC2STDA; in staff 100%, on grid 100%, staff start 100% (or key signature / time digit)" }
+"i" = { role = "notehead", value = "whole", ok = true, why = "12x, p1 x108 y146, font NWC2STDA; in staff 92%, on grid 100% (or a stemless notehead: whole, breve)" }
+"M" = { role = "single", value = "clef8", ok = true, why = "9x, p1 x84 y254, font NWC2STDA; below 100%, on grid 100%, staff start 100%, small 100% (or dynamic)" }
+"b" = { role = "clef", value = "bass", ok = true, why = "9x, p1 x79 y289, font NWC2STDA; in staff 100%, on grid 100%, staff start 100% (or key signature / time digit)" }
+"m" = { role = "rest", value = 4, ok = true, why = "9x, p1 x500 y740, font NWC2STDA; in staff 100%, on grid 100% (or a stemless notehead: whole, breve)" }
+"e" = { role = "accidental", value = 0, ok = true, why = "5x, p1 x465 y457, font NWC2STDA; in staff 80%, on grid 100%, left of head 60%" }
+"l" = { role = "rest", value = 2, ok = true, why = "5x, p1 x529 y691, font NWC2STDA; in staff 100%, on grid 100% (or a stemless notehead: whole, breve)" }
+"D" = { role = "time_symbol", value = [4, 4, "common"], ok = true, why = "4x, p1 x93 y148, font NWC2STDA; in staff 100%, on grid 100% (or a stemless notehead: whole, breve)" }
+"ƒ" = { role = "flag", value = 2, ok = true, why = "1x, p2 x147 y150, font NWC2STDA; in staff 100%" }
