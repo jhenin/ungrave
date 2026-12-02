@@ -399,7 +399,8 @@ def build(systems_all, log, nparts=4):
 def measured_symbols(parts):
     """A time symbol (C, cut C) whose measures hold twice its usual length in every part, through a run of
     measures under it, means that length (an early-music edition: cut C over a breve per measure, 4/2): the
-    measures' meter becomes it, the symbol is kept. Judged on the measures with music (most of them, 75%)."""
+    measures' meter becomes it, the symbol is kept. Judged on each part's measures with music: most of them
+    (60%) hold twice the length, far more (3x) than hold the usual one."""
     def fullest(m):
         tot = collections.defaultdict(F)
         for k, _, o in m['events']:
@@ -417,9 +418,11 @@ def measured_symbols(parts):
             continue
         if met and len(met) > 2 and met[2] in ('cut', 'common'):
             nominal = F(met[0] * 4, met[1])
-            lens = [max(fullest(ms[k]) for ms in parts) for k in range(mi, run)]
+            # (each part's measures: a misreading in one part doesn't hide what the others hold)
+            lens = [fullest(ms[k]) for k in range(mi, run) for ms in parts]
             lens = [x for x in lens if x]
-            if len(lens) >= 2 and sum(1 for x in lens if x == 2 * nominal) >= 0.75 * len(lens):
+            double = sum(1 for x in lens if x == 2 * nominal)
+            if len(lens) >= 2 and double >= 0.6 * len(lens) and double > 3 * sum(1 for x in lens if x == nominal):
                 new = (int(nominal), 2)  # (twice the length, in half notes)
                 for ms in parts:
                     for k in range(mi, run):

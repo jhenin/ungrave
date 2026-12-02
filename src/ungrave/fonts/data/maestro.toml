@@ -4,6 +4,7 @@
 [font]  # a family of its own (see fonts/tables.py): a symbol font, recognised by content
 encoding = "symbol"  # U+F000 + byte (or Mac Roman text): the keys below are Mac Roman characters
 program = "finale"
+extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this layout: a score may mix them
 
 [notehead]  # 'black', 'half', 'whole', 'breve'
 "œ" = "black"  # byte 0xCF

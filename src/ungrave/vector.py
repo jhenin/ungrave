@@ -822,7 +822,7 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 if cover:
                     thick_brackets.append(dict(symbol='square', staves=cover, barthrough=through_(cover)))
         sysdata = []
-        sys_barls = barls + tick_barlines(system, barls, sp)
+        sys_barls = barls + tick_barlines(system, barls, sp, stems)
         sys_barls += missing_barlines(system, sys_barls, sp)
         for pi, st in enumerate(system):
             gs = sorted(by_staff[id(st)], key=lambda g: g.x)
@@ -1184,7 +1184,7 @@ def staff_barlines(st, barls, sp):
     return [v for v in barls if v[1] <= st.top + 0.2 * sp and v[2] >= st.yb - 0.2 * sp and st.x0 + 0.5 < v[0] <= st.x1 + 0.5]
 
 
-def tick_barlines(system, barls, sp):
+def tick_barlines(system, barls, sp, thin=()):
     """Barlines of early-music editions that don't cross the staves: short ones (tick or short styles: a stroke
     of barline width shorter than the staff, within it or across its top line, at the same x on every staff of
     the system) and ones between the staves (Mensurstriche, across every gap). Returned as verticals over
@@ -1197,17 +1197,30 @@ def tick_barlines(system, barls, sp):
     for v in xs[0]:
         if all(any(abs(v[0] - w[0]) < 0.5 for w in o) for o in xs[1:]):
             out += [(v[0], st.top, st.yb, v[3]) for st in system]
-    # barlines between the staves (Mensurstriche): a stroke across each gap of the system, from one staff's
-    # bottom line to the next one's top line without entering either, at the same x in every gap
+    # barlines between the staves (Mensurstriche): a stroke across a gap, from one staff's bottom line to the
+    # next one's top line (as thin as a stem, Capella: `thin`), at the same x in consecutive gaps (two at
+    # least, or the only gap): a barline of each staff around them (a continuo staff below may have its own)
     def gap(a, b):
-        return [v for v in barls if v[1] < a.yb + 0.5 * sp and v[2] > b.top - 0.5 * sp
-                and v[1] > a.yb - 1.5 * sp and v[2] < b.top + 1.5 * sp and a.x0 + 0.5 < v[0] <= a.x1 + 0.5]
-    if len(system) > 1:
-        gs_ = [gap(a, b) for a, b in zip(system, system[1:])]
-        for v in gs_[0]:
-            if all(any(abs(v[0] - w[0]) < 0.5 for w in o) for o in gs_[1:]) \
-                    and not any(abs(v[0] - w[0]) < 0.5 for w in out):
-                out += [(v[0], st.top, st.yb, v[3]) for st in system]
+        return [v for v in list(barls) + list(thin) if abs(v[1] - a.yb) < 0.5 * sp and abs(v[2] - b.top) < 0.5 * sp
+                and a.x0 + 0.5 < v[0] <= a.x1 + 0.5]
+    gaps = [gap(a, b) for a, b in zip(system, system[1:])]
+    done = [w[0] for w in out]
+    for v in sorted({round(v[0], 1): v for g in gaps for v in g}.values()):
+        if any(abs(v[0] - x) < 0.5 for x in done):
+            continue
+        done.append(v[0])
+        has = [any(abs(v[0] - w[0]) < 0.5 for w in g) for g in gaps]
+        i = 0
+        while i < len(has):
+            if not has[i]:
+                i += 1
+                continue
+            j = i
+            while j < len(has) and has[j]:
+                j += 1
+            if j - i >= 2 or len(has) == 1:
+                out += [(v[0], st.top, st.yb, v[3]) for st in system[i:j + 1]]
+            i = j
     return out
 
 
@@ -1264,6 +1277,19 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
             if any(g.y < st.center for g in ds) and any(g.y > st.center for g in ds):
                 repeats.setdefault(c[-1][0], set()).add(side)
                 rdots.update(id(g) for g in ds)
+    # a dotted barline (LilyPond's `\bar ";"`, splitting a long measure of early music): a column of three dots or
+    # more at one x inside the staff, a space apart, not each with a notehead just left of it (the dots of a
+    # dotted chord are). Not augmentation dots; not a measure's end.
+    dotted = []
+    heads_ = [g for g in gs if g.c in fnt.NOTEHEADS]
+    for g in gs:
+        if g.c == fnt.DOT and id(g) not in rdots and st.top - 0.5 * sp < g.y < st.yb + 0.5 * sp:
+            col = [h for h in gs if h.c == fnt.DOT and abs(h.x - g.x) < 0.3 and st.top - 0.5 * sp < h.y < st.yb + 0.5 * sp]
+            if len(col) >= 3 and max(h.y for h in col) - min(h.y for h in col) > 1.5 * sp and not all(
+                    any(0 < d.x - n.x < 3 * sp and abs(d.y - n.y) < 0.75 * sp for n in heads_) for d in col):
+                rdots.update(id(h) for h in col)
+                if not dotted or abs(dotted[-1] - g.x) > 0.3:
+                    dotted.append(g.x)
     if rdots:
         gs = [g for g in gs if id(g) not in rdots]
     # clef
@@ -1616,7 +1642,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
     unknown = collections.Counter((f"U+{ord(g.c):04X}" if len(g.c) == 1 else repr(g.c)) for g in gs if g.c not in known)
     for c, n in sorted(unknown.items()):
         log(f"{where}: unknown glyph {c} x{n} not read")
-    return dict(bars=bars, barstyles=barstyles, repeats=repeats, chords=chords, rests=rests, times=times, keychanges=keychanges,
+    return dict(bars=bars, barstyles=barstyles, repeats=repeats, dotted=sorted(dotted), chords=chords, rests=rests, times=times, keychanges=keychanges,
                 time_on_change=True)
 
 
@@ -1931,7 +1957,8 @@ def link_hyphens(parts):
 def read_header(first_page_info, width):
     """Title (largest text, several lines joined), subtitle (other centred text), composer (right
     column), lyricist (left column) from the text above the first system of page 1."""
-    hdr = sorted(first_page_info, key=lambda t: t['y'])
+    # (a line of digits alone is the page number: an edition's page "91" over the composer's line)
+    hdr = sorted((t for t in first_page_info if not t['text'].strip().isdigit()), key=lambda t: t['y'])
     info = {}
     if not hdr:
         return info
