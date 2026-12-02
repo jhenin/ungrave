@@ -4,6 +4,7 @@
 names = ["NWC2STDA"]
 encoding = "unicode"
 program = "generic"
+TIME_SYMBOL_DY = 1.0  # measured by ungrave-glyphs
 
 [ignored]  # spaces of the font: nothing to read
 chars = ["U+0020"]
@@ -35,8 +36,8 @@ chars = ["U+0020"]
 "i" = { role = "notehead", value = "whole", ok = true, why = "12x, p1 x108 y146, font NWC2STDA; in staff 92%, on grid 100% (or a stemless notehead: whole, breve)" }
 "M" = { role = "single", value = "clef8", ok = true, why = "9x, p1 x84 y254, font NWC2STDA; below 100%, on grid 100%, staff start 100%, small 100% (or dynamic)" }
 "b" = { role = "clef", value = "bass", ok = true, why = "9x, p1 x79 y289, font NWC2STDA; in staff 100%, on grid 100%, staff start 100% (or key signature / time digit)" }
-"m" = { role = "rest", value = 4, ok = true, why = "9x, p1 x500 y740, font NWC2STDA; in staff 100%, on grid 100% (or a stemless notehead: whole, breve)" }
+"m" = { role = "rest", value = 2, ok = true, why = "9x, p1 x500 y740, font NWC2STDA; in staff 100%, on grid 100%, sits 100%, ink 1.7 x 0.5 sp (sits on a line: a half rest)" }
 "e" = { role = "accidental", value = 0, ok = true, why = "5x, p1 x465 y457, font NWC2STDA; in staff 80%, on grid 100%, left of head 60%" }
-"l" = { role = "rest", value = 2, ok = true, why = "5x, p1 x529 y691, font NWC2STDA; in staff 100%, on grid 100% (or a stemless notehead: whole, breve)" }
+"l" = { role = "rest", value = 4, ok = true, why = "5x, p1 x529 y691, font NWC2STDA; in staff 100%, on grid 100%, hangs 100%, ink 1.7 x 0.5 sp (hangs from a line: a whole rest)" }
 "D" = { role = "time_symbol", value = [4, 4, "common"], ok = true, why = "4x, p1 x93 y148, font NWC2STDA; in staff 100%, on grid 100% (or a stemless notehead: whole, breve)" }
 "ƒ" = { role = "flag", value = 2, ok = true, why = "1x, p2 x147 y150, font NWC2STDA; in staff 100%" }
