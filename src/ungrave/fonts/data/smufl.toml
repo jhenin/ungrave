@@ -75,7 +75,7 @@ program = "musescore"
 "U+E888" = 8  # tuplet8
 "U+E889" = 9  # tuplet9
 
-[articulation]  # 'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', 'fermata-below', 'breath'
+[articulation]  # 'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', 'fermata-below', 'breath'; ornaments: 'trill', 'mordent', 'inverted-mordent', 'turn', 'inverted-turn'
 "U+E4A0" = "accent"  # articAccentAbove
 "U+E4A1" = "accent"  # articAccentBelow
 "U+E4A2" = "staccato"  # articStaccatoAbove
@@ -90,6 +90,11 @@ program = "musescore"
 "U+E4C1" = "fermata-below"  # fermataBelow
 "U+E4CE" = "breath"  # breathMarkComma
 "U+E4CF" = "breath"  # breathMarkTick
+"U+E566" = "trill"  # ornamentTrill
+"U+E56D" = "mordent"  # ornamentMordent
+"U+E56C" = "inverted-mordent"  # ornamentShortTrill
+"U+E567" = "turn"  # ornamentTurn
+"U+E568" = "inverted-turn"  # ornamentTurnInverted
 
 [dynamic]  # the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)
 "U+E520" = "p"  # dynamicPiano

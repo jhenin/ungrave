@@ -53,6 +53,11 @@
 "scripts.ufermata" = "U+E4C0"  # fermataAbove
 "scripts.dfermata" = "U+E4C1"  # fermataBelow
 "scripts.rcomma" = "U+E4CE"  # breathMarkComma
+"scripts.trill" = "U+E566"  # ornamentTrill
+"scripts.mordent" = "U+E56D"  # ornamentMordent
+"scripts.prall" = "U+E56C"  # ornamentShortTrill (inverted mordent)
+"scripts.turn" = "U+E567"  # ornamentTurn
+"scripts.reverseturn" = "U+E568"  # ornamentTurnInverted
 "f" = "U+E522"  # dynamicForte
 "m" = "U+E521"  # dynamicMezzo
 "p" = "U+E520"  # dynamicPiano

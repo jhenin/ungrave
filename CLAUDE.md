@@ -43,7 +43,10 @@ project. Output goes through music21. One backend per source program: `encore`, 
   shape hints `small`/`head-sized`/`tall`/`hollow` (two contours)/`hangs`/`sits` (flat rest on a line), value
   guesses (black/half heads, whole/half rests), glyphs drawn in red on the context sheet; `glyphs.conventions`
   measures font settings from the ink (`CONVENTIONS`: TIME_SYMBOL_DY, TIME_DIGIT_DY), written to [font] by
-  `--write`/`--wizard`; `glyphs.doubts`: recorded meanings the shapes contradict, asked again by the wizard). `fonts/names.py`: glyph names in a
+  `--write`/`--wizard`; `glyphs.doubts`: recorded meanings the shapes contradict, asked again by the wizard). Glyph names no table
+  maps (`<name>`): `names.smufl_candidates` (SMuFL names with the same words, common notation first) gives the
+  guess, and the wizard records the chosen glyph in `[names]` (`set_name`: emmentaler.toml for LilyPond, else
+  the family's file), then asks the role only if the profile doesn't read it. `fonts/names.py`: glyph names in a
   PDF (/Differences, embedded programs via fontTools) and their meaning (SMuFL, Emmentaler, `make_decode`).
 - `src/ungrave/glyphs.py` (command `ungrave-glyphs` = `glyphs.main`; `scripts/glyphs.py` wraps it):
   development tool, not used by conversion: `survey` (every font character, role or UNKNOWN, name, geometry
@@ -499,6 +502,10 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
   (`Note.ficta`: not carried through the measure). Written as an ordinary `<accidental>` (music21 doesn't
   write `<accidental-mark>`).
 - Ligature brackets (square brackets over notes) are not read.
+- A staff may be left blank (no rest) in a system's last measure while the others play: `build` keeps that
+  measure as an invisible measure rest. Only a space after the last barline that is blank in every staff is a
+  cautionary key/time area (no measure). Dropping it had shifted that part's measures, and with them its
+  breaks, so every later system was rendered with an extra one-measure system.
 
 ## music21 gotchas
 
@@ -530,6 +537,10 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
 - Ties are per note within chords, and a tied-over note keeps the accidental of the note it is tied from.
   But an arc to a note on the same staff position with a printed accidental giving another pitch is a
   slur, not a tie (`untie_pitch_changes`, run at the start of `to_music21`).
+- Ornaments are articulation values of the tables (`trill`, `mordent`, `inverted-mordent`, `turn`,
+  `inverted-turn`; `common.ORNAMENTS` -> music21 expressions). They are added after `makeAccidentals`
+  (`sc.pending_ornaments`, in `write_musicxml`): music21 would resolve the auxiliary note, print its accidental as
+  an `<accidental-mark>` the source doesn't show, and count it in the measure.
 - music21's `Fermata()` defaults to `type="inverted"` (below the note): set the type from the glyph
   (articulation `'fermata'` = upright, `'fermata-below'` = inverted).
 - Voices: chords/rests carry a `voice` (`common.voice_of`); a measure with several becomes music21 Voices.

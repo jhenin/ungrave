@@ -50,6 +50,11 @@ class Glyph:
         return f"{self.c}@({self.x:.1f},{self.y:.1f})"
 
 
+# ornament (articulation value of the glyph tables) -> music21 expression (MusicXML <ornaments>)
+ORNAMENTS = {'trill': 'Trill', 'mordent': 'Mordent', 'inverted-mordent': 'InvertedMordent', 'turn': 'Turn',
+             'inverted-turn': 'InvertedTurn'}
+
+
 class Beam:
     """Filled beam polygon (possibly slanted)."""
 
@@ -313,7 +318,18 @@ def build(systems_all, log, nparts=4):
     parts = [[] for _ in range(nparts)]
     curkey = [0] * nparts
     times = [None] * nparts  # current time signature of each part
+    def last_empty(sd):
+        # nothing between the staff's last two barlines
+        bars = sd['bars']
+        if len(bars) < 2:
+            return False
+        a, b = bars[-2], bars[-1]
+        return not any(a - 1 <= x < b - 1 for x in [ch[0].x for ch in sd['chords']] + [r['x'] for r in sd['rests']])
+
     for sysdata in systems_all:
+        # an empty space after the last barline is a measure only if another staff has music there (a part
+        # resting without a printed rest); empty in every staff it is a cautionary key/time area
+        trailing = all(last_empty(sd) for sd in sysdata)
         for pi_, sd in enumerate(sysdata):
             pi = sd.get('part', pi_)
             st = sd['staff']
@@ -337,7 +353,10 @@ def build(systems_all, log, nparts=4):
                     time = times[pi] = (ts[0][1], ts[0][2]) + tuple(ts[0][3:])
                 ev = sorted([it for it in items if a - 1 <= it[1] < b - 1], key=lambda it: it[1])
                 if not ev and mi == len(starts) - 1 and mi > 0:
-                    continue  # empty space after the last barline (e.g. cautionary key/time change)
+                    if trailing:
+                        continue  # empty space after the last barline (e.g. cautionary key/time change)
+                    # a measure left blank while other staves play (LilyPond): an invisible measure rest
+                    ev = [('r', a + 0.5, dict(x=a + 0.5, y=0, dur=F(0), glyph='blank', invisible=True))]
                 reps = sd.get('repeats', {})
                 if not ev and mi == 0 and 'forward' in reps.get(b, ()):
                     continue  # a start-repeat barline after the clef and key: not a measure
@@ -541,6 +560,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     sc = stream.Score()
     sc.metadata = metadata.Metadata(title=title)
     dash_texts = []  # ((part, measure, offset), text) of the dashed lines
+    ornaments = []  # (note, music21 ornament): added after the accidentals are made
     open_endings = set()  # (measure number, ending numbers) of endings without a hook at their end
     # an upbeat: the first measure is short in every part (and not empty) -> measure 0, implicit
     def first_len(ms):
@@ -712,6 +732,8 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                             n.duration = tuplet_duration(dur, obj['tuplet'])
                         if only_rest and not (pickup and mn == 1):
                             n.fullMeasure = True
+                        if obj.get('invisible'):
+                            n.style.hideObjectOnPrint = True
                         if obj.get('fermata'):
                             fe = expressions.Fermata()
                             fe.type = 'upright' if obj['fermata'] == 'fermata' else 'inverted'
@@ -766,6 +788,10 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                                 fe = expressions.Fermata()
                                 fe.type = 'upright' if a == 'fermata' else 'inverted'
                                 n.expressions.append(fe)
+                            elif a in ORNAMENTS:
+                                # (added after makeAccidentals: music21 would print the accidental of the
+                                # ornament's auxiliary note, a guess the source doesn't show, and count it)
+                                ornaments.append((n, getattr(expressions, ORNAMENTS[a])()))
                         for typ, direction in h.beam_types:
                             n.beams.append(typ, direction)
                         for v, (t, sy) in sorted(h.lyrics.items()):
@@ -896,6 +922,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
         sc.insert(0, sg)
     # texts of the dashed lines in the order their starts appear in the file (see write_musicxml)
     sc.dash_texts = [t for _, t in sorted(dash_texts, key=lambda d: d[0])]
+    sc.pending_ornaments = ornaments  # (added by write_musicxml after the accidentals)
     sc.open_endings = open_endings
     return sc
 
@@ -994,6 +1021,9 @@ def write_musicxml(sc, dst, info, log, page=None):
     from music21.stream import makeNotation
     for p in sc.parts:
         p.makeAccidentals(inPlace=True, cautionaryNotImmediateRepeat=False)
+    for n, orn in getattr(sc, 'pending_ornaments', ()):
+        n.expressions.append(orn)
+    for p in sc.parts:
         for M in p.getElementsByClass('Measure'):
             # (per voice: music21 doesn't look inside a measure's voices)
             for v in (M.voices or [M]):

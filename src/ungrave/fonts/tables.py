@@ -41,7 +41,8 @@ ROLES = {
     'flag': ('FLAGS', int, "number of beams it stands for: 1 eighth, 2 sixteenth..."),
     'tuplet_digit': ('TUPLET_DIGITS', int, "the digit's value"),
     'articulation': ('ARTIC', str, "'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', "
-                                   "'fermata-below', 'breath'"),
+                                   "'fermata-below', 'breath'; ornaments: 'trill', 'mordent', 'inverted-mordent', "
+                                   "'turn', 'inverted-turn'"),
     'dynamic': ('DYN', str, "the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)"),
     'metronome_note': ('MET_NOTES', str, "note value of a metronome mark: 'quarter', 'half', 'eighth'..."),
 }

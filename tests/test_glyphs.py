@@ -340,6 +340,59 @@ class TestVectorRules(unittest.TestCase):
         self.assertEqual(vector.missing_barlines(staves, barls, 4), [(100, 80, 96, 0.6)])
         self.assertEqual(vector.missing_barlines(staves[:2], barls[:1], 4), [])
 
+    def test_blank_last_measure(self):
+        # a staff left blank after its last barline while another staff plays there keeps that measure
+        # (an invisible measure rest); blank in every staff, it is a cautionary area and no measure
+        import types
+        from fractions import Fraction as F
+        from ungrave import common
+
+        def staff(xs, bars):
+            st = types.SimpleNamespace(x0=0, x1=bars[-1], top=0, yb=16, key=0, clef='G', clef_at=lambda x: 'G')
+            return dict(staff=st, bars=bars, chords=[], rests=[dict(x=x, y=8, dur=F(4), glyph='w') for x in xs],
+                        times=[(1, 4, 4)], hairpins=[], dyn=[], words=[], keychanges=[], page=1, sysno=1)
+        parts = common.build([[staff((25, 75, 125), [50, 100, 150]), staff((25, 75), [50, 100, 150])]], print, 2)
+        self.assertEqual([len(ms) for ms in parts], [3, 3])
+        self.assertTrue(parts[1][2]['events'][0][2]['invisible'])
+        parts = common.build([[staff((25, 75), [50, 100, 150]), staff((25, 75), [50, 100, 150])]], print, 2)
+        self.assertEqual([len(ms) for ms in parts], [2, 2])
+
+
+class TestNames(unittest.TestCase):
+    """Glyph names no table maps: matched to SMuFL glyphs by name, recorded by the wizard."""
+
+    def test_candidates(self):
+        from ungrave.fonts import names
+        best = {n: names.smufl_candidates(n, 1)[0][0] for n in ("scripts.mordent", "scripts.trill", "scripts.turn",
+                                                                  "scripts.segno")}
+        self.assertEqual(best, {"scripts.mordent": "ornamentMordent", "scripts.trill": "ornamentTrill",
+                                "scripts.turn": "ornamentTurn", "scripts.segno": "segno"})
+
+    def test_ornaments_read(self):
+        # LilyPond's ornament names and SMuFL's ornaments are in the tables
+        from ungrave.fonts import emmentaler, smufl
+        self.assertEqual(smufl.FONT.ARTIC[emmentaler.NAMES["scripts.trill"]], "trill")
+        self.assertEqual(smufl.FONT.ARTIC[emmentaler.NAMES["scripts.prall"]], "inverted-mordent")
+
+    def test_wizard_records_name(self):
+        # the name is matched (Enter: the best SMuFL match), written to [names]; the profile reads the glyph:
+        # no role asked
+        from ungrave import glyphs
+        from ungrave.fonts import smufl
+        c = glyphs.Char("Emmentaler-16", "\x11", "<scripts.mordent>",
+                        occ=[glyphs.Occ(1, 10.0, 20.0, (9, 10, 12, 22), 16.0)])
+        out = []
+        with tempfile.TemporaryDirectory() as d:
+            names_path = pathlib.Path(d) / "emm.toml"
+            names_path.write_text('[names]\n"clefs.G" = "U+E050"\n', encoding="utf-8")
+            res = glyphs.wizard([c], pathlib.Path(d) / "smufl.toml", ask=lambda _: "", say=out.append,
+                                names_path=names_path, fnt=smufl.FONT)
+            text = names_path.read_text(encoding="utf-8")
+        self.assertIn('"scripts.mordent" = "U+E56D"  # ornamentMordent', text)
+        self.assertLess(text.index("clefs.G"), text.index("scripts.mordent"))
+        self.assertEqual(res["done"], 1)
+        self.assertTrue(any("read as articulation mordent" in o for o in out))
+
 
 class TestHints(unittest.TestCase):
     def test_unknown_glyphs(self):

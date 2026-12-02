@@ -66,6 +66,37 @@ def to_smufl(name):
     return c or None
 
 
+# first words of the SMuFL names of common notation (preferred over lute, wind, chant... glyphs)
+_COMMON = {'ornament', 'artic', 'fermata', 'breath', 'dynamic', 'note', 'notehead', 'rest', 'accidental', 'clef',
+           'flag', 'time', 'tuplet', 'brace', 'bracket', 'segno', 'coda', 'keyboard', 'caesura', 'repeat', 'g', 'f',
+           'c', 'aug', 'arpeggiato', 'tremolo', 'pedal'}
+
+
+def smufl_candidates(name, n=6):
+    """SMuFL glyphs whose names match a glyph name no table maps ('scripts.mordent' -> ornamentMordent...):
+    [(SMuFL name, character, description)], best first. The name's words (split at dots, dashes, case and
+    digits; 'u'/'d' prefixes for up/down dropped) are looked for in the SMuFL names."""
+    words = [w.lower() for w in re.findall(r'[A-Za-z][a-z]*', name or '')]
+    words = [w[1:] if len(w) > 3 and w[0] in 'ud' and w[1:] in ('fermata', 'marcato', 'staccatissimo', 'portato')
+             else w for w in words if w not in ('scripts', 'script', 'noteheads', 'rests', 'clefs', 'accidentals',
+                                                'flags', 'timesig', 'dots', 'ties', 'u', 'd', 's')]
+    if not words:
+        return []
+    scored = []
+    for sn, (c, desc) in smufl().items():
+        low = sn.lower()
+        hits = sum(w in low for w in words)
+        if not hits:
+            continue
+        snw = [w.lower() for w in re.findall(r'[A-Z]?[a-z]+|\d+', sn)]
+        exact = sum(w in snw for w in words)
+        common = snw[0] in _COMMON
+        # (words found as words, then glyphs of the common notation, then the shortest name: the plain glyph
+        # before its variants)
+        scored.append((-exact, -hits, not common, len(sn), sn, c, desc))
+    return [t[-3:] for t in sorted(scored)[:n]]
+
+
 def to_unicode(name):
     """The Unicode text of an Adobe glyph name ('oe' -> 'œ'), or None (needs fontTools)."""
     if not meaningful(name):

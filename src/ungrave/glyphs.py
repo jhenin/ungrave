@@ -159,6 +159,11 @@ _SMUFL_ROLES = [
     (r'^fermata\w*Below$', 'articulation', lambda m: 'fermata-below'),
     (r'^fermata', 'articulation', lambda m: 'fermata'),
     (r'^breathMark', 'articulation', lambda m: 'breath'),
+    (r'^ornamentTrill$', 'articulation', lambda m: 'trill'),
+    (r'^ornamentMordent$', 'articulation', lambda m: 'mordent'),
+    (r'^ornamentShortTrill$', 'articulation', lambda m: 'inverted-mordent'),
+    (r'^ornamentTurn$', 'articulation', lambda m: 'turn'),
+    (r'^ornamentTurnInverted$', 'articulation', lambda m: 'inverted-turn'),
     (r'^dynamic', 'dynamic', lambda m: None),
     (r'^metNote(DoubleWhole|Whole|Half|Quarter|8th|16th)', 'metronome_note',
      lambda m: {'DoubleWhole': 'breve', 'Whole': 'whole', 'Half': 'half', 'Quarter': 'quarter', '8th': 'eighth',
@@ -324,6 +329,12 @@ def survey(pdf, pages=None, backend=None, fnt=None):
                             if sm is None and len(dec) == 1 and (f.usage == 'music' or not fnt):
                                 sm = dec if names.smufl_name(dec) else None
                             ch.smufl = names.smufl_name(sm) if sm else None
+                            m = re.match(r'^<(.+)>$', dec)
+                            if ch.smufl is None and m:
+                                # (a glyph name no table maps: the SMuFL glyph whose name matches best)
+                                cands = names.smufl_candidates(m.group(1), 1)
+                                if cands:
+                                    ch.smufl = (cands[0][0], cands[0][2] + ', by its name')
                         x, y = c["origin"]
                         ol = outlines.find(outs, fname, x, y)
                         ink = ol.bbox if ol is not None else None
@@ -1034,6 +1045,53 @@ def defined(path):
     return out
 
 
+def set_name(path, name, c):
+    """Record glyph name -> character in the [names] section of the data file `path` (created if missing, before
+    [todo]); replaces an earlier line for that name."""
+    import pathlib
+    path = pathlib.Path(path)
+    text = path.read_text(encoding='utf-8') if path.exists() else ''
+    sm = names.smufl_name(c)
+    line = f'{json.dumps(name)} = "{tables.key(c)}"' + (f"  # {sm[0]}" if sm else '') + '\n'
+    pat = re.compile(r'^' + re.escape(json.dumps(name)) + r' = .*\n', re.M)
+    if pat.search(text):
+        text = pat.sub(lambda m: line, text)
+    else:
+        m = re.search(r'^\[names\][^\n]*\n', text, re.M)
+        if m:
+            nxt = re.search(r'^\[', text[m.end():], re.M)
+            at = m.end() + (nxt.start() if nxt else len(text) - m.end())
+            body = text[m.end():at].rstrip('\n')
+            text = text[:m.end()] + body + ('\n' if body else '') + line + ('\n' if nxt else '') + text[at:]
+        else:
+            t = re.search(r'^(?:# To complete|\[todo\])', text, re.M)
+            block = "[names]  # glyph name -> character of the tables\n" + line + '\n'
+            text = text[:t.start()] + block + text[t.start():] if t else text.rstrip('\n') + '\n\n' + block
+    _save(path, text)
+
+
+def _ask_name(c, ask, say):
+    """For a character known by an unmapped glyph name ('<scripts.mordent>'): the SMuFL glyph it is, chosen
+    from the glyphs whose names match (Enter: the first). Returns the character, '' (skip), None (back),
+    or 'q'."""
+    name = c.decoded[1:-1]
+    cands = names.smufl_candidates(name)
+    if not cands:
+        say(f"  no SMuFL glyph's name matches {name!r}: look it up in fonts/data/smufl_names.json")
+        return ''
+    say(f"  the glyph name {name!r} is not mapped; SMuFL glyphs with matching names:")
+    for i, (sn, _, d) in enumerate(cands, 1):
+        say(f"    {i} {sn} ({d})")
+    while True:
+        a = ask("  which one [Enter: 1], 0 none of them, b back, q quit: ").strip()
+        if a in ('b', 'q'):
+            return None if a == 'b' else 'q'
+        if a == '0':
+            return ''
+        if not a or (a.isdigit() and 1 <= int(a) <= len(cands)):
+            return cands[int(a or 1) - 1][1]
+
+
 def ask_font(settings, ask, say):
     """Confirm the guessed [font] settings (Enter keeps each guess). Returns them, or None (quit)."""
     out = dict(settings)
@@ -1077,7 +1135,9 @@ CHOICES = {
     'flag': [(1, 'eighth'), (2, '16th'), (3, '32nd'), (4, '64th')],
     'articulation': [('accent', 'accent >'), ('staccato', 'staccato'), ('tenuto', 'tenuto'),
                      ('staccatissimo', 'staccatissimo'), ('marcato', 'marcato ^'), ('fermata', 'fermata (above)'),
-                     ('fermata-below', 'fermata below (inverted)'), ('breath', 'breath mark')],
+                     ('fermata-below', 'fermata below (inverted)'), ('breath', 'breath mark'), ('trill', 'trill (tr)'),
+                     ('mordent', 'mordent (with a stroke)'), ('inverted-mordent', 'inverted mordent (short trill)'),
+                     ('turn', 'turn'), ('inverted-turn', 'inverted turn')],
     'metronome_note': [(v, v) for v in ('breve', 'whole', 'half', 'quarter', 'eighth', '16th')],
     'single': [(k, d) for k, (_, d) in tables.SINGLES.items()],
 }
@@ -1120,10 +1180,13 @@ def _ask_value(role, default, ask, say):
             return vals[int(a) - 1]
 
 
-def wizard(chars, path, ask=input, say=print, sheet_pages=None, extends=None, header=None):
+def wizard(chars, path, ask=input, say=print, sheet_pages=None, extends=None, header=None, names_path=None, fnt=None,
+           backend=None):
     """Go through the characters one by one: show what is known of each, ask its role and value (Enter takes
     the guess), and write the answer to the data file `path` as a completed [todo] entry (`l`: pre-filled, for
-    later; `b`: back to the previous one; `q`: stop). Returns {'done': n, 'later': n, 'by hand': [lines]}."""
+    later; `b`: back to the previous one; `q`: stop). A character known only by a glyph name no table maps
+    ('<scripts.mordent>') is first matched to a SMuFL glyph, recorded in the [names] of `names_path`; its role
+    is then asked unless the profile `fnt` reads it. Returns {'done': n, 'later': n, 'by hand': [lines]}."""
     keys = dict(ROLE_KEYS)
     menu = ', '.join(f"{k} {r}" for k, r in ROLE_KEYS) + ', l later, b back, q quit'
     res = {'done': 0, 'later': 0, 'by hand': []}
@@ -1140,8 +1203,30 @@ def wizard(chars, path, ask=input, say=print, sheet_pages=None, extends=None, he
         if c.smufl:
             say(f"  SMuFL: {c.smufl[0]} ({c.smufl[1]})")
         say(f"  drawn: {c.hint_text() or 'no staff nearby'}" + (f"; {c.ink_text()}" if c.ink_text() else ''))
+        if names_path is not None and re.match(r'^<.+>$', c.decoded):
+            got = _ask_name(c, ask, say)
+            if got == 'q':
+                break
+            if got is None:
+                i = max(0, i - 1)
+                continue
+            if got:
+                set_name(names_path, c.decoded[1:-1], got)
+                say(f"  -> {c.decoded[1:-1]} = {tables.key(got)} in {names_path}")
+                sm = names.smufl_name(got)
+                c = chars[i] = dataclasses.replace(c, decoded=got, smufl=sm, role=tables.role_of(fnt, got) if fnt else None)
+                c.guess = guess(c)
+                if c.role:
+                    say(f"  read as {c.role[0]}{'' if c.role[1] in (None, '') else ' ' + str(c.role[1])}: done")
+                    done.add(c.decoded)
+                    i += 1
+                    continue
+                g = c.guess
+            else:
+                i += 1
+                continue
         if not writable(c):
-            line = snippet(Survey(c.font, file=str(path)), [c]).strip() or repr(c.decoded)
+            line = snippet(Survey(c.font, file=str(path), backend=backend), [c]).strip() or repr(c.decoded)
             say(f"  can't be recorded here; add by hand:\n    {line}")
             res['by hand'].append(line)
             i += 1
@@ -1299,7 +1384,11 @@ def main(argv=None):
                 if settings is None:
                     return 1
                 set_font(path, settings, extends, header, ignored=spaces)
-            res = wizard(unknown, path, sheet_pages=pages_of, extends=extends, header=header)
+            # (glyph names no table maps are recorded where the PDF's names are read: Emmentaler's, or the family's)
+            names_path = tables.path('emmentaler') if sv.backend == 'lilypond' else \
+                path if (dg and dg.step == 'names') or (sv.fnt is not None and sv.backend == 'generic') else None
+            res = wizard(unknown, path, sheet_pages=pages_of, extends=extends, header=header, names_path=names_path,
+                         fnt=sv.fnt, backend=sv.backend)
         except (EOFError, KeyboardInterrupt):
             print("\nstopped (answers given so far are saved)")
             return 1

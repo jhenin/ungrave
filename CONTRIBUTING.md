@@ -125,6 +125,10 @@ unknown glyphs ends with a hint.
    once as a completed `[todo]` entry.
 4. Convert again; `scripts/profile_dump.py` before/after shows exactly what changed in the reading.
 
+A glyph known only by a name no table maps (LilyPond's `scripts.mordent`, shown as `<scripts.mordent>`): the
+wizard lists the SMuFL glyphs with matching names and records your choice in the `[names]` section
+(`emmentaler.toml` for LilyPond), then asks its role only if the tables don't read that SMuFL glyph already.
+
 The tool also checks what is recorded against the glyphs' shapes and places: **doubts** (a rest recorded as
 whole that sits on its line like a half rest, a "notehead" as tall as a flag...) are listed, and `--wizard`
 asks them again first, the shape's guess as default. Font **conventions** it can measure from the ink (where a
