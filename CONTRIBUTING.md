@@ -66,8 +66,9 @@ regression snapshot).
 
 Prefer general rules (engraving conventions) to a perfect match on one score: a difference that
 only a score-specific rule would fix goes into the test's known differences, with its reason.
-After a change, check that the other scores' outputs are unchanged apart from the intended
-difference.
+After a change, check that the other scores' outputs (and warnings) are unchanged apart from the intended
+difference. Habits learned from one score are hypotheses: where the score itself can tell (a convention measured
+on its pages, a symbol's meaning from what its measures hold), let it.
 
 ## How it works
 
@@ -86,13 +87,28 @@ Each source program has its own backend, because every program draws slightly di
   uses the shared parts.
 - `common.py`: what doesn't depend on the program: measure assembly, beams, tuplets, lyric
   alignment, ties, hairpins, voices, and the music21/MusicXML output.
+- `fonts/`: the music font families (glyph tables as data files, see below) and `fonts.identify`, which names
+  a PDF's family from its fonts' content. A PDF no backend claims by its metadata is read with the backend of
+  its font family, or by the `generic` backend (`generic.py`) for a family defined by its data file alone.
+- `glyphs.py` (`ungrave-glyphs`) and `proof.py` (`--proof`): tools around the conversion, not part of it.
 
 ## Adding glyphs or a font
 
 What a font character means is data: `src/ungrave/fonts/data/<family>.toml` (`smufl`, `maestro`, `opus`,
-`capella`; `emmentaler` holds LilyPond's glyph names), one section per role (`[notehead]`, `[rest]`,
-`[clef]`...; the list, with the values each takes, is in `src/ungrave/fonts/tables.py`). Encore keeps its own
-tables at the top of `encore.py`.
+`capella`, `capella3regular`, `nwc2stda`; `emmentaler` holds LilyPond's glyph names), one section per role
+(`[notehead]`, `[rest]`, `[clef]`...; the list, with the values each takes, is in `src/ungrave/fonts/tables.py`).
+Every section reads "glyph" = what it is:
+
+```toml
+[clef]
+"A" = "treble"
+[symbol]            # other symbols: the value says which (dot, clef8, brace, repeat_dot...)
+"." = "dot"
+[blank]             # known glyphs with nothing to read (spaces, decorations): a list
+chars = ["U+0020"]
+```
+
+A glyph in no section is unknown, and reported. Encore keeps its own tables at the top of `encore.py`.
 
 A font family can be its data file alone: a `[font]` section says which fonts it is (`names`, or recognised
 by content), how the PDF encodes their characters (`encoding`: `unicode`, `symbol` for Maestro-like symbol

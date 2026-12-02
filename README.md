@@ -9,9 +9,10 @@ Music OCR tools (OMR) rasterize the vector file and then decode it using image r
 ungrave reads those glyphs and paths directly from the PDF and rebuilds the notation from them.
 This is a much simpler task that runs quickly on any computer.
 
-Supported source programs: Capella, Encore, Finale, LilyPond, MuseScore, and Sibelius.
-The PDF must come straight from the notation program (exported, or printed to a PDF printer):
-a scanned score has no glyphs to read.
+Supported source programs: Capella, Encore, Finale, LilyPond, MuseScore, and Sibelius. Other programs
+are read through their music font when ungrave knows it (NoteWorthy Composer's, for example), and a new font
+can be taught to ungrave without programming (see "When a score can't be read" below).
+The PDF must come straight from the notation program (exported, or printed to a PDF printer), not scanned.
 
 ## Install
 
@@ -71,7 +72,7 @@ to the places worth checking in the result.
 - `A/B mN: notes at xX start at T1 and T2`: notes printed one above the other in two staves don't start
   at the same time in the result. A rhythm was misread in one of them, even though both measures add up.
 - `unmatched arc`: a curve that could not be matched to notes as a tie or slur.
-- `unknown glyph U+XXXX`: a music symbol the converter does not know, which is ignored. A hint at the end
+- `unknown glyph U+XXXX ... not read`: a music symbol the converter does not know. A hint at the end
   points to `ungrave-glyphs` (below).
 - `lyric 'x' placed Npt from its note`: a syllable printed far from any note; check its placement.
 - `N staves instead of M ...`: a system with hidden staves whose parts could not be identified.
@@ -81,10 +82,11 @@ to the places worth checking in the result.
 If ungrave can't read a PDF, it says why: for example the music is a scanned image, or the PDF uses a
 music font ungrave doesn't know yet. The command `ungrave-glyphs score.pdf` (installed with ungrave) looks
 at the PDF's fonts in detail. It shows the symbols ungrave doesn't know, with a guess for each, and
-`--sheet symbols.pdf` shows each of them in place in the score. With a development install,
-`ungrave-glyphs score.pdf --wizard` goes through those symbols one by one and records your answers in
-ungrave's glyph tables; for a music font ungrave doesn't know at all, it first asks a couple of questions about
-the font, and ungrave then reads it with no programming.
+`--sheet symbols.pdf` shows each of them in place in the score, drawn in red. With a development install,
+`ungrave-glyphs score.pdf --wizard` goes through those symbols one by one, proposes what each one probably is
+(from its shape, its place and its name), and records your answers in ungrave's glyph tables; for a music font
+ungrave doesn't know at all, it first asks a couple of questions about the font, and ungrave then reads it with
+no programming.
 
 ## What is converted
 
@@ -96,39 +98,44 @@ the font, and ungrave then reads it with no programming.
 - Clefs (treble, treble-8, bass, bass-8, C clefs; changes inside a staff too), key signatures (including changes after a
   barline), time signatures (numbers, common and cut time, additive numerators such as 2+3+2/8)
 - Notes and chords, accidentals (double ones too), dots, rests (whole-measure rests too); rhythm
-  from beams, flags and tuplet numbers; beaming is written as printed
+  from beams, flags and tuplet numbers; beaming is written as printed; other notehead shapes (x, diamond,
+  triangle: spoken, whistled notes, harmonics) by their value
+- Measured tremolos (strokes across a stem)
 - Several voices on a staff (Finale layers, Sibelius and Capella voices), including voices that
   enter or leave mid-measure
 - Ties (per note within chords, across system breaks, between voices) and slurs
 - Lyrics with hyphenation and several verses
-- Dynamics, hairpins, articulations (accent, staccato, staccatissimo, tenuto, marcato), fermatas,
-  breath marks, with their placement above or below the staff
+- Dynamics, hairpins, articulations (accent, staccato, staccatissimo, tenuto, marcato), ornaments
+  (trills, mordents, turns), fermatas, breath marks, with their placement above or below the staff
 - Text expressions, dashed text lines ("rit. - - -"), rehearsal marks, metronome marks
 - Title, subtitle, composer, lyricist and arranger from the page-1 header
 - Repeat barlines and first/second endings (voltas)
 - Early-music editions: unmetered measures (senza misura), breves, incipits and the voices' ranges
-  (left out), musica ficta (accidentals printed above a note)
+  (left out), musica ficta (accidentals printed above a note), barlines that don't cross the staves (short
+  or tick barlines, Mensurstriche between the staves, dotted barlines), and C or cut-C time over measures of
+  a breve (read as 4/2)
 - Page size, margins, staff size, line and page breaks, and staves hidden in some systems, so that
   the result opens with a layout close to the PDF
 
 ## Current limits
 
 - Not handled: segno and coda, D.C./D.S., grace and cue
-  notes, ottava lines, chord symbols, multi-measure rests, lyric extender lines.
+  notes, ottava lines, chord symbols, multi-measure rests, lyric extender lines, figured bass (its figures may
+  be misread as lyrics), measures split across a line break.
 - Slurs from one staff to another are dropped (with a warning).
-- Tempo values that aren't printed (playback tempo) can't be recovered.
+- Tempo values that aren't printed (playback tempo) can't be recovered. Nor can lyric hyphens that the
+  program left out for lack of room (MuseScore 4 does): such syllables come out as separate words.
 - Some PDF printer drivers renumber the music font's characters (seen: an old Capella score printed
   through the Windows PostScript driver and Ghostscript). Its symbols can't be recognised, and
   ungrave stops with a message saying so.
-- Each source program has been tested on one or two scores. Symbols and layouts those scores don't
+- Each source program has been tested on a few scores. Symbols and layouts those scores don't
   use may be misread: watch the warnings.
 - Encore: one voice per staff; slurs are not written. Its tolerances scale with the staff size but
   were fitted to one score.
 - MuseScore: several voices on a staff are untested, and braces don't make braced (piano) parts yet.
-  MuseScore 3 PDFs are untested.
 - Finale: two stemless notes in two voices at one place come out as a chord; a third layer becomes
   voice 1 or 2.
-- LilyPond: tested on one early-music edition (LilyPond 2.18). Musica ficta is written as an
+- LilyPond: tested on a few editions (versions 2.12 to 2.18). Musica ficta is written as an
   ordinary accidental, and ligature brackets are not read.
 
 ## Contributing
