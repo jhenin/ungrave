@@ -34,6 +34,18 @@ def detect_why(src):
     return FAMILY_BACKENDS.get(family), family
 
 
+def profile_for(src, backend=None):
+    """The font profile a vector backend reads `src` with (`backend`, or the detected one), or None (Encore
+    has its own reader; no backend recognises the PDF). LilyPond's depends on the PDF (its glyph names)."""
+    backend = backend or detect(src)
+    if backend is None or backend == 'encore':
+        return None
+    if backend == 'lilypond':
+        from . import vector
+        return vector.profile(lilypond.LILYPOND, decode=lilypond.make_decode(pymupdf.open(src)))
+    return BACKENDS[backend].PROFILE
+
+
 def detect(src):
     """Name of the backend that recognises this PDF (see `detect_why`), or None."""
     return detect_why(src)[0]
@@ -81,4 +93,4 @@ def convert(src, dst, first_page=None, last_page=None, source=None, breaks=True,
     return warnings
 
 
-__all__ = ["convert", "detect", "detect_why", "ours", "BACKENDS", "FAMILY_BACKENDS", "UnsupportedPDF"]
+__all__ = ["convert", "detect", "detect_why", "profile_for", "ours", "BACKENDS", "FAMILY_BACKENDS", "UnsupportedPDF"]

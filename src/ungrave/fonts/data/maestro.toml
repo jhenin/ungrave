@@ -1,0 +1,88 @@
+# The Maestro layout (Finale's Maestro, Sonata's byte layout): keys are the Mac Roman character of the font
+# byte (decoded by fonts/maestro.py). See fonts/tables.py for the sections.
+
+[notehead]  # 'black', 'half', 'whole', 'breve'
+"œ" = "black"  # byte 0xCF
+"˙" = "half"  # byte 0xFA
+"w" = "whole"  # byte 0x77
+"W" = "breve"  # byte 0x57
+
+[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve)
+"∑" = 4  # byte 0xB7
+"Ó" = 2  # byte 0xEE
+"Œ" = 1  # byte 0xCE
+"‰" = "1/2"  # byte 0xE4
+"≈" = "1/4"  # byte 0xC5
+"®" = "1/8"  # byte 0xA8
+"Ù" = "1/16"  # byte 0xF4
+
+[accidental]  # alteration in semitones: -1 flat, 0 natural, 1 sharp, 2, -2
+"b" = -1  # byte 0x62
+"n" = 0  # byte 0x6E
+"#" = 1  # byte 0x23
+"Ü" = 2  # byte 0x86
+"º" = -2  # byte 0xBC
+
+[clef]  # 'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position)
+"&" = "treble"  # byte 0x26
+"V" = "treble8"  # byte 0x56
+"?" = "bass"  # byte 0x3F
+"B" = "c"  # byte 0x42
+
+[time_digit]  # the digit's value
+"0" = 0  # byte 0x30
+"1" = 1  # byte 0x31
+"2" = 2  # byte 0x32
+"3" = 3  # byte 0x33
+"4" = 4  # byte 0x34
+"5" = 5  # byte 0x35
+"6" = 6  # byte 0x36
+"7" = 7  # byte 0x37
+"8" = 8  # byte 0x38
+"9" = 9  # byte 0x39
+
+[time_symbol]  # [beats, beat type, symbol]: [4, 4, "common"]
+"c" = [4, 4, "common"]  # byte 0x63
+"C" = [2, 2, "cut"]  # byte 0x43
+
+[flag]  # number of beams it stands for: 1 eighth, 2 sixteenth...
+"j" = 1  # byte 0x6A
+"J" = 1  # byte 0x4A
+"r" = 2  # byte 0x72
+"R" = 2  # byte 0x52
+"Â" = 3  # byte 0xE5
+"Ù" = 3  # byte 0xF4
+
+[tuplet_digit]  # the digit's value
+
+[articulation]  # 'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', 'fermata-below', 'breath'
+">" = "accent"  # byte 0x3E
+"." = "staccato"  # byte 0x2E
+"-" = "tenuto"  # byte 0x2D
+"^" = "marcato"  # byte 0x5E
+"U" = "fermata"  # byte 0x55
+"u" = "fermata-below"  # byte 0x75
+"," = "breath"  # byte 0x2C
+
+[dynamic]  # the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)
+"p" = "p"  # byte 0x70
+"f" = "f"  # byte 0x66
+"π" = "pp"  # byte 0xB9
+"ƒ" = "ff"  # byte 0xC4
+"P" = "mp"  # byte 0x50
+"F" = "mf"  # byte 0x46
+"S" = "sf"  # byte 0x53
+"Z" = "fz"  # byte 0x5A
+"m" = "m"  # byte 0x6D
+"z" = "z"  # byte 0x7A
+"s" = "s"  # byte 0x73
+
+[metronome_note]  # note value of a metronome mark: 'quarter', 'half', 'eighth'...
+
+[single]
+dot = "."
+time_plus = "+"
+dyn_extra = ["(", ")", "U+0020"]
+
+[ignored]
+chars = ["U+0020", "(", ")"]

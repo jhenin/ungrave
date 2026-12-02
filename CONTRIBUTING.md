@@ -28,6 +28,10 @@ pip install --group dev     # pytest
 - `python scripts/compare.py out.musicxml ref.mxl [--no-lyrics]`: compares the result note by note with a
   reference MusicXML or `.mxl` file (for example the one the PDF was exported from); `--no-lyrics` for a
   reference exported without its lyrics.
+- `ungrave-glyphs score.pdf [--sheet s.pdf] [--write] [--wizard]` (also `python scripts/glyphs.py`): the fonts
+  of a PDF and the characters ungrave doesn't read, with guesses; see "Adding glyphs or a font" below.
+- `python scripts/profile_dump.py score.pdf -o DIR`: the profile a PDF is read with, as behaviour: diff two
+  dumps to check that a change of the tables or profiles reads every PDF the same.
 
 ## Testing
 
@@ -41,7 +45,9 @@ reason; most are quirks of the reference export), and the warnings must be the e
 Fermatas, text lines, staff groups and the title are checked too. A test is skipped when its PDF
 is absent. Every `X.pdf` + `X.mxl` pair in `tests/private/` (not versioned) gets a test too; an
 optional `X.json` beside it sets that test's attributes (`BACKEND`, `KNOWN` as `[part, measure]`
-pairs, `KNOWN_WARNINGS`...), with the reasons in a `"why"` entry.
+pairs, `KNOWN_WARNINGS`...), with the reasons in a `"why"` entry. A private PDF whose `X.json` has
+`"DIAGNOSIS": {"step": ..., "family": ...}` is checked by `tests/test_glyphs.py` instead (no reference
+needed: such PDFs are there to test the glyph tool, some can't be converted).
 
 | reference score | backend | staves | measures |
 |-----------------|---------|--------|----------|
@@ -81,6 +87,39 @@ Each source program has its own backend, because every program draws slightly di
 - `common.py`: what doesn't depend on the program: measure assembly, beams, tuplets, lyric
   alignment, ties, hairpins, voices, and the music21/MusicXML output.
 
+## Adding glyphs or a font
+
+What a font character means is data: `src/ungrave/fonts/data/<family>.toml` (`smufl`, `maestro`, `opus`,
+`capella`; `emmentaler` holds LilyPond's glyph names), one section per role (`[notehead]`, `[rest]`,
+`[clef]`...; the list, with the values each takes, is in `src/ungrave/fonts/tables.py`). The family modules
+(`src/ungrave/fonts/*.py`) hold only behaviour: how the PDF encodes the characters (`decode`), companion
+fonts, metrics. Encore keeps its own tables at the top of `encore.py`.
+
+`ungrave` itself points there: a PDF it can't read gets a one-line diagnosis, and a conversion that ignored
+unknown glyphs ends with a hint.
+
+1. `ungrave-glyphs score.pdf`: every character of the music fonts that the tables don't read
+   (also reported by the conversion as `unknown glyph U+XXXX`), with the glyph name the font gives it, its
+   SMuFL name and description, where it is drawn (on a staff line or space, at a stem end, left of a
+   notehead...) and a guess; then the lines it would take, by file and section.
+2. `--sheet s.pdf`: each of them in context, cropped from the source pages (vector, the glyph boxed in red).
+3. `--write`: append them to the data file as `[todo]` entries, pre-filled with the guess:
+   `"U+E566" = { role = "ignored", value = "", ok = false, why = "..." }`. No character to type: check each
+   on the sheet, set `role` and `value`, then `ok = true` (read from then on; `ok = false` entries are not).
+   Or `--wizard`: it writes the sheet (and offers to open it), then asks for each character in turn,
+   most frequent first: Enter takes the guess, a letter picks another role and a numbered menu its value;
+   `l` leaves the entry for later (pre-filled, `ok = false`), `b` goes back, `q` stops. Each answer is saved at
+   once as a completed `[todo]` entry.
+4. Convert again; `scripts/profile_dump.py` before/after shows exactly what changed in the reading.
+
+For a PDF no font family reads, `ungrave-glyphs` gives a diagnosis instead: rasterized (bitmap glyphs,
+out of scope), which font holds the music (by geometry alone), whether the font's glyph names tell its
+characters (a name-based `decode`, as Emmentaler's: `fonts.names.make_decode`), whether it is a variant of a
+known layout (`--write` then makes a data file `extends`-ing that family), or an unknown font (a new family:
+`--write` creates its data file with every character as a `[todo]` entry; the steps to register it are
+printed). A font whose codes are renumbered by the PDF printer (codes 1, 2, 3... in order of use) can only be
+read per PDF.
+
 ## Adding a backend
 
 A new backend is a module that provides `detect(doc) -> bool` (given a PyMuPDF document) and
@@ -90,6 +129,12 @@ For a program that draws its staves as vector lines, this is usually a profile f
 
 A reference score for a new backend is a PDF together with the MusicXML exported from the same
 file by the same program, named alike (`X.pdf`, `X.mxl`).
+
+## Third-party data
+
+`src/ungrave/fonts/data/smufl_names.json` holds the glyph names, codepoints and descriptions of
+[SMuFL](https://www.w3.org/2021/03/smufl14/) (W3C Music Notation Community Group), from its
+`metadata/glyphnames.json`.
 
 ## Credits for the test scores
 

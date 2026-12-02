@@ -2,18 +2,16 @@
 2022's OpusStd); OpusSpecial holds a few more symbols (rest dots, the octave '8' of a clef, braces, bracket
 ends), mapped onto the Maestro characters; OpusText holds dynamics letters, tuplet numbers and metronome
 notes."""
-from fractions import Fraction as F
-
 from .. import vector
-from . import maestro
+from . import tables
 
 TUPLET_GLYPHS = [chr(0xE880 + i) for i in range(10)]  # (SMuFL's tuplet digits, as internal symbols)
 MUSIC_FONTS = ('Opus', 'OpusStd')           # Sibelius 7 / Sibelius 2022
 SPECIAL_FONTS = ('OpusSpecial', 'OpusSpecialStd')
 TEXT_FONTS = ('OpusText', 'OpusTextStd')
-# OpusSpecial byte -> Maestro character, or a token of the profile (None: drawn, nothing to read)
-SPECIAL = {0xAA: '.', 0xDC: '⁸', 0x7B: '{', 0xA1: None, 0xA2: None, 0xF2: '▬',  # ▬: breve rest
-           0x20: None, 0x3C: None, 0x3E: None}  # space, parentheses of a cautionary accidental
+# OpusSpecial byte -> Maestro character, or a token of the profile (None: drawn, nothing to read):
+# fonts/data/opus.toml, [special]
+SPECIAL = {int(b, 16): c or None for b, c in tables.section('opus', 'special').items()}
 
 
 def font_name(font):
@@ -42,15 +40,13 @@ def decode(c, font=None):
         return m if m is not None else ' '
     return bytes([b]).decode('mac_roman')
 
+
+# the glyph tables: fonts/data/opus.toml (Maestro's, extended); OpusText's tuplet digits are mapped onto its
+# [tuplet_digit] characters (SMuFL's tuplet digits, as internal symbols), its metronome notes are [metronome_note]
 FONT = vector.profile(
-    maestro.FONT, decode=decode,
-    extra_fonts=SPECIAL_FONTS, BRACE_GLYPHS='{', BRACE_HEIGHT=1.0, CLEF8='⁸',
-    ACCID=dict(maestro.ACCID, **{'∫': -2, '‹': 2}),  # Opus's double flat and double sharp
-    NOTEHEADS=dict(maestro.NOTEHEADS, **{'›': 'breve'}), RESTS=dict(maestro.RESTS, **{'▬': F(8)}),  # breves
-    # the text font OpusText holds dynamics letters and tuplet numbers (mapped to tuplet digit glyphs)
+    **tables.load('opus'), decode=decode,
+    extra_fonts=SPECIAL_FONTS, BRACE_HEIGHT=1.0,
     TEXT_SYMBOLS=r'^(?:[pfmszr]+|[0-9]+)$', TEXT_SYMBOL_FONTS=TEXT_FONTS,
     TEXT_SYMBOL_MAP={str(i): TUPLET_GLYPHS[i] for i in range(10)},
-    # metronome mark notes are letters of OpusText: "(q=100)"
-    MET_NOTES={'w': 'whole', 'h': 'half', 'q': 'quarter', 'e': 'eighth', 'x': '16th'}, MET_FONTS=TEXT_FONTS,
-    TUPLET_DIGITS={TUPLET_GLYPHS[i]: i for i in range(10)},
+    MET_FONTS=TEXT_FONTS,
     text_filter=lambda s: font_name(s['font']) not in TEXT_FONTS or s['text'].strip() not in ('', ' '))

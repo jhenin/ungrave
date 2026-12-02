@@ -1,0 +1,143 @@
+# SMuFL fonts (Leland, Bravura...): keys are the standard codepoints; see fonts/tables.py for the sections.
+# Every SMuFL name and codepoint: fonts/data/smufl_names.json.
+
+[notehead]  # 'black', 'half', 'whole', 'breve'
+"U+E0A0" = "breve"  # noteheadDoubleWhole
+"U+E0A1" = "breve"  # noteheadDoubleWholeSquare
+"U+E0A2" = "whole"  # noteheadWhole
+"U+E0A3" = "half"  # noteheadHalf
+"U+E0A4" = "black"  # noteheadBlack
+
+[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve)
+"U+E4E2" = 8  # restDoubleWhole
+"U+E4E3" = 4  # restWhole
+"U+E4E4" = 2  # restHalf
+"U+E4E5" = 1  # restQuarter
+"U+E4E6" = "1/2"  # rest8th
+"U+E4E7" = "1/4"  # rest16th
+"U+E4E8" = "1/8"  # rest32nd
+"U+E4E9" = "1/16"  # rest64th
+
+[accidental]  # alteration in semitones: -1 flat, 0 natural, 1 sharp, 2, -2
+"U+E260" = -1  # accidentalFlat
+"U+E261" = 0  # accidentalNatural
+"U+E262" = 1  # accidentalSharp
+"U+E263" = 2  # accidentalDoubleSharp
+"U+E264" = -2  # accidentalDoubleFlat
+
+[clef]  # 'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position)
+"U+E050" = "treble"  # gClef
+"U+E052" = "treble8"  # gClef8vb
+"U+E053" = "treble8va"  # gClef8va
+"U+E062" = "bass"  # fClef
+"U+E064" = "bass8"  # fClef8vb
+"U+E05C" = "c"  # cClef
+
+[time_digit]  # the digit's value
+"U+E080" = 0  # timeSig0
+"U+E081" = 1  # timeSig1
+"U+E082" = 2  # timeSig2
+"U+E083" = 3  # timeSig3
+"U+E084" = 4  # timeSig4
+"U+E085" = 5  # timeSig5
+"U+E086" = 6  # timeSig6
+"U+E087" = 7  # timeSig7
+"U+E088" = 8  # timeSig8
+"U+E089" = 9  # timeSig9
+
+[time_symbol]  # [beats, beat type, symbol]: [4, 4, "common"]
+"U+E08A" = [4, 4, "common"]  # timeSigCommon
+"U+E08B" = [2, 2, "cut"]  # timeSigCutCommon
+
+[flag]  # number of beams it stands for: 1 eighth, 2 sixteenth...
+"U+E240" = 1  # flag8thUp
+"U+E241" = 1  # flag8thDown
+"U+E242" = 2  # flag16thUp
+"U+E243" = 2  # flag16thDown
+"U+E244" = 3  # flag32ndUp
+"U+E245" = 3  # flag32ndDown
+"U+E246" = 4  # flag64thUp
+"U+E247" = 4  # flag64thDown
+
+[tuplet_digit]  # the digit's value
+"U+E880" = 0  # tuplet0
+"U+E881" = 1  # tuplet1
+"U+E882" = 2  # tuplet2
+"U+E883" = 3  # tuplet3
+"U+E884" = 4  # tuplet4
+"U+E885" = 5  # tuplet5
+"U+E886" = 6  # tuplet6
+"U+E887" = 7  # tuplet7
+"U+E888" = 8  # tuplet8
+"U+E889" = 9  # tuplet9
+
+[articulation]  # 'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', 'fermata-below', 'breath'
+"U+E4A0" = "accent"  # articAccentAbove
+"U+E4A1" = "accent"  # articAccentBelow
+"U+E4A2" = "staccato"  # articStaccatoAbove
+"U+E4A3" = "staccato"  # articStaccatoBelow
+"U+E4A4" = "tenuto"  # articTenutoAbove
+"U+E4A5" = "tenuto"  # articTenutoBelow
+"U+E4A6" = "staccatissimo"  # articStaccatissimoAbove
+"U+E4A7" = "staccatissimo"  # articStaccatissimoBelow
+"U+E4AC" = "marcato"  # articMarcatoAbove
+"U+E4AD" = "marcato"  # articMarcatoBelow
+"U+E4C0" = "fermata"  # fermataAbove
+"U+E4C1" = "fermata-below"  # fermataBelow
+"U+E4CE" = "breath"  # breathMarkComma
+"U+E4CF" = "breath"  # breathMarkTick
+
+[dynamic]  # the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)
+"U+E520" = "p"  # dynamicPiano
+"U+E521" = "m"  # dynamicMezzo
+"U+E522" = "f"  # dynamicForte
+"U+E523" = "r"  # dynamicRinforzando
+"U+E524" = "s"  # dynamicSforzando
+"U+E525" = "z"  # dynamicZ
+"U+E526" = "n"  # dynamicNiente
+"U+E527" = "pppppp"  # dynamicPPPPPP
+"U+E528" = "ppppp"  # dynamicPPPPP
+"U+E529" = "pppp"  # dynamicPPPP
+"U+E52A" = "ppp"  # dynamicPPP
+"U+E52B" = "pp"  # dynamicPP
+"U+E52C" = "mp"  # dynamicMP
+"U+E52D" = "mf"  # dynamicMF
+"U+E52E" = "pf"  # dynamicPF
+"U+E52F" = "ff"  # dynamicFF
+"U+E530" = "fff"  # dynamicFFF
+"U+E531" = "ffff"  # dynamicFFFF
+"U+E532" = "fffff"  # dynamicFFFFF
+"U+E533" = "ffffff"  # dynamicFFFFFF
+"U+E534" = "fp"  # dynamicFortePiano
+"U+E535" = "fz"  # dynamicForzando
+"U+E536" = "sf"  # dynamicSforzando1
+"U+E537" = "sfp"  # dynamicSforzandoPiano
+"U+E538" = "sfpp"  # dynamicSforzandoPianissimo
+"U+E539" = "sfz"  # dynamicSforzato
+"U+E53A" = "sfzp"  # dynamicSforzatoPiano
+"U+E53B" = "sffz"  # dynamicSforzatoFF
+"U+E53C" = "rf"  # dynamicRinforzando1
+"U+E53D" = "rfz"  # dynamicRinforzando2
+
+[metronome_note]  # note value of a metronome mark: 'quarter', 'half', 'eighth'...
+"U+ECA0" = "breve"  # metNoteDoubleWhole
+"U+ECA1" = "breve"  # metNoteDoubleWholeSquare
+"U+ECA2" = "whole"  # metNoteWhole
+"U+ECA3" = "half"  # metNoteHalfUp
+"U+ECA4" = "half"  # metNoteHalfDown
+"U+ECA5" = "quarter"  # metNoteQuarterUp
+"U+ECA6" = "quarter"  # metNoteQuarterDown
+"U+ECA7" = "eighth"  # metNote8thUp
+"U+ECA8" = "eighth"  # metNote8thDown
+"U+ECA9" = "16th"  # metNote16thUp
+"U+ECAA" = "16th"  # metNote16thDown
+
+[single]
+dot = "U+E1E7"  # augmentationDot
+met_dot = "U+ECB7"  # metAugmentationDot
+acc_paren = ["U+E26A", "U+E26B"]  # accidentalParensLeft, accidentalParensRight
+brace = "U+E000"  # brace
+bracket_ends = ["U+E003", "U+E004"]  # bracketTop, bracketBottom
+
+[ignored]
+chars = ["U+E000", "U+E001", "U+E002", "U+E003", "U+E004", "U+E26A", "U+E26B"]

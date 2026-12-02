@@ -14,16 +14,7 @@ import sys
 import pymupdf
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from ungrave import BACKENDS, detect  # noqa: E402
-
-
-def profile_of(src, backend):
-    """The profile `backend` reads `src` with, or None (Encore)."""
-    mod = BACKENDS[backend]
-    if backend == 'lilypond':
-        from ungrave import lilypond, vector
-        return vector.profile(lilypond.LILYPOND, decode=lilypond.make_decode(pymupdf.open(src)))
-    return getattr(mod, 'PROFILE', None)
+from ungrave import detect, profile_for  # noqa: E402
 
 
 def plain(v):
@@ -44,7 +35,7 @@ def plain(v):
 def dump(src):
     backend = detect(src)
     out = {'backend': backend}
-    fnt = profile_of(src, backend) if backend else None
+    fnt = profile_for(src, backend) if backend else None
     if fnt is None:
         return out
     attrs = vars(fnt)

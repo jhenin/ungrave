@@ -260,7 +260,7 @@ def read_page(page, fnt):
     hb, hl = hairline_beams(hl, slant)
     beams += hb
     hl, vl = merge_hairlines(hl), [(x, y0, y1, w) for y0, y1, x, w in merge_hairlines([(y0, y1, x, w) for x, y0, y1, w in vl])]
-    return dict(mus=mus, texts=texts, hl=hl, vl=vl, beams=beams, arcs=arcs, boxes=boxes, hooks=hooks, dashed=dashed, squares=squares,
+    return dict(mus=mus, glyphs=glyphs, musfonts={musfont} | extra, texts=texts, hl=hl, vl=vl, beams=beams, arcs=arcs, boxes=boxes, hooks=hooks, dashed=dashed, squares=squares,
                 width=page.rect.width, height=page.rect.height)
 
 
@@ -325,8 +325,8 @@ def music_font(glyphs, fnt):
     if not cnt:
         return None
     if not any(g.c in fnt.NOTEHEADS for g in glyphs):
-        known = set(fnt.RESTS) | set(fnt.CLEFS) | set(fnt.ACCID) | set(fnt.FLAGS) | set(fnt.TIME_DIGITS) \
-            | {fnt.DOT, fnt.CLEF8}
+        from .fonts import tables
+        known = tables.known(fnt, ('rest', 'clef', 'accidental', 'flag', 'time_digit', 'dot', 'clef8'))
         total = collections.Counter(g.font for g in glyphs if g.c.strip())
         ours = collections.Counter(g.font for g in glyphs if g.c in known)
         cnt = collections.Counter({f: n for f, n in cnt.items() if ours[f] > total[f] / 2})
@@ -1452,8 +1452,9 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
         if cand:
             min(cand, key=lambda r: abs(r['x'] + r['w'] / 2 - gx))['fermata'] = a
     # unknown glyphs
-    known = set(fnt.CLEF8) | set(fnt.TIME_PLUS) | set(fnt.BRACE_GLYPHS) | set(fnt.BRACKET_ENDS) | set(fnt.NOTEHEADS) | set(fnt.RESTS) | set(fnt.ACCID) | set(fnt.CLEFS) | set(fnt.TIME_DIGITS) | set(fnt.TIME_SYMBOLS) \
-        | set(fnt.FLAGS) | {fnt.DOT} | set(fnt.TUPLET_DIGITS) | set(fnt.ARTIC) | set(fnt.DYN) | fnt.IGNORED
+    # (to read a new glyph, add it to its family's data file, fonts/data/*.toml: see `ungrave-glyphs`)
+    from .fonts import tables  # (here: the font modules import this one)
+    known = tables.known(fnt, tables.STAFF_ROLES)
     unknown = collections.Counter((f"U+{ord(g.c):04X}" if len(g.c) == 1 else repr(g.c)) for g in gs if g.c not in known)
     for c, n in sorted(unknown.items()):
         log(f"{where}: unknown glyph {c} x{n} ignored")

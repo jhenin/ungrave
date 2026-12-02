@@ -1,0 +1,1016 @@
+"""Development tool: what a PDF's fonts hold, what ungrave reads of them, and how to fill the gaps.
+
+- `survey(pdf)`: every font and character of the PDF, with its meaning in the profile ungrave reads the PDF
+  with (or UNKNOWN), the glyph name the font gives it, what that name means in SMuFL, geometry hints
+  (on a staff line/space, at a stem end, left of a notehead...) and a guess from those.
+- `snippet(survey)`: the lines to add to the glyph data files (`fonts/data/*.toml`), grouped by file and
+  section, guesses filled in.
+- `context_sheet(survey, out)`: a PDF showing each unknown character in context, cropped from the source
+  pages as vectors (no rasterization), the glyph boxed in red.
+- `diagnose(pdf)`: for a PDF no font family reads, a strategy: which font holds the music, whether its glyph
+  names, a known family's layout, or only geometry can tell its characters, and what to create where.
+
+- `write_todo` / `wizard`: record the characters in the data file as [todo] entries (see `fonts.tables`):
+  pre-filled with the guesses, or one by one, asking role and value from menus (no character to type).
+
+Command line: `ungrave-glyphs score.pdf [--sheet s.pdf] [--write [FILE]] [--wizard]` (`main`; also
+`scripts/glyphs.py`). Nothing here is used by the conversion.
+"""
+import collections
+import dataclasses
+import json
+import re
+
+import pymupdf
+
+from . import vector
+from .fonts import names, tables
+
+# the data file holding each backend's glyph tables
+BACKEND_FILE = {'musescore': 'smufl', 'finale': 'maestro', 'sibelius': 'opus', 'capella': 'capella',
+                'lilypond': 'smufl'}
+HINTS = ('in staff', 'above', 'below', 'on grid', 'staff start', 'stem end', 'left of head', 'right of head',
+         'small')
+
+
+@dataclasses.dataclass
+class Occ:
+    page: int
+    x: float
+    y: float
+    bbox: tuple
+    size: float
+    hints: frozenset = frozenset()
+
+
+@dataclasses.dataclass
+class Char:
+    font: str           # font name without subset prefix
+    raw: str            # the character as the PDF gives it
+    decoded: str        # after the profile's `decode`
+    role: tuple = None  # (role, value) in the profile, None: unknown
+    name: str = None    # glyph name in the font (meaningful ones only)
+    smufl: tuple = None  # (SMuFL name, description) of the decoded character or of the name
+    guess: tuple = None  # (role, value, why)
+    occ: list = dataclasses.field(default_factory=list)
+
+    @property
+    def count(self):
+        return len(self.occ)
+
+    def share(self, hint):
+        return sum(hint in o.hints for o in self.occ) / max(1, len(self.occ))
+
+    def hint_text(self, cut=0.3):
+        return ', '.join(f"{h} {self.share(h):.0%}" for h in HINTS if self.share(h) >= cut)
+
+    @property
+    def label(self):
+        c = self.raw
+        s = f"U+{ord(c):04X}" if len(c) == 1 else repr(c)
+        if self.decoded != self.raw:
+            d = self.decoded
+            s += f" -> {tables.key(d) if len(d) == 1 else d!r}"
+        elif len(c) == 1 and c.isprintable() and not c.isspace() and not 0xE000 <= ord(c) <= 0xF8FF:
+            s += f" '{c}'"
+        return s
+
+
+@dataclasses.dataclass
+class Font:
+    name: str
+    full: str
+    kind: str = ''       # Type1, TrueType, Type3...
+    usage: str = 'text'  # 'music' (read as music symbols by the profile) or 'text'
+    bitmap: bool = False  # Type3 glyphs drawn as images
+    chars: dict = dataclasses.field(default_factory=dict)
+
+    @property
+    def count(self):
+        return sum(c.count for c in self.chars.values())
+
+    def share(self, hint):
+        n = self.count
+        return sum(sum(hint in o.hints for o in c.occ) for c in self.chars.values()) / max(1, n)
+
+
+@dataclasses.dataclass
+class Survey:
+    pdf: str
+    backend: str = None
+    fnt: object = None
+    file: str = None     # the data file of the profile's tables
+    fonts: dict = dataclasses.field(default_factory=dict)
+    staves: int = 0
+    pages: tuple = ()
+    images: float = 0    # largest share of a page covered by an image
+
+    def unknown(self, fonts=None):
+        """The characters of the music fonts (or `fonts`) the profile doesn't read, most frequent first."""
+        fs = [f for f in self.fonts.values() if (f.name in fonts if fonts else f.usage == 'music')]
+        return sorted((c for f in fs for c in f.chars.values() if c.role is None and c.raw.strip()),
+                      key=lambda c: -c.count)
+
+
+# ---------- SMuFL names -> roles ----------
+
+_DUR = {'DoubleWhole': 8, 'Whole': 4, 'Half': 2, 'Quarter': 1, '8th': '1/2', '16th': '1/4', '32nd': '1/8',
+        '64th': '1/16', '128th': '1/32'}
+_FLAG = {'8th': 1, '16th': 2, '32nd': 3, '64th': 4, '128th': 5}
+_SMUFL_ROLES = [
+    (r'^notehead(Black|Half|Whole|DoubleWhole)$', 'notehead',
+     lambda m: {'Black': 'black', 'Half': 'half', 'Whole': 'whole', 'DoubleWhole': 'breve'}[m[1]]),
+    (r'^rest(DoubleWhole|Whole|Half|Quarter|8th|16th|32nd|64th|128th)$', 'rest', lambda m: _DUR[m[1]]),
+    (r'^accidental(Flat|Natural|Sharp|DoubleSharp|DoubleFlat)$', 'accidental',
+     lambda m: {'Flat': -1, 'Natural': 0, 'Sharp': 1, 'DoubleSharp': 2, 'DoubleFlat': -2}[m[1]]),
+    (r'^accidentalParens(Left|Right)$', 'single', lambda m: 'acc_paren'),
+    (r'^gClef$', 'clef', lambda m: 'treble'), (r'^gClef8vb$', 'clef', lambda m: 'treble8'),
+    (r'^gClef8va$', 'clef', lambda m: 'treble8va'), (r'^fClef$', 'clef', lambda m: 'bass'),
+    (r'^fClef8vb$', 'clef', lambda m: 'bass8'), (r'^cClef$', 'clef', lambda m: 'c'),
+    (r'^[gfc]Clef', 'clef', lambda m: None),
+    (r'^timeSig(\d)$', 'time_digit', lambda m: int(m[1])),
+    (r'^timeSigCommon$', 'time_symbol', lambda m: (4, 4, 'common')),
+    (r'^timeSigCutCommon$', 'time_symbol', lambda m: (2, 2, 'cut')),
+    (r'^timeSigPlus(Small)?$', 'single', lambda m: 'time_plus'),
+    (r'^flag(8th|16th|32nd|64th|128th)(Up|Down)$', 'flag', lambda m: _FLAG[m[1]]),
+    (r'^tuplet(\d)$', 'tuplet_digit', lambda m: int(m[1])),
+    (r'^artic(Accent|Staccato|Tenuto|Staccatissimo|Marcato)(Above|Below)$', 'articulation',
+     lambda m: m[1].lower()),
+    (r'^fermata\w*Below$', 'articulation', lambda m: 'fermata-below'),
+    (r'^fermata', 'articulation', lambda m: 'fermata'),
+    (r'^breathMark', 'articulation', lambda m: 'breath'),
+    (r'^dynamic', 'dynamic', lambda m: None),
+    (r'^metNote(DoubleWhole|Whole|Half|Quarter|8th|16th)', 'metronome_note',
+     lambda m: {'DoubleWhole': 'breve', 'Whole': 'whole', 'Half': 'half', 'Quarter': 'quarter', '8th': 'eighth',
+                '16th': '16th'}[m[1]]),
+    (r'^metAugmentationDot$', 'single', lambda m: 'met_dot'),
+    (r'^augmentationDot$', 'single', lambda m: 'dot'),
+    (r'^brace$', 'single', lambda m: 'brace'),
+    (r'^bracket(Top|Bottom)$', 'single', lambda m: 'bracket_ends'),
+]
+
+
+def smufl_role(name):
+    """(role, value or None) a SMuFL glyph name stands for in ungrave's tables, or None (nothing ungrave reads:
+    an ornament, a clef it doesn't know...)."""
+    for pat, role, val in _SMUFL_ROLES:
+        m = re.match(pat, name)
+        if m:
+            return role, val(m)
+    return None
+
+
+# ---------- reading ----------
+
+def _bitmap_type3(doc, xref):
+    """Whether a Type3 font draws its glyphs as images (a bitmap font: rasterized music)."""
+    kind, procs = doc.xref_get_key(xref, 'CharProcs')
+    if kind == 'xref':
+        procs = doc.xref_object(int(procs.split()[0]))
+    refs = re.findall(r'(\d+) 0 R', procs or '')[:5]
+    for r in refs:
+        try:
+            st = doc.xref_stream(int(r)) or b''
+        except Exception:
+            continue
+        if re.search(rb'\bBI\b|\bDo\b', st):
+            return True
+    return False
+
+
+def _fonts_of(doc, pages):
+    out = {}
+    for pn in pages:
+        for xref, ext, kind, name, _, _ in doc[pn - 1].get_fonts():
+            short = name.split('+')[-1]
+            if short not in out:
+                out[short] = Font(short, name, kind, bitmap=kind == 'Type3' and _bitmap_type3(doc, xref))
+    return out
+
+
+def _nearest_staff(staves, y):
+    best = None
+    for st in staves:
+        d = st.dist(y)
+        if d < 3 * st.sp and (best is None or d < best[0]):
+            best = (d, st)
+    return best and best[1]
+
+
+def _hints(x, y, bbox, staves, stems):
+    st = _nearest_staff(staves, y)
+    if st is None:
+        return frozenset()
+    sp = st.sp
+    h = set()
+    if st.top - 0.3 * sp <= y <= st.yb + 0.3 * sp:
+        h.add('in staff')
+    else:
+        h.add('above' if y < st.top else 'below')
+    steps = (st.yb - y) / (sp / 2)
+    if abs(steps - round(steps)) < 0.15:
+        h.add('on grid')
+    if x - st.x0 < 4 * sp:
+        h.add('staff start')
+    if bbox[2] - bbox[0] < 0.7 * sp:
+        h.add('small')
+    for sx, y0, y1, _ in stems:
+        if bbox[0] - 0.15 * sp <= sx <= bbox[2] + 0.15 * sp and y1 - y0 > 2 * sp \
+                and min(abs(y0 - y), abs(y1 - y)) < 0.7 * sp:
+            h.add('stem end')
+            break
+    return frozenset(h)
+
+
+def survey(pdf, pages=None, backend=None, fnt=None):
+    """Read every character of the PDF's fonts (pages: an iterable of page numbers from 1; default all) with the
+    profile of `backend` (default: the detected one; none: no profile) or the profile `fnt`."""
+    from . import detect, encore, profile_for
+    doc = pymupdf.open(pdf)
+    pages = tuple(pages or range(1, len(doc) + 1))
+    sv = Survey(str(pdf), pages=pages)
+    if fnt is None:
+        sv.backend = backend or detect(pdf)
+        if sv.backend == 'encore':
+            # (Encore reads its glyphs itself: its tables, as a profile, for the survey only)
+            fnt = vector.profile(NOTEHEADS=encore.NOTEHEADS, RESTS=encore.RESTS, ACCID=encore.ACCID,
+                                 TUPLET_DIGITS=encore.TUPLET, ARTIC=encore.ARTIC, DYN=encore.DYN, FLAGS=encore.FLAGS,
+                                 CLEFS=encore.CLEFS, CLEF8=encore.CLEF8, IGNORED=set(encore.KNOWN))
+            sv.file = 'src/ungrave/encore.py (its own tables, top of the module)'
+        elif sv.backend:
+            fnt = profile_for(pdf, sv.backend)
+            sv.file = f"src/ungrave/fonts/data/{BACKEND_FILE[sv.backend]}.toml"
+    sv.fnt = fnt
+    base = fnt or vector.BASE
+    sv.fonts = _fonts_of(doc, pages)
+    gnames = names.glyph_names(doc, max(pages))
+    allheads = []
+    for pn in pages:
+        page = doc[pn - 1]
+        r = vector.read_page(page, base)
+        staves = vector.find_staves(r['hl'])
+        sv.staves += len(staves)
+        stems = [v for v in r['vl'] if v[2] - v[1] > 1]
+        area = page.rect.width * page.rect.height
+        for img in page.get_image_info():
+            b = pymupdf.Rect(img['bbox'])
+            sv.images = max(sv.images, b.width * b.height / area)
+        # (a page without staves has no music font: `music_font` may name a text font there)
+        musfonts = {f.split('+')[-1] for f in r['musfonts'] if f} if staves else set()
+        for b in page.get_text("rawdict")["blocks"]:
+            for l in b.get("lines", []):
+                for s in l["spans"]:
+                    fname = s["font"].split('+')[-1]
+                    f = sv.fonts.setdefault(fname, Font(fname, s["font"]))
+                    if fname in musfonts:
+                        f.usage = 'music'
+                    for c in s["chars"]:
+                        raw = c["c"]
+                        if not raw.strip():
+                            continue
+                        dec = base.decode(raw, s["font"]) if base.decode else raw
+                        ch = f.chars.get(raw)
+                        if ch is None:
+                            ch = f.chars[raw] = Char(fname, raw, dec)
+                            if fnt is not None:
+                                ch.role = tables.role_of(fnt, dec)
+                            nm = gnames.get(fname, {}).get(ord(raw)) if len(raw) == 1 else None
+                            ch.name = nm
+                            sm = names.to_smufl(nm) if nm else None
+                            if sm is None and len(dec) == 1 and (f.usage == 'music' or not fnt):
+                                sm = dec if names.smufl_name(dec) else None
+                            ch.smufl = names.smufl_name(sm) if sm else None
+                        x, y = c["origin"]
+                        o = Occ(pn, x, y, tuple(c["bbox"]), s["size"], _hints(x, y, c["bbox"], staves, stems))
+                        ch.occ.append(o)
+                        if dec in base.NOTEHEADS:
+                            allheads.append((pn, o))
+    # notehead neighbours: the profile's noteheads, or the most likely ones (on the grid at stem ends)
+    if not allheads:
+        cand = [c for f in sv.fonts.values() for c in f.chars.values() if c.count >= 5]
+        if cand:
+            best = max(cand, key=lambda c: c.share('on grid') * c.share('stem end') * min(c.count, 50))
+            if best.share('on grid') > 0.6 and best.share('stem end') > 0.4:
+                allheads = [(o.page, o) for o in best.occ]
+    heads = collections.defaultdict(list)
+    for pn, o in allheads:
+        heads[pn].append(o)
+    for f in sv.fonts.values():
+        for ch in f.chars.values():
+            for i, o in enumerate(ch.occ):
+                sp = max(1.0, o.size / 4)
+                extra = set()
+                for h in heads[o.page]:
+                    if abs(h.y - o.y) < 0.75 * sp:
+                        if 0 <= h.bbox[0] - o.bbox[2] < 1.5 * sp:
+                            extra.add('left of head')
+                        elif 0 <= o.bbox[0] - h.bbox[2] < 1.5 * sp:
+                            extra.add('right of head')
+                if extra:
+                    ch.occ[i] = dataclasses.replace(o, hints=o.hints | extra)
+            ch.guess = guess(ch)
+    return sv
+
+
+def guess(ch):
+    """(role, value or None, why) for a character, from its SMuFL name, else from where it is drawn; None."""
+    if ch.smufl:
+        r = smufl_role(ch.smufl[0])
+        if r:
+            return r[0], r[1], f"SMuFL {ch.smufl[0]}"
+        return 'ignored', None, f"SMuFL {ch.smufl[0]} ({ch.smufl[1]}): nothing ungrave reads"
+    if ch.count < 2:
+        return None
+    s = ch.share
+    if s('left of head') >= 0.5:
+        return 'accidental', None, ch.hint_text()
+    if s('right of head') >= 0.5 and s('small') >= 0.5:
+        return 'single', 'dot', ch.hint_text()
+    if s('staff start') >= 0.7 and s('in staff') >= 0.7:
+        return 'clef', None, ch.hint_text() + ' (or key signature / time digit)'
+    if s('stem end') >= 0.4 and s('on grid') >= 0.7:
+        return 'notehead', None, ch.hint_text()
+    if s('stem end') >= 0.4:
+        return 'flag', None, ch.hint_text()
+    if s('in staff') >= 0.8:
+        return 'rest', None, ch.hint_text() + ' (or a stemless notehead: whole, breve)'
+    if s('above') + s('below') >= 0.7:
+        return 'articulation', None, ch.hint_text() + ' (or dynamic)'
+    return None
+
+
+# ---------- output ----------
+
+def report(sv, all_fonts=False):
+    """The survey as text: fonts, then each character (unknown ones of the music fonts, or all)."""
+    out = [f"{sv.pdf}: backend {sv.backend or 'none'}; tables: {sv.file or '-'}; "
+           f"{sv.staves} staves on {len(sv.pages)} page(s)"]
+    for f in sorted(sv.fonts.values(), key=lambda f: (f.usage != 'music', -f.count)):
+        nn = sum(1 for c in f.chars.values() if c.name)
+        unk = sum(1 for c in f.chars.values() if c.role is None)
+        out.append(f"\nfont {f.name} ({f.kind or '?'}{', bitmap glyphs' if f.bitmap else ''}): {f.usage}, "
+                   f"{f.count} glyphs, {len(f.chars)} characters, {nn} named"
+                   + (f", {unk} unknown" if f.usage == 'music' else '')
+                   + f"; in staves {f.share('in staff'):.0%}, on grid {f.share('on grid'):.0%}, "
+                     f"at stem ends {f.share('stem end'):.0%}")
+        if f.usage != 'music' and not all_fonts:
+            continue
+        for c in sorted(f.chars.values(), key=lambda c: (c.role is not None, -c.count)):
+            if c.role is not None and not all_fonts:
+                continue
+            what = f"{c.role[0]} {c.role[1]!r}" if c.role else 'UNKNOWN'
+            line = f"  {c.label:<18} x{c.count:<5} {what}"
+            if c.name:
+                line += f"  name {c.name}"
+            if c.smufl:
+                line += f"  [SMuFL {c.smufl[0]}: {c.smufl[1]}]"
+            if c.role is None and c.guess:
+                line += f"  -> guess {c.guess[0]}{'' if c.guess[1] is None else ' ' + repr(c.guess[1])}"
+            o = c.occ[0]
+            line += f"  (p{o.page} {o.x:.0f},{o.y:.0f}; {c.hint_text() or 'no staff nearby'})"
+            out.append(line)
+    return '\n'.join(out)
+
+
+def _toml_value(v):
+    if v is None:
+        return '"?"'
+    if isinstance(v, tuple):
+        return '[' + ', '.join(_toml_value(x) for x in v) + ']'
+    return f'"{v}"' if isinstance(v, str) else str(v)
+
+
+def snippet(sv, chars=None):
+    """The lines to add for the unknown characters (or `chars`), grouped by file and section, as text."""
+    chars = sv.unknown() if chars is None else chars
+    groups = collections.defaultdict(list)
+    for c in chars:
+        g = c.guess
+        where = f"p{c.occ[0].page} x{c.occ[0].x:.0f}"
+        why = f"{c.count}x, {where}" + (f"; {g[2]}" if g else '; ? no guess: see the context sheet')
+        file = sv.file or 'src/ungrave/fonts/data/<new family>.toml'
+        dec = c.decoded
+        m = re.match(r'^<(.+)>$', dec)
+        if m and sv.backend == 'lilypond':
+            # an Emmentaler name without a SMuFL character
+            groups[('src/ungrave/fonts/data/emmentaler.toml', 'names')].append(
+                f'"{m.group(1)}" = "U+...?"  # {why}; the SMuFL codepoint (fonts/data/smufl_names.json)')
+            continue
+        m = re.match(r'^§(.)$', dec)
+        if m and sv.backend == 'sibelius':
+            b = m.group(1).encode('mac_roman')[0]
+            groups[('src/ungrave/fonts/data/opus.toml', 'special')].append(
+                f'"0x{b:02X}" = "?"  # {why}; a character of the tables, "" for nothing to read')
+            continue
+        k = tables.key(dec) if len(dec) == 1 else dec
+        if g is None:
+            groups[(file, '?')].append(f'"{k}" = "?"  # {why}')
+        elif g[0] == 'single':
+            groups[(file, 'single')].append(f'{g[1]} = "{k}"  # {why}  (add to the existing value if any)')
+        elif g[0] == 'ignored':
+            groups[(file, 'ignored')].append(f'chars += "{k}"  # {why}')
+        else:
+            groups[(file, g[0])].append(f'"{k}" = {_toml_value(g[1])}  # {why}')
+    out = []
+    for (file, sec), lines in sorted(groups.items()):
+        head = {'?': 'section unknown', 'ignored': "[ignored] chars (add to the list)"}.get(sec, f"[{sec}]")
+        out.append(f"# {file}, {head}")
+        out += lines
+        out.append('')
+    if out and sv.backend == 'encore':
+        out.insert(0, "# (Encore: add the characters to the dicts at the top of src/ungrave/encore.py)")
+    return '\n'.join(out)
+
+
+def context_sheet(sv, out, chars=None, per_char=4, margin=3.0):
+    """Write a PDF showing each character (default: the unknown ones) in context: crops of the source pages
+    (vectors, through `show_pdf_page`) around up to `per_char` occurrences, the glyph boxed in red.
+    `margin`: crop half-width/height in staff spaces (font size / 4). Each row is numbered (#1, #2...).
+    Returns the sheet page of each character."""
+    chars = sv.unknown() if chars is None else chars
+    where = []
+    src = pymupdf.open(sv.pdf)
+    doc = pymupdf.open()
+    W, H, row, cellw = 842, 595, 92, 190
+    page, y = None, H
+    for n, c in enumerate(chars, 1):
+        if page is None or y + row > H - 20:
+            page, y = doc.new_page(width=W, height=H), 20
+        where.append(len(doc))
+        g = c.guess
+        info = f"#{n}  {c.font}  {c.label}  x{c.count}  {('known: ' + c.role[0]) if c.role else 'UNKNOWN'}" \
+               + (f"  name {c.name}" if c.name else '') + (f"  [{c.smufl[0]}]" if c.smufl else '') \
+               + (f"  guess {g[0]}{'' if g[1] is None else ' ' + str(g[1])}: {g[2]}" if g else '')
+        page.insert_text((20, y + 10), info[:160], fontsize=8)
+        # occurrences spread over the score
+        occ = c.occ[::max(1, len(c.occ) // per_char)][:per_char]
+        for i, o in enumerate(occ):
+            sp = max(1.0, o.size / 4)
+            gx0, gy0, gx1, gy1 = o.bbox
+            cx, cy = (gx0 + gx1) / 2, o.y
+            clip = pymupdf.Rect(cx - margin * 2 * sp, cy - margin * 1.6 * sp, cx + margin * 2 * sp,
+                                cy + margin * 1.6 * sp) & doc_rect(src, o.page)
+            scale = min((cellw - 10) / clip.width, (row - 20) / clip.height)
+            cell = pymupdf.Rect(20 + i * cellw, y + 14, 20 + i * cellw + clip.width * scale, y + 14 + clip.height * scale)
+            page.show_pdf_page(cell, src, o.page - 1, clip=clip)
+            box = pymupdf.Rect(cell.x0 + (gx0 - clip.x0) * scale, cell.y0 + (gy0 - clip.y0) * scale,
+                               cell.x0 + (gx1 - clip.x0) * scale, cell.y0 + (gy1 - clip.y0) * scale) & cell
+            page.draw_rect(box, color=(1, 0, 0), width=0.6)
+            page.draw_rect(cell, color=(0.7, 0.7, 0.7), width=0.3)
+            page.insert_text((cell.x0, cell.y1 + 7), f"p{o.page} {o.x:.0f},{o.y:.0f}", fontsize=5, color=(0.4, 0.4, 0.4))
+        y += row
+    if not chars:
+        doc.new_page(width=W, height=H).insert_text((20, 40), "nothing to show", fontsize=10)
+    doc.set_metadata({'creator': 'ungrave glyphs', 'title': f"glyphs of {sv.pdf}"})
+    doc.save(out)
+    return where
+
+
+def doc_rect(doc, pno):
+    return doc[pno - 1].rect
+
+
+# ---------- strategy for a font no family reads ----------
+
+@dataclasses.dataclass
+class Diagnosis:
+    """step: 'rasterized', 'no-staves', 'staff-glyphs', 'no-music-font', 'family' (a known family's tables
+    read it), 'names' (its glyph names tell the characters), 'near' (a known layout, some characters unread),
+    'new-family' (a stable encoding no family knows), 'reencoded' (codes renumbered per PDF)."""
+    step: str
+    font: str = None
+    family: str = None
+    evidence: list = dataclasses.field(default_factory=list)
+    proposal: list = dataclasses.field(default_factory=list)
+    skeleton: str = None
+    survey: Survey = None
+    unread: list = dataclasses.field(default_factory=list)  # the music font's characters left to define
+
+    def text(self):
+        out = [f"diagnosis: {self.step}" + (f" (font {self.font})" if self.font else '')
+               + (f", family {self.family}" if self.family else '')]
+        out += [f"  - {e}" for e in self.evidence]
+        if self.proposal:
+            out.append("proposal:")
+            out += [f"  {i}. {p}" for i, p in enumerate(self.proposal, 1)]
+        if self.skeleton:
+            out += ['', self.skeleton]
+        return '\n'.join(out)
+
+
+def _families():
+    """(family, profile, decode, font filter) of every known family (Emmentaler is recognised by font name)."""
+    from .fonts import capella, maestro, opus, smufl
+    return [('opus', opus.FONT, opus.decode, lambda n: n in opus.MUSIC_FONTS + opus.SPECIAL_FONTS),
+            ('maestro', maestro.FONT, maestro.decode, None), ('smufl', smufl.FONT, None, None),
+            ('capella', capella.FONT, None, None)]
+
+
+def family_fit(font, fam, fnt, dec):
+    """How well a family's tables read a font: (share of glyphs read, share of characters read, share of
+    staff-start glyphs that are its clefs, noteheads read)."""
+    read = total = heads = 0
+    distinct = 0
+    start = clefs = 0
+    known = tables.known(fnt, tables.STAFF_ROLES) - {' ', ''}
+    for c in font.chars.values():
+        d = dec(c.raw, font.full) if dec else c.raw
+        total += c.count
+        if d in known:
+            read += c.count
+            distinct += 1
+        if d in fnt.NOTEHEADS:
+            heads += c.count
+        n0 = sum('staff start' in o.hints and 'in staff' in o.hints for o in c.occ)
+        start += n0
+        if d in fnt.CLEFS:
+            clefs += n0
+    return read / max(1, total), distinct / max(1, len(font.chars)), clefs / max(1, start), heads
+
+
+def diagnose(pdf, pages=None):
+    """A strategy for reading the PDF's music font, from its fonts and geometry alone (no metadata)."""
+    from . import encore
+    from .fonts import emmentaler
+    doc = pymupdf.open(pdf)
+    pages = tuple(pages or range(1, min(len(doc), 4) + 1))
+    sv = survey(pdf, pages, fnt=vector.BASE)
+    sv.backend = None
+    dg = Diagnosis('?', survey=sv)
+    bitmap = [f.name for f in sv.fonts.values() if f.bitmap]
+    if not sv.staves:
+        if encore.detect(doc):
+            dg.step = 'staff-glyphs'
+            dg.evidence.append("no staff lines drawn as lines; a font draws them as '=' glyphs (Encore)")
+            dg.proposal.append("read with the Encore backend: `ungrave -s encore`")
+        elif bitmap or sv.images > 0.3:
+            dg.step = 'rasterized'
+            if bitmap:
+                dg.evidence.append(f"Type3 fonts drawing their glyphs as bitmap images: {', '.join(bitmap)}")
+            if sv.images > 0.3:
+                dg.evidence.append(f"an image covers {sv.images:.0%} of a page")
+            dg.proposal.append("the music is rasterized: outside what ungrave reads (it reads vector PDFs only)")
+        else:
+            dg.step = 'no-staves'
+            dg.evidence.append("no staff lines (5 equally spaced horizontal lines) on the pages read")
+            dg.proposal.append("not a score ungrave can read, or its staves are drawn in a way not handled "
+                               "(check `vector.find_staves` on a page)")
+        return dg
+    dg.evidence.append(f"{sv.staves} staves on pages {pages[0]}-{pages[-1]}")
+    # the music font: glyphs on the staves, on the grid, at stem ends
+    cands = sorted((f for f in sv.fonts.values() if f.count >= 10 and f.share('in staff') >= 0.4),
+                   key=lambda f: -(f.share('in staff') + f.share('on grid') + f.share('stem end')) * f.count)
+    for f in cands[:3]:
+        dg.evidence.append(f"font {f.name}: {f.count} glyphs, in staves {f.share('in staff'):.0%}, on grid "
+                           f"{f.share('on grid'):.0%}, at stem ends {f.share('stem end'):.0%}")
+    if bitmap:
+        dg.evidence.append(f"bitmap Type3 fonts (rasterized glyphs): {', '.join(bitmap)}")
+    if not cands:
+        dg.step = 'no-music-font'
+        dg.proposal.append("no font's glyphs sit on the staves: the symbols may be drawn as paths (not readable "
+                           "as glyphs) or as bitmaps")
+        return dg
+    f = cands[0]
+    dg.font = f.name
+    # a known family's tables
+    if f.name in emmentaler.FONTS:
+        dg.step, dg.family = 'family', 'emmentaler'
+        dg.evidence.append("an Emmentaler font (LilyPond): read through its glyph names")
+        dg.proposal.append("convert with `-s lilypond`")
+        return dg
+    fits = []
+    for fam, fnt, dec, only in _families():
+        if only and not only(f.name):
+            continue
+        fits.append((fam, fnt) + family_fit(f, fam, fnt, dec))
+    for fam, fnt, occ, dist, clef, heads in sorted(fits, key=lambda t: -t[2]):
+        dg.evidence.append(f"{fam} tables read {occ:.0%} of its glyphs ({dist:.0%} of its characters), "
+                           f"{clef:.0%} of its staff-start glyphs as clefs, {heads} noteheads")
+    best = max(fits, key=lambda t: (t[2] >= 0.8 and t[5] > 0, t[2]))
+    from . import FAMILY_BACKENDS
+    if best[2] >= 0.8 and best[5]:
+        dg.step, dg.family = 'family', best[0]
+        dg.proposal.append(f"the {best[0]} tables read it: convert with `-s {FAMILY_BACKENDS[best[0]]}` (the "
+                           f"program's habits are then {FAMILY_BACKENDS[best[0]]}'s); if `fonts.identify` misses it, "
+                           f"see its share threshold")
+        return dg
+    # glyph names
+    named = [c for c in f.chars.values() if c.name]
+    smufl_named = [c for c in named if c.smufl]
+    if named:
+        dg.evidence.append(f"{len(named)}/{len(f.chars)} characters named in the font, {len(smufl_named)} "
+                           f"understood as SMuFL glyphs")
+    else:
+        dg.evidence.append("no glyph names in the font (only numbering names, if any)")
+    if len(smufl_named) >= 0.5 * len(f.chars) and any(c.guess and c.guess[0] == 'notehead' for c in smufl_named):
+        dg.step = 'names'
+        dg.unread = sorted((c for c in f.chars.values() if not c.smufl), key=lambda c: -c.count)
+        dg.proposal += [
+            f"read {f.name} by its glyph names onto the SMuFL tables: a family module "
+            f"`src/ungrave/fonts/<name>.py` with `FONT = vector.profile(smufl.FONT, extra_fonts=({f.name!r},))` and "
+            f"`font_for(doc)` returning `vector.profile(FONT, decode=names.make_decode(doc, {{{f.name!r}}}))` "
+            f"(as fonts/emmentaler.py does)",
+            "names that don't resolve: a [names] section in its data file (name -> SMuFL codepoint), as "
+            "emmentaler.toml",
+            "register the family in `fonts.identify` and `FAMILY_BACKENDS` (src/ungrave/__init__.py)"]
+        return dg
+    # a known layout with gaps
+    near = max(fits, key=lambda t: (t[4] >= 0.5 and t[3] >= 0.3, t[3]))
+    if near[4] >= 0.5 and near[3] >= 0.3:
+        dg.step, dg.family = 'near', near[0]
+        fnt = near[1]
+        dec = dict((fam, d) for fam, _, d, _ in _families())[near[0]]
+        unread = [c for c in f.chars.values() if (dec(c.raw, f.full) if dec else c.raw)
+                  not in tables.known(fnt)]
+        dg.evidence.append(f"its staff-start glyphs are {near[0]} clefs; unread: "
+                           + ' '.join(c.label for c in sorted(unread, key=lambda c: -c.count)))
+        dg.proposal += [
+            f"probably a variant of the {near[0]} font: survey it against those tables "
+            f"(`ungrave-glyphs {pdf} -s {FAMILY_BACKENDS[near[0]]} --wizard`) and check the unread "
+            "characters on the sheet",
+            f"if the new entries clash with {near[0]}'s, make a family file with `extends = \"{near[0]}\"`",
+            "then make it recognised: `fonts.identify` (its share threshold) or a backend's `detect`",
+            "`--wizard` (or `--write`, to complete by hand) records the unread characters as [todo] entries of a "
+            "new data file extending it"]
+        dg.unread = sorted(unread, key=lambda c: -c.count)
+        dg.skeleton = _skeleton(dg.unread, f"# unread characters of {f.name} "
+                                f"(geometry guesses: check them on the sheet)")
+        return dg
+    codes = sorted(ord(c) for c in f.chars if len(c) == 1)
+    dense = codes and codes[0] <= 2 and codes[-1] < 64 and len(codes) >= 0.6 * (codes[-1] - codes[0] + 1)
+    dg.unread = sorted((c for c in f.chars.values() if c.raw.strip()), key=lambda c: -c.count)
+    skel = _skeleton(dg.unread,
+                     f"# skeleton for {f.name}: geometry guesses, '?' to fill in (check on the context sheet)")
+    dg.skeleton = skel
+    if dense:
+        dg.step = 'reencoded'
+        dg.evidence.append(f"codes {codes[0]}..{codes[-1]}: numbered in order of use by the PDF printer, not the "
+                           "font's own encoding")
+        dg.proposal += [
+            "the codes are this PDF's own: a table for them reads this PDF only. Either a per-score decode "
+            "(code -> a known family's character, as a `decode` hook on that family's profile), or recognising the "
+            "glyphs by their outlines (not implemented)",
+            "check the guesses on the context sheet (`--sheet`, or `--wizard`)"]
+    else:
+        dg.step = 'new-family'
+        dg.evidence.append("readable codes, no glyph names, no known family's layout: a font ungrave doesn't know")
+        dg.proposal += [
+            "`--wizard` asks for each character in turn and records it in `src/ungrave/fonts/data/<font>.toml` "
+            "(`--write`: the skeleton below as [todo] entries, to complete by hand)",
+            "create `src/ungrave/fonts/<name>.py`: `FONT = vector.profile(**tables.load('<name>'))` (+ a `decode` "
+            "if the PDF encodes the characters, + companion fonts as `extra_fonts`)",
+            "recognise it: add it to `fonts.identify`/`evidence` and `FAMILY_BACKENDS` (or write a backend module "
+            "with `detect` for its program)",
+            "then `ungrave-glyphs` on the PDF again: what is still UNKNOWN"]
+    return dg
+
+
+def _skeleton(chars, head):
+    sec = collections.defaultdict(list)
+    first_head = True
+    for c in chars:
+        if not c.raw.strip():
+            continue
+        g = c.guess
+        k = tables.key(c.raw)
+        if g is None:
+            sec['?'].append(f'"{k}" = "?"  # {c.count}x, {c.hint_text() or "no staff nearby"}')
+            continue
+        v = g[1]
+        if g[0] == 'notehead' and v is None and first_head:
+            v, first_head = 'black', False  # the most frequent notehead
+        if g[0] == 'single':
+            sec['single'].append(f'{v} = "{k}"  # ? {c.count}x, {g[2]}')
+        else:
+            sec[g[0]].append(f'"{k}" = {_toml_value(v)}  # ? {c.count}x, {g[2]}')
+    out = [head]
+    order = list(tables.ROLES) + ['single', 'ignored', '?']
+    for s in sorted(sec, key=order.index):
+        out.append(f"\n[{s}]" if s != '?' else "\n# role unknown")
+        out += sec[s]
+    return '\n'.join(out)
+
+
+# ---------- writing [todo] entries ----------
+
+def _toml():
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        import tomli as tomllib
+    return tomllib
+
+
+def _todo_value(v):
+    if v is None:
+        return '"?"'
+    if isinstance(v, tuple):
+        return '[' + ', '.join(_todo_value(x) for x in v) + ']'
+    return json.dumps(v, ensure_ascii=False) if isinstance(v, str) else str(v)
+
+
+def _why(c):
+    g = c.guess
+    o = c.occ[0]
+    return f"{c.count}x, p{o.page} x{o.x:.0f} y{o.y:.0f}, font {c.font}" + (f"; name {c.name}" if c.name else '') \
+        + (f"; {g[2]}" if g else f"; {c.hint_text() or 'no staff nearby'}")
+
+
+def writable(c):
+    """Whether a [todo] entry can hold the character (not an Emmentaler name or an OpusSpecial byte)."""
+    return len(c.decoded) == 1 and not re.match(r'^<.+>$|^§.$', c.decoded)
+
+
+def entry(key, role, value, ok, why):
+    """One [todo] line."""
+    if role == 'ignored':
+        value = ''
+    return (f'"{key}" = {{ role = "{role}", value = {_todo_value(value)}, ok = {"true" if ok else "false"}, '
+            f'why = {json.dumps(why, ensure_ascii=False)} }}')
+
+
+def todo_line(c):
+    """The [todo] entry for a character (see `tables.TODO_DOC`): its key, the guess as role and value, ok = false
+    and the evidence. None for a character a [todo] entry can't hold."""
+    if not writable(c):
+        return None
+    role, value = ('?', None) if c.guess is None else c.guess[:2]
+    return entry(tables.key(c.decoded), role, value, False, _why(c))
+
+
+def _with_todo(text, path, header=None, extends=None):
+    """The file's text with a [todo] section at its end (made with its legend if missing)."""
+    if not text:
+        text = (f"# {header}\n" if header else '') + (f'\nextends = "{extends}"\n' if extends else '')
+    m = list(re.finditer(r'^\[([^\]]+)\]', text, re.M))
+    if m and m[-1].group(1) == 'todo':
+        return text.rstrip('\n') + '\n'
+    if any(x.group(1) == 'todo' for x in m):
+        raise ValueError(f"{path}: [todo] must be the last section to add to it")
+    legend = ''.join(f"#   {r:<15} {d}\n" for r, (_, _, d) in tables.ROLES.items()) \
+        + f"#   {'single':<15} value: {', '.join(tables.SINGLES)}\n#   {'ignored':<15} understood, nothing to read\n"
+    return text.rstrip() + "\n\n# To complete: check each guess (`ungrave-glyphs <pdf> --sheet s.pdf` shows them, " \
+        "`--wizard` asks),\n# set role and value, then ok = true; entries with ok = false are not read. " \
+        "Roles and their values:\n" + legend + "[todo]\n"
+
+
+def _save(path, text):
+    _toml().loads(text)  # (never write a file that doesn't parse)
+    path.write_text(text, encoding='utf-8')
+    tables.raw.cache_clear()
+
+
+def write_todo(chars, path, extends=None, header=None):
+    """Append [todo] entries for `chars` to the data file `path` (created if missing, with `extends` and a
+    `header` comment), skipping characters the file already has. [todo] stays the file's last section.
+    Returns (number written, characters skipped as not writable)."""
+    import pathlib
+    path = pathlib.Path(path)
+    text = path.read_text(encoding='utf-8') if path.exists() else ''
+    have = set()
+    for v in (_toml().loads(text) if text else {}).values():
+        if isinstance(v, dict):
+            have |= {tables.char(k) for k in v}
+    lines, skipped = [], []
+    for c in chars:
+        if c.decoded in have:
+            continue
+        line = todo_line(c)
+        if line is None:
+            skipped.append(c)
+            continue
+        have.add(c.decoded)
+        lines.append(line)
+    if lines:
+        _save(path, _with_todo(text, path, header, extends) + '\n'.join(lines) + '\n')
+    return len(lines), skipped
+
+
+def set_todo(path, c, role, value, ok, extends=None, header=None):
+    """Write the [todo] entry of character `c` in the data file `path` (replacing its entry there if any)."""
+    import pathlib
+    path = pathlib.Path(path)
+    text = _with_todo(path.read_text(encoding='utf-8') if path.exists() else '', path, header, extends)
+    key = tables.key(c.decoded)
+    line = entry(key, role, value, ok, _why(c))
+    start = text.index('\n[todo]\n') if '\n[todo]\n' in text else text.index('[todo]\n')
+    pat = re.compile(r'^' + re.escape(json.dumps(key, ensure_ascii=False)) + r' = \{.*$', re.M)
+    head, todo = text[:start], text[start:]
+    todo, n = pat.subn(lambda m: line, todo)
+    _save(path, head + (todo if n else todo + line + '\n'))
+
+
+# ---------- wizard ----------
+
+ROLE_KEYS = [('n', 'notehead'), ('r', 'rest'), ('a', 'accidental'), ('c', 'clef'), ('f', 'flag'),
+             ('t', 'time_digit'), ('T', 'time_symbol'), ('u', 'tuplet_digit'), ('x', 'articulation'),
+             ('d', 'dynamic'), ('m', 'metronome_note'), ('s', 'single'), ('i', 'ignored')]
+CHOICES = {
+    'notehead': [('black', 'black (filled)'), ('half', 'half (open)'), ('whole', 'whole'), ('breve', 'breve')],
+    'rest': [(8, 'breve'), (4, 'whole'), (2, 'half'), (1, 'quarter'), ('1/2', 'eighth'), ('1/4', '16th'),
+             ('1/8', '32nd'), ('1/16', '64th')],
+    'accidental': [(-1, 'flat'), (0, 'natural'), (1, 'sharp'), (2, 'double sharp'), (-2, 'double flat')],
+    'clef': [('treble', 'treble (G)'), ('treble8', 'treble, octave below'), ('treble8va', 'treble, octave above'),
+             ('bass', 'bass (F)'), ('bass8', 'bass, octave below'), ('c', 'C clef (its line gives alto, tenor...)')],
+    'time_symbol': [((4, 4, 'common'), 'common time (C)'), ((2, 2, 'cut'), 'cut time')],
+    'flag': [(1, 'eighth'), (2, '16th'), (3, '32nd'), (4, '64th')],
+    'articulation': [('accent', 'accent >'), ('staccato', 'staccato'), ('tenuto', 'tenuto'),
+                     ('staccatissimo', 'staccatissimo'), ('marcato', 'marcato ^'), ('fermata', 'fermata (above)'),
+                     ('fermata-below', 'fermata below (inverted)'), ('breath', 'breath mark')],
+    'metronome_note': [(v, v) for v in ('breve', 'whole', 'half', 'quarter', 'eighth', '16th')],
+    'single': [(k, d) for k, (_, d) in tables.SINGLES.items()],
+}
+
+
+def _ask_value(role, default, ask, say):
+    """The value of a role, asked with a menu (or typed: digits, dynamic letters). None: go back."""
+    if role == 'ignored':
+        return ''
+    if role in ('time_digit', 'tuplet_digit'):
+        while True:
+            a = ask(f"  digit 0-9{f' [Enter: {default}]' if default is not None else ''}, b back: ").strip()
+            if a == 'b':
+                return None
+            if not a and default is not None:
+                return default
+            if a.isdigit() and len(a) == 1:
+                return int(a)
+    if role == 'dynamic':
+        while True:
+            a = ask(f"  letters it spells (p, f, mf, sfz...){f' [Enter: {default}]' if default else ''}, "
+                    "b back: ").strip()
+            if a == 'b':
+                return None
+            if not a and default:
+                return default
+            if re.fullmatch(r'[pmfszrn]+', a):
+                return a
+    opts = CHOICES[role]
+    vals = [v for v, _ in opts]
+    d = vals.index(default) + 1 if default in vals else None
+    say('  ' + '  '.join(f"{i} {label}" for i, (_, label) in enumerate(opts, 1)))
+    while True:
+        a = ask(f"  value 1-{len(opts)}{f' [Enter: {d}]' if d else ''}, b back: ").strip()
+        if a == 'b':
+            return None
+        if not a and d:
+            return vals[d - 1]
+        if a.isdigit() and 1 <= int(a) <= len(opts):
+            return vals[int(a) - 1]
+
+
+def wizard(chars, path, ask=input, say=print, sheet_pages=None, extends=None, header=None):
+    """Go through the characters one by one: show what is known of each, ask its role and value (Enter takes
+    the guess), and write the answer to the data file `path` as a completed [todo] entry (`l`: pre-filled, for
+    later; `b`: back to the previous one; `q`: stop). Returns {'done': n, 'later': n, 'by hand': [lines]}."""
+    keys = dict(ROLE_KEYS)
+    menu = ', '.join(f"{k} {r}" for k, r in ROLE_KEYS) + ', l later, b back, q quit'
+    res = {'done': 0, 'later': 0, 'by hand': []}
+    done, later = set(), set()  # (a character answered again counts once)
+    chars = list(chars)
+    i = 0
+    while i < len(chars):
+        c = chars[i]
+        g = c.guess
+        say(f"\n[{i + 1}/{len(chars)}] {c.label}  x{c.count}  font {c.font}"
+            + (f"  (sheet page {sheet_pages[i]}, #{i + 1})" if sheet_pages else ''))
+        if c.name:
+            say(f"  glyph name: {c.name}")
+        if c.smufl:
+            say(f"  SMuFL: {c.smufl[0]} ({c.smufl[1]})")
+        say(f"  drawn: {c.hint_text() or 'no staff nearby'}")
+        if not writable(c):
+            line = snippet(Survey(c.font, file=str(path)), [c]).strip() or repr(c.decoded)
+            say(f"  can't be recorded here; add by hand:\n    {line}")
+            res['by hand'].append(line)
+            i += 1
+            continue
+        if g:
+            say(f"  guess: {g[0]}{'' if g[1] in (None, '') else ' ' + str(g[1])}  ({g[2]})")
+        say(f"  role? {menu}")
+        a = ask(f"  role{f' [Enter: {g[0]}]' if g else ''}: ").strip()
+        if a == 'q':
+            break
+        if a == 'b':
+            i = max(0, i - 1)
+            continue
+        if a == 'l':
+            set_todo(path, c, *(('?', None) if g is None else g[:2]), ok=False, extends=extends, header=header)
+            later.add(c.decoded)
+            done.discard(c.decoded)
+            i += 1
+            continue
+        role = keys.get(a) or (g[0] if not a and g else None)
+        if role is None:
+            say("  (one of the letters above)")
+            continue
+        value = _ask_value(role, g[1] if g and g[0] == role else None, ask, say)
+        if value is None:
+            continue
+        set_todo(path, c, role, value, ok=True, extends=extends, header=header)
+        say(f"  -> {role}{'' if value == '' else ' ' + str(value)}")
+        done.add(c.decoded)
+        later.discard(c.decoded)
+        i += 1
+    res['done'], res['later'] = len(done), len(later)
+    return res
+
+
+# ---------- command line ----------
+
+def main(argv=None):
+    """`ungrave-glyphs` (also `scripts/glyphs.py`); see the module docstring."""
+    import argparse
+    import pathlib
+    import shlex
+    import sys
+    import tempfile
+    ap = argparse.ArgumentParser(
+        prog='ungrave-glyphs',
+        description="What a PDF's fonts hold, what ungrave reads of them, and the entries to complete for the "
+                    "rest (glyph data files: src/ungrave/fonts/data/*.toml).")
+    ap.add_argument('pdf')
+    ap.add_argument('-p', '--pages', help='page range, e.g. 1-3')
+    ap.add_argument('-s', '--source', help='read with this backend (default: detected)')
+    ap.add_argument('--all', action='store_true', help='every character of every font')
+    ap.add_argument('--sheet', help='write the unknown characters in context to this PDF')
+    ap.add_argument('--write', nargs='?', const=True, metavar='FILE',
+                    help="append [todo] entries, pre-filled with the guesses, to the tables' data file (or FILE)")
+    ap.add_argument('--wizard', action='store_true',
+                    help='go through the unknown characters one by one and record the answers in the data file')
+    ap.add_argument('--diagnose', action='store_true', help='strategy for the music font, ignoring the backend')
+    a = ap.parse_args(argv)
+    pages = None
+    if a.pages:
+        x, _, y = a.pages.partition('-')
+        pages = range(int(x), int(y or x) + 1)
+    sv = dg = None
+    if not a.diagnose:
+        sv = survey(a.pdf, pages, backend=a.source)
+    if a.diagnose or sv.backend is None or not any(f.usage == 'music' for f in sv.fonts.values()):
+        if sv is not None and sv.backend:
+            print(f"{a.pdf}: backend {sv.backend}, but its tables find no music font: diagnosing\n")
+        dg = diagnose(a.pdf, pages)
+        print(dg.text())
+        sv = dg.survey
+        if a.all:
+            print('\n' + report(sv, all_fonts=True))
+        unknown = dg.unread
+        target = tables.DATA / f"{re.sub(r'[^a-z0-9]+', '_', dg.font.lower()).strip('_')}.toml" if dg.font else None
+    else:
+        if not a.wizard or a.all:
+            print(report(sv, all_fonts=a.all))
+            print('\n' + (snippet(sv) or '# nothing unknown in the music fonts'))
+        unknown = sv.unknown()
+        target = tables.path(pathlib.Path(sv.file).stem) if sv.file and sv.file.endswith('.toml') else None
+    path = pathlib.Path(a.write) if isinstance(a.write, str) else target
+    extends = dg.family if dg and dg.step == 'near' else None
+    header = f"glyph tables for {dg.font} (from {pathlib.Path(a.pdf).name}): see fonts/tables.py" if dg else None
+    sheet = a.sheet
+    if a.wizard and unknown and not sheet:
+        sheet = str(pathlib.Path(tempfile.mkdtemp(prefix='ungrave-')) / (pathlib.Path(a.pdf).stem + '.glyphs.pdf'))
+    pages_of = None
+    if sheet and unknown:
+        pages_of = context_sheet(sv, sheet, unknown)
+        print(f"\nwrote {sheet}: each character in context, numbered")
+    if a.write and not a.wizard:
+        if path is None:
+            sys.exit("--write: no data file for these tables (Encore's are in encore.py): give a FILE")
+        n, skipped = write_todo(unknown, path, extends=extends, header=header)
+        print(f"\n{path}: {n} [todo] entries written" + (f"; not writable as [todo] (add by hand, see the lines "
+                                                         f"above): {', '.join(c.label for c in skipped)}"
+                                                         if skipped else ''))
+    if a.wizard:
+        if not unknown:
+            print("\nnothing to define")
+            return 0
+        if path is None:
+            sys.exit("--wizard: no data file for these tables (Encore's are in encore.py): give one with --write FILE")
+        print(f"\n{len(unknown)} characters to define, most frequent first; answers go to {path}")
+        if pages_of:
+            try:
+                if ask_yes(f"open {sheet} to look at them? [Y/n] "):
+                    import webbrowser
+                    webbrowser.open(pathlib.Path(sheet).resolve().as_uri())
+            except (EOFError, KeyboardInterrupt):
+                return 1
+        try:
+            res = wizard(unknown, path, sheet_pages=pages_of, extends=extends, header=header)
+        except (EOFError, KeyboardInterrupt):
+            print("\nstopped (answers given so far are saved)")
+            return 1
+        print(f"\n{res['done']} defined, {res['later']} left for later (ok = false) in {path}")
+        if res['by hand']:
+            print("to add by hand:\n  " + '\n  '.join(res['by hand']))
+        if dg and dg.step in ('near', 'new-family', 'reencoded', 'names'):
+            print("\nnext, to make ungrave read this font:\n  " + '\n  '.join(dg.proposal))
+        print(f"\nthen convert again: ungrave {shlex.quote(a.pdf)}  (new entries are read at the next start)")
+    return 0
+
+
+def ask_yes(prompt):
+    return input(prompt).strip().lower() in ('', 'y', 'yes', 'o', 'oui')
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

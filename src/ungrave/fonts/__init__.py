@@ -3,7 +3,8 @@
 Each module describes one family: its glyph tables (font characters -> the symbols `vector` reads), how the
 PDF encodes its characters (`decode`), its metrics and its companion fonts, as a `vector` profile `FONT`
 holding only what follows from the font. A program's habits (how it draws, places, spells things) are added
-on top by the backends.
+on top by the backends. The glyph tables themselves are data: `data/<family>.toml`, read by `tables`
+(see there for the sections; `ungrave-glyphs` lists what a PDF's fonts hold that the tables don't).
 
 - `maestro`: the Maestro layout (Finale's Maestro; Sonata's byte layout): U+F000 + byte or Mac Roman text.
 - `opus`: Sibelius's Opus fonts (Maestro's layout, plus OpusSpecial and the OpusText symbols).
@@ -14,7 +15,7 @@ on top by the backends.
 import collections
 import re
 
-from . import capella, emmentaler, maestro, opus, smufl
+from . import capella, emmentaler, maestro, opus, smufl, tables
 
 
 def _name(font):
@@ -23,8 +24,8 @@ def _name(font):
 
 def _known(fnt):
     """Every character a family's tables read (a font made mostly of them is that family's)."""
-    return set(fnt.NOTEHEADS) | set(fnt.RESTS) | set(fnt.ACCID) | set(fnt.CLEFS) | set(fnt.TIME_DIGITS) \
-        | set(fnt.TIME_SYMBOLS) | set(fnt.FLAGS) | {fnt.DOT} | set(fnt.ARTIC) | set(fnt.DYN) | set(fnt.TUPLET_DIGITS)
+    return tables.known(fnt, ('notehead', 'rest', 'accidental', 'clef', 'time_digit', 'time_symbol', 'flag', 'dot',
+                              'articulation', 'dynamic', 'tuplet_digit'))
 
 
 def font_chars(doc, pages=3):

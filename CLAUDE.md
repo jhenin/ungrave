@@ -26,11 +26,24 @@ project. Output goes through music21. One backend per source program: `encore`, 
   `fonts.identify(doc)` names the family from the fonts' content alone (no metadata): a font with noteheads
   made mostly (80%) of a family's symbols. Being phased in (plan: font-first detection; for now it runs
   beside `detect` and agrees with it on every test score).
+- Glyph tables are data: `src/ungrave/fonts/data/<family>.toml` (sections = roles, keys = decoded characters,
+  "U+XXXX" for invisible ones), loaded by `fonts/tables.py` (`ROLES`/`SINGLES` registry, `load`, `known`,
+  `role_of`; `extends` merges a family over another; `[todo]` entries count only with `ok = true`).
+  `fonts/data/smufl_names.json`: every SMuFL name/codepoint/description. `fonts/names.py`: glyph names in a
+  PDF (/Differences, embedded programs via fontTools) and their meaning (SMuFL, Emmentaler, `make_decode`).
+- `src/ungrave/glyphs.py` (command `ungrave-glyphs` = `glyphs.main`; `scripts/glyphs.py` wraps it):
+  development tool, not used by conversion: `survey` (every font character, role or UNKNOWN, name, geometry
+  hints, guess), `snippet`, `context_sheet` (vector crops, numbered rows), `write_todo` (pre-filled `[todo]`
+  entries), `set_todo`, `wizard` (asks role/value per character, `ask`/`say` injectable for tests),
+  `diagnose` (strategy for an unread font: rasterized / family / names / near / new-family / reencoded).
+  `cli.py` prints `hint_unsupported` (the diagnosis) on UnsupportedPDF and `hint_warnings` after unknown
+  glyphs (CLI only: `convert`'s messages and warnings are unchanged). Tests: `tests/test_glyphs.py`; private PDFs get a
+  diagnosis test from `"DIAGNOSIS"` in their `X.json`.
 - `src/ungrave/musescore.py`, `finale.py`, `sibelius.py`, `capella.py`, `lilypond.py`: thin backends: a font
   family's `FONT` plus the program's habits (`PROFILE`), `detect`, `convert` (= `vector.convert`). The
   habits come from one or two scores each: hypotheses, to be measured on the score where possible.
 - Boundary: `vector` reads PDFs into per-staff dicts; `common` builds measures and writes MusicXML.
-- `src/ungrave/cli.py`: `ungrave score.pdf [-o out] [-p 1-3] [-s <backend>]`.
+- `src/ungrave/cli.py`: `ungrave score.pdf [-o out] [-p 1-3] [-s <backend>]`; `ungrave-glyphs` (glyphs.py).
 - `README.md` is for users (it is the PyPI page: absolute links only); `CONTRIBUTING.md` for developers
   (setup, scripts, tests, architecture, adding a backend, test-score credits).
 - `examples/ungrave_colab.ipynb`: Colab notebook for users (install, upload, convert via `ungrave.convert`,
@@ -60,6 +73,7 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `scripts/inspect_staff.py`: dumps chords (with voices), rests, leftover glyphs and beams for one staff
   (any backend).
 - `scripts/assess.py`: the self-assessment of each system of a conversion (below), with the places it objects to.
+- `scripts/glyphs.py`: = `ungrave-glyphs`, see `glyphs.py` above (`--sheet`, `--write`, `--wizard`, `--diagnose`).
 - `scripts/profile_dump.py`: the profile each PDF is read with, as behaviour (tables, `decode` of every
   character used, spans `text_filter` drops, hooks by name): diff two dumps to check a refactoring of profiles.
 - `scripts/compare.py`: note-by-note comparison of a conversion with a reference MusicXML/.mxl (a measure's

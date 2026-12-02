@@ -1,0 +1,188 @@
+"""Glyph tables as data: `fonts/data/<family>.toml`, one section per role.
+
+This is the one place where a font character gets its meaning. To teach ungrave a glyph, add a line to the
+family's file under the section of its role (`ungrave-glyphs score.pdf` prints the lines to add,
+`--wizard` asks and writes them):
+
+    [notehead]
+    "U+E0A4" = "black"     # noteheadBlack
+
+Keys are the character *after* the family's `decode` (Maestro/Opus: the Mac Roman character of the font
+byte, written as is: "œ"; SMuFL: the codepoint, "U+E0A4"). A key "U+XXXX" always means that codepoint.
+A file may say `extends = "<family>"`: its sections are merged over that family's (entry by entry).
+
+Sections and the profile attribute (`vector.BASE`) each one fills:
+"""
+import functools
+import pathlib
+import re
+from fractions import Fraction as F
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
+
+DATA = pathlib.Path(__file__).with_name('data')
+
+
+def _frac(v):
+    return F(v) if isinstance(v, (int, str)) else F(v).limit_denominator(64)
+
+
+# role (section) -> (profile attribute, value parser, what the value is)
+ROLES = {
+    'notehead': ('NOTEHEADS', str, "'black', 'half', 'whole', 'breve'"),
+    'rest': ('RESTS', _frac, "duration in quarters: 1, \"1/2\", 4 (whole), 8 (breve)"),
+    'accidental': ('ACCID', int, "alteration in semitones: -1 flat, 0 natural, 1 sharp, 2, -2"),
+    'clef': ('CLEFS', str, "'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position)"),
+    'time_digit': ('TIME_DIGITS', int, "the digit's value"),
+    'time_symbol': ('TIME_SYMBOLS', tuple, "[beats, beat type, symbol]: [4, 4, \"common\"]"),
+    'flag': ('FLAGS', int, "number of beams it stands for: 1 eighth, 2 sixteenth..."),
+    'tuplet_digit': ('TUPLET_DIGITS', int, "the digit's value"),
+    'articulation': ('ARTIC', str, "'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', "
+                                   "'fermata-below', 'breath'"),
+    'dynamic': ('DYN', str, "the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)"),
+    'metronome_note': ('MET_NOTES', str, "note value of a metronome mark: 'quarter', 'half', 'eighth'..."),
+}
+# [single]: one character (or a few: any of them) with a given meaning; [ignored] chars: understood, nothing read
+SINGLES = {
+    'dot': ('DOT', 'augmentation dot (also read as staccato where ARTIC says so)'),
+    'met_dot': ('MET_DOT', 'the dot of a dotted metronome note'),
+    'acc_paren': ('ACC_PAREN', 'parentheses around a cautionary accidental'),
+    'clef8': ('CLEF8', "a separate '8' under/over a clef (octave clef)"),
+    'time_plus': ('TIME_PLUS', "the '+' of an additive time signature"),
+    'brace': ('BRACE_GLYPHS', 'brace/bracket glyphs joining the staves of a system'),
+    'bracket_ends': ('BRACKET_ENDS', 'the hooks at the ends of a bracket (join nothing)'),
+    'dyn_extra': ('DYN_EXTRA', 'glyphs that may be part of a dynamic run without naming it'),
+}
+TODO_DOC = """
+[todo]: entries written by `ungrave-glyphs --write` or `--wizard`, one per unknown character, for you to complete:
+
+    "U+E566" = { role = "ignored", value = "", ok = false, why = "15x p2 x301; SMuFL ornamentTrill (Trill)" }
+
+The key (the character) is written by the tool: no character to type. Check the guess (`--sheet` shows each
+character in context), set `role` and `value` (a section name above and its value, "single" with the [single]
+name as value, or "ignored"), then `ok = true`: the entry is read like one of its section. Entries with
+`ok = false` are not read. Moving a confirmed entry to its section is optional.
+"""
+ONE_CHAR = ('dot', 'met_dot', 'clef8', 'time_plus')  # [single]s holding exactly one character
+__doc__ += ''.join(f"\n- [{r}] -> {a}: {d}" for r, (a, _, d) in ROLES.items()) \
+    + ''.join(f"\n- [single] {k} -> {a}: {d}" for k, (a, d) in SINGLES.items()) \
+    + "\n- [ignored] chars -> IGNORED: understood, nothing to read (spaces, drawn decorations)\n" \
+    + "Other sections hold a family's own data (Opus's OpusSpecial bytes, Emmentaler's glyph names).\n" + TODO_DOC
+
+_CODE = re.compile(r'^U\+([0-9A-Fa-f]{4,6})$')
+
+
+def char(key):
+    """A table key as a character: "U+E0A4" -> '\\ue0a4'; anything else as is."""
+    m = _CODE.match(key)
+    return chr(int(m.group(1), 16)) if m else key
+
+
+def chars(v):
+    """A [single] value (a string, or a list of keys) as a string of characters."""
+    return ''.join(char(k) for k in v) if isinstance(v, list) else char(v)
+
+
+def key(c):
+    """The TOML key for a character: printable non-private characters as is, others as "U+XXXX"."""
+    import unicodedata
+    if len(c) == 1 and (not c.isprintable() or c.isspace() or unicodedata.category(c) in ('Co', 'Cn', 'Mn')
+                        or 0xE000 <= ord(c) <= 0xF8FF or c in '"\\'):
+        return f"U+{ord(c):04X}"
+    return c
+
+
+def path(family):
+    return DATA / f"{family}.toml"
+
+
+@functools.lru_cache(maxsize=None)
+def raw(family):
+    """The family's file, merged over the one it `extends` (sections merged entry by entry)."""
+    with open(path(family), 'rb') as f:
+        d = tomllib.load(f)
+    base = d.pop('extends', None)
+    if base is None:
+        return d
+    out = {k: dict(v) if isinstance(v, dict) else v for k, v in raw(base).items()}
+    for sec, v in d.items():
+        if isinstance(v, dict) and isinstance(out.get(sec), dict):
+            out[sec].update(v)
+        else:
+            out[sec] = v
+    return out
+
+
+def load(family):
+    """Profile attributes (`vector.profile(**load('smufl'))`) from the family's data file. Only the roles
+    present in the file are set (an empty section sets an empty table)."""
+    d = raw(family)
+    out = {}
+    for role, (attr, parse, _) in ROLES.items():
+        if role in d:
+            out[attr] = {char(k): parse(v) for k, v in d[role].items()}
+    for k, v in d.get('single', {}).items():
+        out[SINGLES[k][0]] = chars(v)
+    if 'ignored' in d:
+        out['IGNORED'] = set(chars(d['ignored'].get('chars', [])))
+    for k, e in d.get('todo', {}).items():
+        # completed [todo] entries (see TODO_DOC)
+        if not e.get('ok'):
+            continue
+        c, role, v = char(k), e.get('role'), e.get('value')
+        if role in ROLES:
+            attr, parse, _ = ROLES[role]
+            out[attr] = dict(out.get(attr, {}), **{c: parse(v)})
+        elif role == 'single' and v in SINGLES:
+            attr = SINGLES[v][0]
+            # (one character: dot, met_dot, clef8, time_plus; the others are sets of characters)
+            out[attr] = c if v in ONE_CHAR else out.get(attr, '').strip('\0') + c
+        elif role == 'ignored':
+            out['IGNORED'] = out.get('IGNORED', set()) | {c}
+        else:
+            raise ValueError(f"{path(family)}: [todo] {k}: role {role!r} / value {v!r} not understood")
+    return out
+
+
+def section(family, name):
+    """Another section of a family's file (its own data), keys as characters."""
+    return {char(k) if isinstance(k, str) else k: v for k, v in raw(family).get(name, {}).items()}
+
+
+# the role sets callers use (see `known`)
+ALL = tuple(ROLES) + tuple(SINGLES) + ('ignored',)
+# what a staff's glyphs may be without being reported as unknown (`vector.parse_staff`; metronome notes are
+# read from texts, not staves)
+STAFF_ROLES = ('notehead', 'rest', 'accidental', 'clef', 'time_digit', 'time_symbol', 'flag', 'tuplet_digit',
+               'articulation', 'dynamic', 'dot', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'ignored')
+
+
+def known(fnt, roles=ALL):
+    """The characters a profile reads in the given roles (table keys, [single] characters, ignored ones)."""
+    out = set()
+    for r in roles:
+        if r in ROLES:
+            out |= set(getattr(fnt, ROLES[r][0]))
+        elif r in SINGLES:
+            out |= set(getattr(fnt, SINGLES[r][0]))
+        elif r == 'ignored':
+            out |= set(fnt.IGNORED)
+    return out
+
+
+def role_of(fnt, c):
+    """(role, value) of character `c` in profile `fnt`, or None. A character in several roles (Maestro's
+    '.': dot and staccato) gives the first."""
+    for r, (attr, _, _) in ROLES.items():
+        t = getattr(fnt, attr)
+        if c in t:
+            return r, t[c]
+    for k, (attr, _) in SINGLES.items():
+        if c and c in getattr(fnt, attr):
+            return 'single', k
+    if c in fnt.IGNORED:
+        return 'ignored', None
+    return None

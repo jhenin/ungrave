@@ -1,0 +1,50 @@
+# Sibelius's Opus fonts: Maestro's layout plus a few characters (keys: Mac Roman character of the byte).
+# Tuplet digits and metronome notes are characters of OpusText (see fonts/opus.py).
+
+extends = "maestro"
+
+[notehead]  # 'black', 'half', 'whole', 'breve'
+"›" = "breve"  # byte 0xDD
+
+[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve)
+"▬" = 8  # (OpusSpecial 0xF2, see [special])
+
+[accidental]  # alteration in semitones: -1 flat, 0 natural, 1 sharp, 2, -2
+"∫" = -2  # byte 0xBA
+"‹" = 2  # byte 0xDC
+
+[tuplet_digit]  # the digit's value
+"U+E880" = 0
+"U+E881" = 1
+"U+E882" = 2
+"U+E883" = 3
+"U+E884" = 4
+"U+E885" = 5
+"U+E886" = 6
+"U+E887" = 7
+"U+E888" = 8
+"U+E889" = 9
+
+[metronome_note]  # note value of a metronome mark: 'quarter', 'half', 'eighth'...
+"w" = "whole"  # byte 0x77
+"h" = "half"  # byte 0x68
+"q" = "quarter"  # byte 0x71
+"e" = "eighth"  # byte 0x65
+"x" = "16th"  # byte 0x78
+
+[single]
+clef8 = "⁸"
+brace = "{"
+
+# OpusSpecial byte -> character of the tables ("": drawn, nothing to read). "⁸" and "▬" are tokens of the tables,
+# not Opus characters. A byte missing here is read as the unknown glyph '§' + its Mac Roman character.
+[special]
+"0xAA" = "."
+"0xDC" = "⁸"
+"0x7B" = "{"
+"0xA1" = ""
+"0xA2" = ""
+"0xF2" = "▬"
+"0x20" = ""
+"0x3C" = ""
+"0x3E" = ""

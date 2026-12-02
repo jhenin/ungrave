@@ -1,0 +1,63 @@
+# Capella's music font (anonymous TrueType subsets): keys are its Latin-1 codes. Dynamics and fermatas are
+# letters of a text font (fonts/capella.py: TEXT_SYMBOLS). See fonts/tables.py for the sections.
+
+[notehead]  # 'black', 'half', 'whole', 'breve'
+"Â" = "black"
+"‰" = "half"
+"„" = "whole"
+
+[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve)
+"I" = 4
+"J" = 2
+"K" = 1
+"L" = "1/2"
+
+[accidental]  # alteration in semitones: -1 flat, 0 natural, 1 sharp, 2, -2
+"Q" = -1
+"R" = 0
+"S" = 1
+
+[clef]  # 'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position)
+"A" = "treble"
+"E" = "bass"
+
+[time_digit]  # the digit's value
+"0" = 0
+"1" = 1
+"2" = 2
+"3" = 3
+"4" = 4
+"5" = 5
+"6" = 6
+"7" = 7
+"8" = 8
+"9" = 9
+
+[time_symbol]  # [beats, beat type, symbol]: [4, 4, "common"]
+
+[flag]  # number of beams it stands for: 1 eighth, 2 sixteenth...
+"Ê" = 1
+"Í" = 1
+
+[tuplet_digit]  # the digit's value
+
+[articulation]  # 'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', 'fermata-below', 'breath'
+"." = "staccato"
+"U" = "fermata"
+
+[dynamic]  # the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)
+"p" = "p"
+"f" = "f"
+"m" = "m"
+"s" = "s"
+"z" = "z"
+"r" = "r"
+
+[metronome_note]  # note value of a metronome mark: 'quarter', 'half', 'eighth'...
+
+[single]
+dot = "."
+clef8 = "˛"
+
+[ignored]
+chars = ["U+0020"]

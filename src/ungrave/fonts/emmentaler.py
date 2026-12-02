@@ -11,32 +11,10 @@ import re
 import pymupdf
 
 from .. import vector
-from . import smufl
+from . import names, smufl, tables
 
-# Emmentaler glyph name -> SMuFL character (musescore's tables)
-NAMES = {
-    'noteheads.sM1': '', 'noteheads.sM1double': '', 'noteheads.s0': '',
-    'noteheads.s1': '', 'noteheads.s2': '',
-    'rests.M1': '', 'rests.0': '', 'rests.0o': '', 'rests.1': '', 'rests.1o': '',
-    'rests.2': '', 'rests.3': '', 'rests.4': '', 'rests.5': '', 'rests.6': '',
-    'accidentals.flat': '', 'accidentals.natural': '', 'accidentals.sharp': '',
-    'accidentals.doublesharp': '', 'accidentals.flatflat': '',
-    'accidentals.leftparen': '', 'accidentals.rightparen': '',
-    'clefs.G': '', 'clefs.G_change': '', 'clefs.F': '', 'clefs.F_change': '',
-    'clefs.C': '', 'clefs.C_change': '',
-    'timesig.C44': '', 'timesig.C22': '',
-    'flags.u3': '', 'flags.d3': '', 'flags.u4': '', 'flags.d4': '',
-    'flags.u5': '', 'flags.d5': '', 'flags.u6': '', 'flags.d6': '',
-    'dots.dot': '',
-    'scripts.sforzato': '', 'scripts.staccato': '', 'scripts.tenuto': '',
-    'scripts.ustaccatissimo': '', 'scripts.dstaccatissimo': '',
-    'scripts.umarcato': '', 'scripts.dmarcato': '',
-    'scripts.ufermata': '', 'scripts.dfermata': '', 'scripts.rcomma': '',
-    'f': '', 'm': '', 'p': '', 'r': '', 's': '', 'z': '',
-    'brackettips.up': '', 'brackettips.down': '',  # ends of the system bracket: drawn, not read
-}
-NAMES.update({n: chr(0xe080 + i) for i, n in enumerate(
-    ('zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'))})
+# Emmentaler glyph name -> SMuFL character (read with the SMuFL tables): fonts/data/emmentaler.toml, [names]
+NAMES = {n: tables.char(c) for n, c in tables.section('emmentaler', 'names').items()}
 # glyphs of ancient notation (mensural, Gregorian...): in a modern edition, only the editor's display of the
 # original (incipit, proportion signs above the staff)
 ANCIENT = re.compile(r'mensural|petrucci|vaticana|medicaea|hufnagel|kievan|blackpetrucci')
@@ -55,24 +33,8 @@ def differences(doc):
     for page in doc:
         for xref, _, _, name, _, _ in page.get_fonts():
             name = font_name(name)
-            if name not in FONTS or name in out:
-                continue
-            kind, enc = doc.xref_get_key(xref, 'Encoding')
-            if kind == 'xref':
-                kind, diff = doc.xref_get_key(int(enc.split()[0]), 'Differences')
-            elif kind == 'dict':
-                m = re.search(r'/Differences\s*(\[[^\]]*\])', enc)
-                kind, diff = ('array', m.group(1)) if m else ('null', '')
-            else:
-                continue
-            codes, code = {}, 0
-            for tok in re.findall(r'/[^\s/\[\]]+|\d+', diff if kind == 'array' else ''):
-                if tok[0] == '/':
-                    codes[code] = tok[1:]
-                    code += 1
-                else:
-                    code = int(tok)
-            out[name] = codes
+            if name in FONTS and name not in out:
+                out[name] = names.differences(doc, xref)
     return out
 
 

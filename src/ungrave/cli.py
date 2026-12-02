@@ -1,8 +1,39 @@
 import argparse
 import pathlib
+import re
+import shlex
 import sys
 
 from . import BACKENDS, UnsupportedPDF, __version__, convert
+
+
+def hint_unsupported(pdf):
+    """What to say when a PDF can't be read: the diagnosis of its music font (`glyphs.diagnose`), and where
+    to go next."""
+    cmd = f"ungrave-glyphs {shlex.quote(pdf)}"
+    try:
+        from .glyphs import diagnose
+        d = diagnose(pdf)
+    except Exception as e:  # (a hint must never hide the error itself)
+        return f"hint: `{cmd}` examines its fonts ({type(e).__name__} here: {e})"
+    first = d.proposal[0] if d.proposal else ''
+    out = f"diagnosis: {d.step}" + (f" (music font {d.font}" + (f", like {d.family}" if d.family else '') + ")"
+                                     if d.font else '') + (f": {first}" if first else '')
+    if d.step == 'rasterized':
+        return out
+    if d.step == 'family' and d.family:
+        return out
+    return out + f"\ndetails: `{cmd}`; to teach ungrave its symbols: `{cmd} --wizard`"
+
+
+def hint_warnings(pdf, warnings):
+    """A pointer to the glyph tool when the conversion ignored unknown glyphs, else None."""
+    kinds = {m.group(1) for w in warnings for m in [re.search(r'unknown glyph (\S+)', w)] if m}
+    if not kinds:
+        return None
+    cmd = f"ungrave-glyphs {shlex.quote(pdf)}"
+    return (f"hint: {len(kinds)} kind(s) of unknown glyph were ignored; `{cmd}` shows what they may be, "
+            f"`{cmd} --wizard` records them")
 
 
 def main(argv=None):
@@ -41,12 +72,16 @@ def main(argv=None):
                            breaks=not args.no_breaks, proof=proof and str(proof), overwrite=args.force)
     except UnsupportedPDF as e:
         print(e, file=sys.stderr)
+        print(hint_unsupported(str(args.pdf)), file=sys.stderr)
         return 2
     except FileExistsError as e:
         print(f"{e}: choose another name with -o, or use --force", file=sys.stderr)
         return 2
     for w in warnings:
         print(w, file=sys.stderr)
+    hint = hint_warnings(str(args.pdf), warnings)
+    if hint:
+        print(hint, file=sys.stderr)
     print(f"wrote {out}")
     if proof:
         print(f"wrote {proof}")

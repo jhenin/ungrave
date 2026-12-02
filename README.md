@@ -71,9 +71,19 @@ to the places worth checking in the result.
 - `A/B mN: notes at xX start at T1 and T2`: notes printed one above the other in two staves don't start
   at the same time in the result. A rhythm was misread in one of them, even though both measures add up.
 - `unmatched arc`: a curve that could not be matched to notes as a tie or slur.
-- `unknown glyph U+XXXX`: a music symbol the converter does not know, which is ignored.
+- `unknown glyph U+XXXX`: a music symbol the converter does not know, which is ignored. A hint at the end
+  points to `ungrave-glyphs` (below).
 - `lyric 'x' placed Npt from its note`: a syllable printed far from any note; check its placement.
 - `N staves instead of M ...`: a system with hidden staves whose parts could not be identified.
+
+### When a score can't be read
+
+If ungrave can't read a PDF, it says why: for example the music is a scanned image, or the PDF uses a
+music font ungrave doesn't know yet. The command `ungrave-glyphs score.pdf` (installed with ungrave) looks
+at the PDF's fonts in detail. It shows the symbols ungrave doesn't know, with a guess for each, and
+`--sheet symbols.pdf` shows each of them in place in the score. With a development install,
+`ungrave-glyphs score.pdf --wizard` goes through those symbols one by one and records your answers in
+ungrave's glyph tables.
 
 ## What is converted
 

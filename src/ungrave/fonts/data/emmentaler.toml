@@ -1,0 +1,73 @@
+# LilyPond's Emmentaler: the PDF names each code with Emmentaler's glyph name (/Differences); the name is
+# read as the SMuFL character it stands for, so the SMuFL tables (smufl.toml) read it.
+# A name missing here comes out as the unknown glyph '<name>': add it with its SMuFL codepoint
+# (fonts/data/smufl_names.json lists them).
+
+[names]
+"noteheads.sM1" = "U+E0A0"  # noteheadDoubleWhole
+"noteheads.sM1double" = "U+E0A1"  # noteheadDoubleWholeSquare
+"noteheads.s0" = "U+E0A2"  # noteheadWhole
+"noteheads.s1" = "U+E0A3"  # noteheadHalf
+"noteheads.s2" = "U+E0A4"  # noteheadBlack
+"rests.M1" = "U+E4E2"  # restDoubleWhole
+"rests.0" = "U+E4E3"  # restWhole
+"rests.0o" = "U+E4E3"  # restWhole
+"rests.1" = "U+E4E4"  # restHalf
+"rests.1o" = "U+E4E4"  # restHalf
+"rests.2" = "U+E4E5"  # restQuarter
+"rests.3" = "U+E4E6"  # rest8th
+"rests.4" = "U+E4E7"  # rest16th
+"rests.5" = "U+E4E8"  # rest32nd
+"rests.6" = "U+E4E9"  # rest64th
+"accidentals.flat" = "U+E260"  # accidentalFlat
+"accidentals.natural" = "U+E261"  # accidentalNatural
+"accidentals.sharp" = "U+E262"  # accidentalSharp
+"accidentals.doublesharp" = "U+E263"  # accidentalDoubleSharp
+"accidentals.flatflat" = "U+E264"  # accidentalDoubleFlat
+"accidentals.leftparen" = "U+E26A"  # accidentalParensLeft
+"accidentals.rightparen" = "U+E26B"  # accidentalParensRight
+"clefs.G" = "U+E050"  # gClef
+"clefs.G_change" = "U+E050"  # gClef
+"clefs.F" = "U+E062"  # fClef
+"clefs.F_change" = "U+E062"  # fClef
+"clefs.C" = "U+E05C"  # cClef
+"clefs.C_change" = "U+E05C"  # cClef
+"timesig.C44" = "U+E08A"  # timeSigCommon
+"timesig.C22" = "U+E08B"  # timeSigCutCommon
+"flags.u3" = "U+E240"  # flag8thUp
+"flags.d3" = "U+E241"  # flag8thDown
+"flags.u4" = "U+E242"  # flag16thUp
+"flags.d4" = "U+E243"  # flag16thDown
+"flags.u5" = "U+E244"  # flag32ndUp
+"flags.d5" = "U+E245"  # flag32ndDown
+"flags.u6" = "U+E246"  # flag64thUp
+"flags.d6" = "U+E247"  # flag64thDown
+"dots.dot" = "U+E1E7"  # augmentationDot
+"scripts.sforzato" = "U+E4A0"  # articAccentAbove
+"scripts.staccato" = "U+E4A2"  # articStaccatoAbove
+"scripts.tenuto" = "U+E4A4"  # articTenutoAbove
+"scripts.ustaccatissimo" = "U+E4A6"  # articStaccatissimoAbove
+"scripts.dstaccatissimo" = "U+E4A7"  # articStaccatissimoBelow
+"scripts.umarcato" = "U+E4AC"  # articMarcatoAbove
+"scripts.dmarcato" = "U+E4AD"  # articMarcatoBelow
+"scripts.ufermata" = "U+E4C0"  # fermataAbove
+"scripts.dfermata" = "U+E4C1"  # fermataBelow
+"scripts.rcomma" = "U+E4CE"  # breathMarkComma
+"f" = "U+E522"  # dynamicForte
+"m" = "U+E521"  # dynamicMezzo
+"p" = "U+E520"  # dynamicPiano
+"r" = "U+E523"  # dynamicRinforzando
+"s" = "U+E524"  # dynamicSforzando
+"z" = "U+E525"  # dynamicZ
+"brackettips.up" = ""  # drawn, nothing to read
+"brackettips.down" = ""  # drawn, nothing to read
+"zero" = "U+E080"  # timeSig0
+"one" = "U+E081"  # timeSig1
+"two" = "U+E082"  # timeSig2
+"three" = "U+E083"  # timeSig3
+"four" = "U+E084"  # timeSig4
+"five" = "U+E085"  # timeSig5
+"six" = "U+E086"  # timeSig6
+"seven" = "U+E087"  # timeSig7
+"eight" = "U+E088"  # timeSig8
+"nine" = "U+E089"  # timeSig9

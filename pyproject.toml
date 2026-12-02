@@ -26,6 +26,7 @@ dependencies = [
     "pymupdf>=1.24",
     "music21>=9.1",
     "verovio>=4.0",  # renders the result in the proof PDF (--proof)
+    "tomli>=1.1; python_version < '3.11'",  # glyph tables (fonts/data/*.toml)
 ]
 
 [project.urls]
@@ -35,13 +36,17 @@ Issues = "https://github.com/jhenin/ungrave/issues"
 
 [dependency-groups]
 # test runner (installed by `uv sync`; with pip >= 25.1: `pip install --group dev`)
-dev = ["pytest>=9.2.0"]
+dev = ["pytest>=9.2.0", "fonttools>=4.0"]  # fontTools: glyph names of embedded fonts (scripts/glyphs.py)
 
 [project.scripts]
 ungrave = "ungrave.cli:main"
+ungrave-glyphs = "ungrave.glyphs:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "ungrave.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"ungrave.fonts" = ["data/*.toml", "data/*.json"]
