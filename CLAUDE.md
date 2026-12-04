@@ -180,6 +180,16 @@ another engraving of the same piece when there is one.
   all `KNOWN`: the reference keeps typed hyphens as text, ties whole chords, splits voices
   its own way).
 
+- `Zum_Schluss-Wagner` (MuseScore through macOS Quartz, CPDL, ed. Jes Wagner; reference exported from its MuseScore
+  source): the same piece again, 208 measures (12 `KNOWN`: Piano I m12-14 cross-staff beams; Piano II m23 noteheads
+  shared by two voices (one head, two stems), m24-26 not understood yet; source quirks). MuseScore 2's MScore font;
+  the pianos on small staves (0.7) on the same pages as the voices: line widths (stems vs barlines) and the normal
+  notehead size are measured per staff on a page with several staff sizes (they were per page: no vocal stems, 102
+  piano heads taken for grace notes), and a key signature's first sign may stand 2 spaces of the system's largest
+  staff after a smaller staff's clef (MuseScore aligns signatures across the system). A label naming several parts
+  (both pianos "Pno.") identifies none: clef and range decide. A dashed line ending just past the system's closing
+  barline (within a staff space) ends in its last measure.
+
 - `Blacking_Te_Deum` (Sibelius 2022, CPDL): 7 parts (3 solo staves, mostly hidden), 25 pages, 195
   measures; staff labels only in the first system. A "fail reasonably" score: the solo staves can't be
   told from the tutti ones, so the test has ceilings (`MAX_DIFFERING`, `MAX_WARNINGS`) instead of KNOWN.
@@ -701,7 +711,8 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
   a 16pt staff and its lyric/text rules to that score. Slurs are deliberately not output
   (`to_music21(slurs=False)`, the development score has none).
 - All: segno/coda, D.C./D.S., grace notes, ottava lines and chord
-  symbols are not handled. MuseScore: voices are read with `layer_voices` like the others, but no MuseScore score with voices has been
+  symbols are not handled. Nor are beams from one staff to the other (cross-staff) and a notehead shared by two
+  voices (one head with two stems, MuseScore). MuseScore: voices are read with `layer_voices` like the others, but no MuseScore score with voices has been
   tested; SMuFL brace glyphs
   join systems but don't make braced parts (no `BRACE_HEIGHT`). Slurs from one staff to another are dropped (warning).
 - Encore could join `vector` further with hooks for finding staves and stems (it draws them as glyphs),

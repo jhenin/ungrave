@@ -276,6 +276,29 @@ class TestZumSchluss(Base, unittest.TestCase):
                       r"slur end without a start")
 
 
+SCHLUSS_MS = HERE / "Zum_Schluss-Wagner.pdf"
+
+
+@unittest.skipUnless(SCHLUSS_MS.exists() and SCHLUSS_MS.with_suffix(".mxl").exists(), "test score not present")
+class TestZumSchlussMuseScore(Base, unittest.TestCase):
+    """MuseScore through macOS's PDF writer (CPDL, ed. Jes Wagner; the reference exported from its MuseScore
+    source), the same piece as TestZumSchluss. MuseScore 2's MScore font; the pianos on small staves (0.7):
+    stems, barlines, noteheads and the key signatures' place scale with each staff; both pianos labelled "Pno."
+    where one of them is hidden."""
+    PDF, REF = SCHLUSS_MS, SCHLUSS_MS.with_suffix(".mxl")
+    TOTAL, TITLE, BACKEND = 208, "Neue Liebeslieder", "musescore"
+    # Not handled: Piano I m12-14, beams from one staff to the other (cross-staff), with their slurs; Piano II
+    # m23, noteheads shared by two voices (one head, two stems); Piano II m24-26, not understood yet (heads read
+    # with two stems). The source: Alto m23 is a breve rest in a 9/4 measure (we write a measure rest); Piano I
+    # m20-21, hidden there, has no rest in its lower staff; Piano II m14, its two voices numbered the other way.
+    KNOWN = [(1, 23), (4, 12), (4, 13), (4, 14), (4, 'slurs'), (5, 20), (5, 21)] \
+        + [(6, m) for m in (14, 23, 24, 25, 26)]
+    KNOWN_WARNINGS = (r"m26: duration 6 != 9",  # a 6-beat last measure in 9/4, as printed
+                      r"Piano m1[234]: duration",  # cross-staff beams
+                      r"Piano m23: duration",  # shared noteheads
+                      r"unmatched arc start")  # slurs of the cross-staff beams
+
+
 TEDEUM = HERE / "Blacking_Te_Deum.pdf"
 
 

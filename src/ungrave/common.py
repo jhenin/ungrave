@@ -373,10 +373,11 @@ def build(systems_all, log, nparts=4):
                 if kc:
                     curkey[pi] = kc[-1]
                 # hairpin end points falling in this measure: (x, hairpin id, 0=start / 1=stop)
-                # (one ending on the system's closing barline, continued on the next system: the last measure's)
+                # (one ending on the system's closing barline, continued on the next system, or just past it,
+                # within a staff space (MuseScore's "cresc." line): the last measure's)
                 last = mi == len(starts) - 1
                 hpp = [(x_, id(hp), k_) for hp in sd['hairpins'] for k_, x_ in enumerate(hp[1:3])
-                       if a - 1 <= x_ < (b + 1 if last else b - 1)]
+                       if a - 1 <= x_ < (b + max(1, getattr(st, 'sp', 0)) if last else b - 1)]
                 # (a dashed line continued from the previous system: see to_music21)
                 hpc = {id(hp) for hp in sd['hairpins'] if len(hp) > 5 and hp[5]}
                 hpk = {id(hp): (hp[0], hp[3] if len(hp) > 3 else None, hp[4] if len(hp) > 4 else None)

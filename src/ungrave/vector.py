@@ -587,9 +587,15 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
     def staff_of(y):
         return min(staves, key=lambda s: (s.dist(y), abs(s.center - y)))
 
-    # glyph sizes: the normal size is the most common notehead size (smaller ones: grace/cue notes)
+    # glyph sizes: the normal size is the most common notehead size (smaller ones: grace/cue notes); with staves of
+    # several sizes, the most common size per staff space, times each staff's own (`staff_hsize`)
     hsize = collections.Counter(round(g.size, 1) for g in mus if g.c in fnt.NOTEHEADS).most_common(1)
     hsize = hsize[0][0] if hsize else None
+    mixed_sizes = any(abs(s_.sp - sp) > 0.02 * sp for s_ in staves)
+    hrel = collections.Counter(round(g.size / staff_of(g.y).sp, 2) for g in mus if g.c in fnt.NOTEHEADS).most_common(1)
+
+    def staff_hsize(ssp):
+        return round(hrel[0][0] * ssp, 1) if mixed_sizes and hrel else hsize
 
     def head_staff(g):
         """Staff of a notehead: the nearest one, unless the head lies outside it and the ledger lines it
@@ -630,6 +636,14 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         else:
             by_staff[id(staff_of(g.y))].append(g)
 
+    # line widths scale with their staff (a smaller staff's stems and barlines are thinner: MuseScore's small
+    # staves): on a page with staves of several sizes, each vertical line's width is taken at the page's size,
+    # scaled by the staff it covers most (or the nearest), so that stems and barlines are told apart on every staff
+    if mixed_sizes:
+        def scaled(v):
+            st_ = max(staves, key=lambda s_: min(v[2], s_.yb) - max(v[1], s_.top))
+            return (v[0], v[1], v[2], v[3] * sp / st_.sp)
+        vl = [scaled(v) for v in vl]
     # stems (thin vertical lines) and barlines (thicker ones spanning a whole staff)
     stem_w = collections.Counter(round(w, 2) for x, y0, y1, w in vl if y1 - y0 < 4.5 * sp).most_common(1)
     stem_w = stem_w[0][0] if stem_w else 0.1 * sp
@@ -936,7 +950,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             gs = sorted(by_staff[id(st)], key=lambda g: g.x)
             # a staff of another size (e.g. a smaller one) is read with its own staff space
             ssp = st.sp if abs(st.sp - sp) > 0.02 * sp else sp
-            sdata = parse_staff(st, gs, stems, sys_barls, beams, ssp, hsize, where, log, fnt)
+            sdata = parse_staff(st, gs, stems, sys_barls, beams, ssp, staff_hsize(st.sp), where, log, fnt,
+                                align_sp=max(s_.sp for s_ in system) if mixed_sizes else None)
             sdata.update(page=pageno, sysno=si + 1, staff=st, glyphs=gs)
             # (voices are told apart geometrically: rests off their place, stems both ways at one x)
             (fnt.voices or layer_voices)(st, sdata, ssp, log, where)
@@ -1352,7 +1367,7 @@ def missing_barlines(system, barls, sp):
     return out
 
 
-def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
+def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_sp=None):
     """Clef, signatures, barlines, chords and rests of one staff of one system."""
     # barlines: thick-enough vertical lines covering the whole staff
     bl = staff_barlines(st, barls, sp)
@@ -1458,7 +1473,9 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
             if g.x < x - 0.1:
                 continue
             ref = ch[-1].bbox[2] if ch else x
-            if g.x - ref < (0.6 if ch else 2.0) * sp:
+            # (the first sign within 2 spaces of the clef: those of the system's largest staff, `align_sp`, since
+            # signatures are aligned across the system, MuseScore spacing them for its largest staff)
+            if g.x - ref < (0.6 * sp if ch else 2.0 * max(sp, align_sp or sp)):
                 ch.append(g)
             elif g.x > ref:
                 break
@@ -2337,12 +2354,14 @@ def assign_parts(allsys, log):
         if len(sysdata) == n:
             prev = list(range(n))
             continue
-        idx = [next((k for k in range(n) if sd['label'] and key(sd) in (key(full[k], names[k]), key(full[k], abbrevs[k]))),
-                    None) for sd in sysdata]
+        # (a label naming several parts, two pianos both "Pno.", identifies none: clefs and ranges tell them apart)
+        named = [[k for k in range(n) if sd['label'] and key(sd) in (key(full[k], names[k]), key(full[k], abbrevs[k]))]
+                 for sd in sysdata]
+        idx = [ks[0] if len(ks) == 1 else None for ks in named]
         # a label naming a group of parts ("Sopran" for "Sopran 1", "Sopran 2": they sing together) is the
         # first of them, in staff order
         for j, sd in enumerate(sysdata):
-            if idx[j] is None and sd['label']:
+            if idx[j] is None and sd['label'] and not named[j]:
                 lo = max([k for k in idx[:j] if k is not None], default=-1)
                 hi = min([k for k in idx[j + 1:] if k is not None], default=n)
                 idx[j] = next((k for k in range(lo + 1, hi) if names[k].startswith(sd['label'] + ' ')

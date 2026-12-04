@@ -234,8 +234,11 @@ The test scores in `tests/` (except those below) come from the
 - Heinrich Schütz, *Die mit Tränen säen werden* (SWV 378), typeset by Oscar Smith (2019), from its
   [CPDL page](https://www.cpdl.org/wiki/index.php/Die_mit_Tr%C3%A4nen_s%C3%A4en_werden_mit_Freuden_ernten,_SWV_378_(Heinrich_Sch%C3%BCtz)).
 - Antonio Vivaldi, *Dixit Dominus* RV 595, first movement, typeset by jamc.
-- Johannes Brahms, *Neue Liebeslieder* op. 65 no. 15, *Zum Schluss*, in two engravings: one made
-  with Sibelius, and one with Capella from James Gibb editions.
+- Johannes Brahms, *Neue Liebeslieder* op. 65 no. 15, *Zum Schluss*, in three engravings: one made
+  with Sibelius, one with Capella from James Gibb editions, and one edited by Jes Wagner with MuseScore
+  (`Zum_Schluss-Wagner`, www.cafe-puccini.dk, 2020, licensed on the score under Creative Commons BY-NC-ND;
+  its reference exported from the edition's MuseScore source), from its
+  [CPDL page](https://cpdl.org/wiki/index.php/Zum_Schlu%C3%9F,_Op._65,_No._15_(Johannes_Brahms)).
 - John Blacking, *Te Deum* (1963).
 - Tomás Luis de Victoria, *O magnum mysterium*, edited by Miguel Astor (2002).
 - Petrus Wilhelmi de Grudencz, *Panis evus typicatus – Pange exsul typicalem – Panis ecce angelorum –
