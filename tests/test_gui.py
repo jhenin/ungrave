@@ -112,17 +112,30 @@ class TestWindow(unittest.TestCase):
                 pump(lambda: app.job is None and app.result is not None and app.session is not None)
                 self.assertEqual(app.result["unknown"], ["U+00D8"])
                 self.assertEqual(len(app.chars), 1)
+                # (the info bar offers to teach it; its tab, hidden until needed, shows the count)
+                self.assertFalse(app.info.isHidden())
+                self.assertEqual(app.info_btns[0].text(), "Teach them...")
+                tabs = app.tabs
+                self.assertTrue(tabs.isTabVisible(tabs.indexOf(app.glyph_tab)))
+                self.assertEqual(tabs.tabText(tabs.indexOf(app.glyph_tab)), "Unknown characters (1)")
+                self.assertFalse(tabs.isTabVisible(tabs.indexOf(app.diag_tab)))
+                self.assertIs(tabs.currentWidget(), app.proof_tab)  # (checking comes first)
+                app.info_btns[0].click()
+                self.assertIs(tabs.currentWidget(), app.glyph_tab)
                 app.wtree.setCurrentItem(app.wtree.topLevelItem(0))  # (a warning: its place is shown)
                 qapp.processEvents()
                 self.assertIsNotNone(app.view.item)
                 app.set_role("blank")
                 app.save_char()
                 self.assertEqual(app.state, {0: "blank"})
+                self.assertEqual(app.info_btns[0].text(), "Convert again")
                 self.assertIn('chars = ["Ø"]', (pathlib.Path(d) / "capella.toml").read_text(encoding="utf-8"))
                 app.result = None
                 app.convert()
                 pump(lambda: app.job is None and app.result is not None)
                 self.assertEqual(app.result["unknown"], [])
+                self.assertTrue(app.info.isHidden())
+                self.assertTrue(app.save_btn.isEnabled())
             finally:
                 app.close()
                 tables.USER, tables.DATA = old, old_data
@@ -133,6 +146,42 @@ class TestWindow(unittest.TestCase):
 
 @unittest.skipUnless(VICTORIA.exists() and has_qt(), "needs PySide6 and the test score")
 class TestDrop(unittest.TestCase):
+    def test_drag_pans(self):
+        # dragging the page scrolls it and selects nothing; a click without moving reports its page point
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtGui import QImage
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+        from ungrave.gui.window import PageView
+        qapp = QApplication.instance() or QApplication([])
+        clicks = []
+        view = PageView(lambda x, y: clicks.append((x, y)), lambda f: None, lambda: None)
+        view.resize(300, 300)
+        img = QImage(1200, 1600, QImage.Format_RGB32)
+        img.fill(0xffffff)
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        buf = QBuffer()
+        buf.open(QIODevice.WriteOnly)
+        img.save(buf, "PNG")
+        view.show_png(bytes(buf.data()), 2.0, 1.0)
+        view.show()
+        qapp.processEvents()
+        vp = view.viewport()
+        bar = view.verticalScrollBar()
+        y0 = bar.value()
+        QTest.mousePress(vp, Qt.LeftButton, Qt.NoModifier, QPoint(150, 200))
+        QTest.mouseMove(vp, QPoint(150, 120))
+        QTest.mouseRelease(vp, Qt.LeftButton, Qt.NoModifier, QPoint(150, 60))
+        qapp.processEvents()
+        self.assertGreater(bar.value(), y0)
+        self.assertEqual(clicks, [])
+        QTest.mouseClick(vp, Qt.LeftButton, Qt.NoModifier, QPoint(100, 100))
+        self.assertEqual(len(clicks), 1)
+        p = view.mapToScene(QPoint(100, 100))
+        self.assertAlmostEqual(clicks[0][0], p.x() / 2.0, places=3)
+        view.close()
+
     def test_drop_pdf(self):
         # a PDF dropped on the window is opened (and converted); other files are refused
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -156,13 +205,48 @@ class TestDrop(unittest.TestCase):
                     if enter.isAccepted():
                         qapp.sendEvent(app, drop)
                     return enter.isAccepted()
+                # (an empty window: the drop page, no fix tabs, nothing to save)
+                self.assertIsNot(app.body.currentWidget(), app.tabs)
+                self.assertFalse(app.save_btn.isEnabled())
+                for tab in (app.glyph_tab, app.diag_tab):
+                    self.assertFalse(app.tabs.isTabVisible(app.tabs.indexOf(tab)))
                 self.assertFalse(drag(HERE / "test_gui.py"))
                 self.assertIsNone(app.pdf)
                 self.assertTrue(drag(VICTORIA))
                 self.assertEqual(app.pdf, str(VICTORIA.resolve()))
                 self.assertIsNotNone(app.job)  # (the conversion started)
+                self.assertIs(app.body.currentWidget(), app.tabs)
+                self.assertTrue(app.cancel_btn.isVisibleTo(app) and not app.convert_btn.isVisibleTo(app))
             finally:
                 app.cancel()
+                app.close()
+                tables.USER = old
+
+    @unittest.skipUnless(DOWLAND.exists(), "test score not present")
+    def test_unreadable(self):
+        # a PDF that can't be read: the info bar says so and the Diagnosis tab appears; nothing to save
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+        from ungrave.fonts import tables
+        from ungrave.gui.window import App
+        qapp = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            old = tables.USER
+            tables.USER = pathlib.Path(tmp) / "fonts"
+            app = App(str(DOWLAND))
+            try:
+                t0 = time.time()
+                while (app.job is not None or app.result is None) and time.time() - t0 < 120:
+                    qapp.processEvents()
+                    time.sleep(0.05)
+                self.assertFalse(app.result["ok"])
+                self.assertFalse(app.info.isHidden())
+                self.assertIn("could not be read", app.info_text.text())
+                self.assertTrue(app.tabs.isTabVisible(app.tabs.indexOf(app.diag_tab)))
+                self.assertIs(app.tabs.currentWidget(), app.diag_tab)
+                self.assertFalse(app.tabs.isTabVisible(app.tabs.indexOf(app.glyph_tab)))
+                self.assertFalse(app.save_btn.isEnabled())
+            finally:
                 app.close()
                 tables.USER = old
 

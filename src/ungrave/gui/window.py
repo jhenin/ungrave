@@ -1,10 +1,14 @@
 """The window of `ungrave-gui` (Qt, through PySide6; see `app` for what needs no display).
 
-- Toolbar: open a PDF (or drop one on the window), pages, source program, no breaks; Convert (a `Job`: the worker process), Save, Open.
-- Check: the proof PDF (each source page beside the rendering of the result, warnings marked) page by page;
+- Header, two rows: the workflow (open a PDF or drop one on the window: it is converted at once, a `Job` in the
+  worker process; the file; open the result in a notation program; Save MusicXML, the main button), then the
+  conversion's options (pages, source program, no breaks; Convert again; Glyphs... for the glyph panel).
+- Info bar (`guide`): what needs fixing, with its action (characters to teach, answers to try, a PDF that can't
+  be read). Fixes stay in the background: their tabs are hidden until needed (`fix_tabs`).
+- Proof: the proof PDF (each source page beside the rendering of the result, warnings marked) page by page;
   the warnings listed beside it: selecting one shows its place; clicking a marked place selects its warning.
-  Ctrl+wheel zooms. Pages are rendered at the screen's pixel density.
-- Glyphs: the characters ungrave doesn't read (or reads in doubt), with their crops, a role and a value for
+  Ctrl+wheel zooms, dragging pans. Pages are rendered at the screen's pixel density.
+- Unknown characters: the characters ungrave doesn't read (or reads in doubt), with their crops, a role and a value for
   each, written by `glyphs.Session` to the user's data folder; then Convert again.
 - Diagnosis: why a PDF can't be read (`glyphs.diagnose`), and whether its font can be taught here.
 """
@@ -14,12 +18,12 @@ import tempfile
 import threading
 
 from PySide6.QtCore import QByteArray, QRectF, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QFontDatabase, QKeySequence, QPen, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QFontDatabase, QKeySequence, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
                                QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene, QGraphicsView, QGridLayout,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox,
                                QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QSizePolicy, QSplitter,
-                               QStyle, QTabWidget, QToolBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QStackedWidget, QStyle, QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import app as A
 
@@ -27,7 +31,8 @@ TEACHABLE = ('near', 'new-family', 'names', 'family')
 
 
 class PageView(QGraphicsView):
-    """A rendered page, scrollable; Ctrl+wheel zooms (`on_zoom(factor)`), a click reports the page point."""
+    """A rendered page, scrollable (wheel, or drag it with the mouse); Ctrl+wheel zooms (`on_zoom(factor)`); a click
+    (released where it was pressed: not a drag) reports the page point."""
 
     def __init__(self, on_click, on_zoom, on_resize):
         super().__init__()
@@ -37,6 +42,8 @@ class PageView(QGraphicsView):
         self.on_click, self.on_zoom, self.on_resize = on_click, on_zoom, on_resize
         self.zoom = 1.0
         self.item = None
+        self.setDragMode(QGraphicsView.ScrollHandDrag)
+        self.pressed = None  # where the left button went down (view pixels)
 
     def show_png(self, png, zoom, dpr):
         pix = QPixmap()
@@ -62,10 +69,18 @@ class PageView(QGraphicsView):
         self.ensureVisible(r, 60, 60)
 
     def mousePressEvent(self, e):
-        p = self.mapToScene(e.position().toPoint())
-        if self.item is not None:
-            self.on_click(p.x() / self.zoom, p.y() / self.zoom)
+        self.pressed = e.position() if e.button() == Qt.LeftButton else None
         super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        super().mouseReleaseEvent(e)
+        if self.pressed is None or e.button() != Qt.LeftButton:
+            return
+        moved = (e.position() - self.pressed).manhattanLength()
+        self.pressed = None
+        if moved <= 4 and self.item is not None:
+            p = self.mapToScene(e.position().toPoint())
+            self.on_click(p.x() / self.zoom, p.y() / self.zoom)
 
     def wheelEvent(self, e):
         if e.modifiers() & Qt.ControlModifier:
@@ -117,13 +132,24 @@ class App(QMainWindow):
         self.cands = []
         self.q = queue.Queue()   # results of background threads, read by `poll`
 
-        self._toolbar()
+        self.info_actions = []   # the info bar's (label, function)
+        central = QWidget()
+        cl = QVBoxLayout(central)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(0)
+        cl.addWidget(self._header())
+        cl.addWidget(self._infobar())
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
-        self.setCentralWidget(self.tabs)
         self._check_tab()
         self._glyph_tab()
         self._diag_tab()
+        self.body = QStackedWidget()
+        self.body.addWidget(self._empty_page())
+        self.body.addWidget(self.tabs)
+        cl.addWidget(self.body, 1)
+        self.setCentralWidget(central)
+        self.fix_tabs(glyphs=False, diagnosis=False)
         self.status('Open a PDF score made by a notation program, or drop one here.')
         self.setAcceptDrops(True)
         # (widgets that would take a drop themselves, as text or for their scene, leave it to the window)
@@ -140,21 +166,55 @@ class App(QMainWindow):
 
     # ---------- layout ----------
 
-    def _toolbar(self):
+    def _header(self):
+        """Two rows: the workflow (open, the file, the result's actions), then the conversion's options (secondary)."""
         from .. import BACKENDS
-        tb = QToolBar('Main')
-        tb.setMovable(False)
-        self.addToolBar(tb)
         st = self.style()
-        act = QAction(st.standardIcon(QStyle.SP_DialogOpenButton), 'Open PDF...', self)
-        act.setShortcut(QKeySequence.Open)
-        act.triggered.connect(self.open_dialog)
-        tb.addAction(act)
-        tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.name = QLabel('(no file)')
-        self.name.setMinimumWidth(220)
-        self.name.setContentsMargins(6, 0, 12, 0)
-        tb.addWidget(self.name)
+        head = QFrame()
+        head.setObjectName('header')
+        head.setStyleSheet('#header { border-bottom: 1px solid palette(mid); }')
+        lay = QVBoxLayout(head)
+        lay.setContentsMargins(8, 6, 8, 6)
+        lay.setSpacing(4)
+        # row 1: open, the file, the result
+        self.open_pdf_btn = QPushButton(st.standardIcon(QStyle.SP_DialogOpenButton), 'Open PDF...')
+        self.open_pdf_btn.setToolTip('open a PDF score (Ctrl+O), or drop one on the window')
+        self.open_pdf_btn.clicked.connect(self.open_dialog)
+        QShortcut(QKeySequence.Open, self, self.open_dialog)
+        self.name = QLabel('')
+        f = self.name.font()
+        f.setBold(True)
+        f.setPointSizeF(f.pointSizeF() * 1.15)
+        self.name.setFont(f)
+        self.name.setContentsMargins(10, 0, 10, 0)
+        self.name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.name_full = ''
+        self.open_btn = QPushButton('Open in notation program')
+        self.open_btn.setToolTip('open the MusicXML in the program your system opens .mxl files with')
+        self.open_btn.clicked.connect(self.open_result)
+        self.save_btn = QPushButton(st.standardIcon(QStyle.SP_DialogSaveButton), 'Save MusicXML...')
+        self.save_btn.setDefault(True)
+        self.save_btn.setStyleSheet('QPushButton { font-weight: bold; padding: 3px 12px; }')
+        self.save_btn.clicked.connect(self.save)
+        row1 = QHBoxLayout()
+        row1.setContentsMargins(0, 0, 0, 0)
+        row1.addWidget(self.open_pdf_btn)
+        row1.addWidget(self.name, 1)
+        row1.addWidget(self.open_btn)
+        row1.addWidget(self.save_btn)
+        lay.addLayout(row1)
+        # row 2: the options of a conversion (it runs as soon as a PDF is opened: these are for converting again)
+        row = QWidget()
+        f = row.font()
+        f.setPointSizeF(f.pointSizeF() * 0.92)
+        row.setFont(f)
+        row2 = QHBoxLayout(row)
+        row2.setContentsMargins(0, 0, 0, 0)
+
+        def label(text):
+            lb = QLabel(text)
+            lb.setStyleSheet('color: palette(dark)')
+            return lb
         self.first, self.last = QLineEdit(), QLineEdit()
         for e in (self.first, self.last):
             e.setFixedWidth(44)
@@ -166,31 +226,120 @@ class App(QMainWindow):
         self.nobreaks = QCheckBox('No breaks')
         self.nobreaks.setChecked(self.settings.get('no_breaks', False))
         self.nobreaks.setToolTip("leave out the source's system and page breaks (for a new layout)")
-        tb.addWidget(hbox('Pages ', self.first, ' to ', self.last, '    Source ', self.source, '    ', self.nobreaks,
-                          '  ', stretch=False))
-        tb.addSeparator()
-        self.convert_btn = QPushButton('Convert')
+        self.convert_btn = QPushButton('Convert again')
+        self.convert_btn.setToolTip('convert with these options (a PDF is converted as soon as it is opened)')
         self.convert_btn.clicked.connect(self.convert)
-        self.cancel_btn = QPushButton('Cancel')
-        self.cancel_btn.clicked.connect(self.cancel)
+        self.again_btn = self.convert_btn
         self.progress = QProgressBar()
         self.progress.setRange(0, 0)
-        self.progress.setFixedWidth(90)
+        self.progress.setFixedWidth(110)
         self.progress.setVisible(False)
-        tb.addWidget(hbox(' ', self.convert_btn, self.cancel_btn, self.progress, stretch=False))
-        spacer = QWidget()
-        spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        tb.addWidget(spacer)
-        self.save_btn = QPushButton(st.standardIcon(QStyle.SP_DialogSaveButton), 'Save MusicXML...')
-        self.save_btn.clicked.connect(self.save)
-        self.saveproof_btn = QPushButton('Save proof...')
-        self.saveproof_btn.clicked.connect(self.save_proof)
-        self.open_btn = QPushButton('Open result')
-        self.open_btn.setToolTip('open the MusicXML in your notation program')
-        self.open_btn.clicked.connect(self.open_result)
-        tb.addWidget(hbox(self.save_btn, self.saveproof_btn, self.open_btn, stretch=False))
-        for b in (self.convert_btn, self.cancel_btn, self.save_btn, self.saveproof_btn, self.open_btn):
+        self.cancel_btn = QPushButton('Cancel')
+        self.cancel_btn.clicked.connect(self.cancel)
+        self.cancel_btn.setVisible(False)
+        self.survey_btn = QPushButton('Glyphs...')
+        self.survey_btn.setFlat(True)
+        self.survey_btn.setToolTip("the music font's characters ungrave doesn't read, to teach it (your own glyph data)")
+        self.survey_btn.clicked.connect(lambda: self.survey(show=True))
+        for w in (label('Pages'), self.first, label('to'), self.last, QLabel(' '), label('Source'), self.source,
+                  QLabel(' '), self.nobreaks, QLabel(' '), self.convert_btn, self.progress, self.cancel_btn):
+            row2.addWidget(w)
+        row2.addStretch(1)
+        row2.addWidget(self.survey_btn)
+        lay.addWidget(row)
+        for b in (self.convert_btn, self.save_btn, self.open_btn, self.survey_btn):
             b.setEnabled(False)
+        return head
+
+    def _infobar(self):
+        """What to do next (characters to teach, answers to try, a PDF that can't be read): hidden when nothing."""
+        self.info = QFrame()
+        self.info.setObjectName('info')
+        lay = QHBoxLayout(self.info)
+        lay.setContentsMargins(10, 5, 6, 5)
+        self.info_icon = QLabel()
+        self.info_text = QLabel()
+        self.info_text.setWordWrap(True)
+        lay.addWidget(self.info_icon)
+        lay.addWidget(self.info_text, 1)
+        self.info_btns = []
+        for k in range(2):
+            b = QPushButton()
+            b.clicked.connect(lambda _=False, k=k: self.info_actions[k][1]())
+            self.info_btns.append(b)
+            lay.addWidget(b)
+        close = QToolButton()
+        close.setText('\u00d7')
+        close.setAutoRaise(True)
+        close.setToolTip('hide')
+        close.clicked.connect(lambda: self.guide(None))
+        lay.addWidget(close)
+        self.info.setVisible(False)
+        return self.info
+
+    def guide(self, text, actions=(), kind='info'):
+        """Show `text` in the info bar with up to two buttons (label, function); None hides it. `kind`: 'info',
+        'warning' or 'error' (colour and icon)."""
+        self.info_actions = list(actions)[:2]
+        if text is None:
+            self.info.setVisible(False)
+            return
+        bg, icon = {'info': ('#e8f0fe', QStyle.SP_MessageBoxInformation),
+                    'warning': ('#fff4ce', QStyle.SP_MessageBoxWarning),
+                    'error': ('#fde7e9', QStyle.SP_MessageBoxCritical)}[kind]
+        self.info.setStyleSheet(f'#info {{ background: {bg}; border-bottom: 1px solid palette(mid); }}'
+                                '#info QLabel { color: black; }')
+        self.info_icon.setPixmap(self.style().standardIcon(icon).pixmap(18, 18))
+        self.info_text.setText(text)
+        for k, b in enumerate(self.info_btns):
+            b.setVisible(k < len(self.info_actions))
+            if k < len(self.info_actions):
+                b.setText(self.info_actions[k][0])
+        self.info.setVisible(True)
+
+    def _empty_page(self):
+        """Before a PDF is opened: where to drop one."""
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.addStretch(2)
+        big = QLabel('Drop a PDF score here')
+        f = big.font()
+        f.setPointSizeF(f.pointSizeF() * 2)
+        big.setFont(f)
+        big.setStyleSheet('color: palette(dark)')
+        big.setAlignment(Qt.AlignCenter)
+        lay.addWidget(big)
+        sub = QLabel('ungrave reads the music a notation program drew in a PDF (not a scan) and writes MusicXML; '
+                     'you check the result page by page beside the source.')
+        sub.setWordWrap(True)
+        sub.setAlignment(Qt.AlignCenter)
+        sub.setStyleSheet('color: palette(dark)')
+        lay.addWidget(sub)
+        b = QPushButton(self.style().standardIcon(QStyle.SP_DialogOpenButton), 'Open PDF...')
+        b.clicked.connect(self.open_dialog)
+        lay.addWidget(hbox(QLabel(''), b, QLabel(''), stretch=False), 0, Qt.AlignCenter)
+        lay.addStretch(3)
+        return page
+
+    def fix_tabs(self, glyphs=None, diagnosis=None):
+        """Show or hide the tabs for fixing (unknown characters, diagnosis): they appear only when needed."""
+        if glyphs is not None:
+            self.tabs.setTabVisible(self.tabs.indexOf(self.glyph_tab), glyphs)
+        if diagnosis is not None:
+            self.tabs.setTabVisible(self.tabs.indexOf(self.diag_tab), diagnosis)
+
+    def set_name(self, text):
+        self.name_full = text
+        self.name.setToolTip(self.pdf or '')
+        self.elide_name()
+
+    def elide_name(self):
+        w = max(40, self.name.width() - 20)
+        self.name.setText(self.name.fontMetrics().elidedText(self.name_full, Qt.ElideMiddle, w))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.elide_name()
 
     def _check_tab(self):
         split = QSplitter()
@@ -228,29 +377,29 @@ class App(QMainWindow):
         zoom_in.clicked.connect(lambda: self.set_zoom(1.25))
         hint = QLabel('left: the source, its warnings in red; right: the result as read')
         hint.setEnabled(False)
-        lay.addWidget(hbox(prev, self.pagelabel, nxt, '   ', zoom_out, fit, zoom_in, '   ', hint))
+        self.saveproof_btn = QPushButton('Save proof...')
+        self.saveproof_btn.setToolTip('save this side-by-side PDF')
+        self.saveproof_btn.clicked.connect(self.save_proof)
+        self.saveproof_btn.setEnabled(False)
+        nav = hbox(prev, self.pagelabel, nxt, '   ', zoom_out, fit, zoom_in, '   ', hint)
+        nav.layout().addWidget(self.saveproof_btn)
+        lay.addWidget(nav)
         self.view = PageView(self.click_page, self.set_zoom, lambda: self.zoom is None and self.refit.start(80))
         lay.addWidget(self.view)
         split.addWidget(right)
         split.setStretchFactor(0, 1)
         split.setStretchFactor(1, 3)
-        split.setSizes([360, 940])
-        self.tabs.addTab(split, 'Side-by-side proof')
+        split.setSizes([320, 980])
+        self.proof_tab = split
+        self.tabs.addTab(split, 'Proof')
 
     def _glyph_tab(self):
         tab = QWidget()
+        self.glyph_tab = tab
         lay = QVBoxLayout(tab)
-        self.survey_btn = QPushButton('Look at the glyphs')
-        self.survey_btn.clicked.connect(self.survey)
-        self.survey_btn.setEnabled(False)
-        self.again_btn = QPushButton('Convert again')
-        self.again_btn.clicked.connect(self.convert)
-        self.again_btn.setEnabled(False)
         self.ginfo = QLabel('Convert a PDF: the glyphs ungrave does not read are listed here.')
         self.ginfo.setWordWrap(True)
-        top = hbox(self.survey_btn, self.again_btn, stretch=False)
-        top.layout().addWidget(self.ginfo, 1)
-        lay.addWidget(top)
+        lay.addWidget(self.ginfo)
         # a new font: its [font] section first
         self.fontbox = QGroupBox('A new music font')
         fl = QHBoxLayout(self.fontbox)
@@ -357,14 +506,15 @@ class App(QMainWindow):
 
     def _diag_tab(self):
         tab = QWidget()
+        self.diag_tab = tab
         lay = QVBoxLayout(tab)
         self.diagtext = QPlainTextEdit()
         self.diagtext.setReadOnly(True)
         self.diagtext.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
         self.diagtext.setPlainText('When a PDF cannot be read, why, and what can be done about it, shows here.')
         lay.addWidget(self.diagtext)
-        self.teach_btn = QPushButton('Teach ungrave this font (Unknown characters tab)')
-        self.teach_btn.clicked.connect(self.survey)
+        self.teach_btn = QPushButton('Teach ungrave this font...')
+        self.teach_btn.clicked.connect(lambda: self.survey(show=True))
         self.teach_btn.setVisible(False)
         lay.addWidget(hbox(self.teach_btn))
         self.tabs.addTab(tab, 'Diagnosis')
@@ -411,13 +561,16 @@ class App(QMainWindow):
     def open_pdf(self, path):
         self.pdf = str(pathlib.Path(path).resolve())
         self.settings['dir'] = str(pathlib.Path(self.pdf).parent)
-        self.name.setText(pathlib.Path(self.pdf).name)
-        self.name.setToolTip(self.pdf)
+        self.set_name(pathlib.Path(self.pdf).name)
         self.setWindowTitle(f'ungrave: {pathlib.Path(self.pdf).name}')
         self.first.clear()
         self.last.clear()
         self.clear_result()
         self.clear_glyphs()
+        self.fix_tabs(glyphs=False, diagnosis=False)
+        self.guide(None)
+        self.body.setCurrentWidget(self.tabs)
+        self.tabs.setCurrentWidget(self.proof_tab)
         self.convert_btn.setEnabled(True)
         self.survey_btn.setEnabled(True)
         self.convert()
@@ -438,6 +591,7 @@ class App(QMainWindow):
         self.view.scene().clear()
         self.view.item = None
         self.pagelabel.setText('')
+        self.tabs.setTabText(self.tabs.indexOf(self.proof_tab), 'Proof')
         for b in (self.save_btn, self.saveproof_btn, self.open_btn):
             b.setEnabled(False)
 
@@ -452,6 +606,7 @@ class App(QMainWindow):
             QMessageBox.warning(self, 'ungrave', 'Pages: numbers, e.g. 1 to 3 (empty: all).')
             return
         self.clear_result()
+        self.guide(None)
         self.runs += 1
         d = pathlib.Path(self.tmp.name)
         src = self.source.currentText()
@@ -465,8 +620,9 @@ class App(QMainWindow):
             self.job.cancel()
 
     def busy(self, on, text=None):
-        for b in (self.convert_btn, self.again_btn):
-            b.setEnabled(not on and bool(self.pdf))
+        self.convert_btn.setEnabled(not on and bool(self.pdf))
+        self.convert_btn.setVisible(not on)
+        self.cancel_btn.setVisible(on)
         self.cancel_btn.setEnabled(on and self.job is not None)
         self.progress.setVisible(on)
         if text:
@@ -489,6 +645,7 @@ class App(QMainWindow):
                     self.survey_btn.setEnabled(True)
                     self.status(value)
                     self.ginfo.setText(value)
+                    self.guide(value, kind='error')
         except queue.Empty:
             pass
 
@@ -497,9 +654,13 @@ class App(QMainWindow):
         if not res['ok']:
             if res.get('unsupported'):
                 self.show_diagnosis(res)
-                self.status('This PDF could not be read: see the Diagnosis tab.')
+                self.status('This PDF could not be read.')
             else:
-                self.status(f"The conversion failed: {res['error'].splitlines()[0]}")
+                first = res['error'].splitlines()[0]
+                self.status(f"The conversion failed: {first}")
+                self.guide('The conversion was cancelled.' if res['error'] == 'cancelled'
+                           else f'The conversion failed: {first}', [('Convert again', self.convert)],
+                           kind='info' if res['error'] == 'cancelled' else 'error')
                 if res['error'] != 'cancelled':
                     box = QMessageBox(QMessageBox.Critical, 'ungrave', 'The conversion failed.', parent=self)
                     box.setInformativeText(res['error'][:600])
@@ -524,12 +685,18 @@ class App(QMainWindow):
             b.setEnabled(True)
         self.page = 0
         self.render()
-        self.tabs.setCurrentIndex(0)
-        msg = f"Converted: {len(self.proof)} page(s), {n} warning(s)."
+        self.tabs.setTabText(self.tabs.indexOf(self.proof_tab),
+                             f"Proof ({n} warning{'s' if n != 1 else ''})" if n else 'Proof: no warnings')
+        self.tabs.setCurrentWidget(self.proof_tab)
+        self.status(f"Converted: {len(self.proof)} page(s), {n} warning(s). Check the result beside the source, "
+                    "then save it.")
         if res['unknown']:
-            msg += f" {len(res['unknown'])} kind(s) of glyph not read: see the Unknown characters tab."
+            k = len(res['unknown'])
+            self.guide(f"{k} kind{'s' if k != 1 else ''} of character in the music font {'were' if k != 1 else 'was'} "
+                       "not read: they are missing from the result.", [('Teach them...', self.teach)], kind='warning')
             self.survey(show=False)
-        self.status(msg)
+        else:
+            self.guide(None)
 
     def show_diagnosis(self, res):
         step = res.get('step')
@@ -541,7 +708,13 @@ class App(QMainWindow):
         }.get(step, '')
         self.diagtext.setPlainText(res['error'] + '\n\n' + (why + '\n\n' if why else '') + (res.get('diagnosis') or ''))
         self.teach_btn.setVisible(step in TEACHABLE)
-        self.tabs.setCurrentIndex(2)
+        self.fix_tabs(diagnosis=True)
+        self.tabs.setCurrentWidget(self.diag_tab)
+        acts = [('Why?', lambda: self.tabs.setCurrentWidget(self.diag_tab))]
+        if step in TEACHABLE:
+            acts.append(('Teach this font...', lambda: self.survey(show=True)))
+        self.guide('This PDF could not be read: ' + res['error'].splitlines()[0].split(': ', 1)[-1], acts,
+                   kind='error')
 
     def save(self):
         from .. import ours
@@ -636,7 +809,7 @@ class App(QMainWindow):
         self.detail.setText('')
         self.crop.clear()
         self.namebox.setVisible(False)
-        self.again_btn.setEnabled(False)
+        self.tabs.setTabText(self.tabs.indexOf(self.glyph_tab), 'Unknown characters')
 
     def survey(self, show=True):
         if not self.pdf:
@@ -660,13 +833,23 @@ class App(QMainWindow):
                 self.q.put(('error', f'The glyphs could not be surveyed: {type(e).__name__}: {e}'))
         threading.Thread(target=work, daemon=True).start()
 
+    def teach(self):
+        """The glyph panel: shown at once when its survey is done, else when it is."""
+        if self.session is not None:
+            self.fix_tabs(glyphs=True)
+            self.tabs.setCurrentWidget(self.glyph_tab)
+        else:
+            self.survey(show=True)
+
     def surveyed(self, s, show=True):
         self.survey_btn.setEnabled(True)
-        self.again_btn.setEnabled(bool(self.pdf) and self.job is None)
         self.session = s
         if s.path is None:
             self.ginfo.setText("These glyph tables can't be changed here (Encore's are in its module), or no music "
                                "font was found." + (f" Diagnosis: {s.dg.step}." if s.dg else ''))
+            if show:
+                self.fix_tabs(glyphs=True)
+                self.tabs.setCurrentWidget(self.glyph_tab)
             return
         self.chars = s.todo()
         if s.font_new:
@@ -691,8 +874,11 @@ class App(QMainWindow):
                            + f". Answers go to <code>{s.path}</code> (your own glyph data, read over ungrave's)."
                            + (" First make the font a family (above)." if s.font_new else '')
                            + " Then: <i>Convert again</i>.")
+        self.tabs.setTabText(self.tabs.indexOf(self.glyph_tab), f'Unknown characters ({n})' if n else 'Unknown characters')
+        if n or show:
+            self.fix_tabs(glyphs=True)
         if show:
-            self.tabs.setCurrentIndex(1)
+            self.tabs.setCurrentWidget(self.glyph_tab)
         if n:
             self.gtree.setCurrentItem(self.gtree.topLevelItem(0))
 
@@ -706,6 +892,7 @@ class App(QMainWindow):
         s.font_new = False
         self.fontbox.setVisible(False)
         self.gmsg.setText(f'{s.path.stem} is now a font family: ungrave recognises {s.dg.font} by name.')
+        self.answered()
 
     def current(self):
         item = self.gtree.currentItem()
@@ -829,7 +1016,12 @@ class App(QMainWindow):
             return
         self.session.record(c, role, value)
         self.mark(i, f"{role} {A.value_label(role, value)}".strip())
+        self.answered()
         self.next_char(1)
+
+    def answered(self):
+        self.guide('Your answers are saved in your glyph data: convert again to read the PDF with them.',
+                   [('Convert again', self.convert)])
 
     def later_char(self):
         i, c = self.current()
@@ -837,6 +1029,7 @@ class App(QMainWindow):
             return
         self.session.later(c)
         self.mark(i, 'later')
+        self.answered()
         self.next_char(1)
 
     def use_name(self):
@@ -846,6 +1039,7 @@ class App(QMainWindow):
             return
         c = self.chars[i] = self.session.name(c, self.cands[row][1])
         self.mark(i, f"= {self.cands[row][0]}")
+        self.answered()
         if c.role:
             self.next_char(1)
         else:

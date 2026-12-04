@@ -73,14 +73,18 @@ page's warnings listed below.
 
 `ungrave-gui` (or `ungrave-gui score.pdf`) does the same in a window, on Windows, macOS and Linux:
 
-- open a PDF (or drop it on the window), choose the pages, the source program or "No breaks", and convert;
-- the **Check** tab shows the proof: each page of the original beside the result as read, with the warnings
-  listed beside it. Selecting a warning shows its place; clicking a place marked in red selects its warning;
-- **Save MusicXML...** writes the `.mxl` (it asks before replacing a file ungrave didn't write), **Open result**
-  opens it in your notation program, **Save proof...** keeps the proof PDF;
-- the **Glyphs** tab lists the symbols ungrave didn't read, each shown in place in the score with a guess of what
-  it is; choose what it is, save, and **Convert again**. Your answers are kept in your own glyph data (below);
-- the **Diagnosis** tab says why a PDF couldn't be read at all, and whether its music font can be taught.
+- open a PDF (or drop it on the window): it is converted at once. The second row (pages, source program,
+  "No breaks") is for converting again differently;
+- the **Proof** tab shows each page of the original beside the result as read, with the warnings listed beside it.
+  Selecting a warning shows its place; clicking a place marked in red selects its warning; **Save proof...** keeps
+  the proof PDF;
+- **Save MusicXML...** writes the `.mxl` (it asks before replacing a file ungrave didn't write), **Open in notation
+  program** opens it in yours;
+- when something needs fixing, a bar under the buttons says so. Symbols ungrave didn't read: **Teach them...** opens
+  the **Unknown characters** tab, each shown in place in the score with a guess of what it is; choose what it is,
+  save, and **Convert again**. Your answers are kept in your own glyph data (below). **Glyphs...** opens that tab
+  at any time. A PDF that can't be read at all: the **Diagnosis** tab says why, and whether its music font can be
+  taught.
 
 ### Warnings
 
