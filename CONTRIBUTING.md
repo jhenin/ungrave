@@ -240,6 +240,9 @@ The test scores in `tests/` (except those below) come from the
   its reference exported from the edition's MuseScore source), from its
   [CPDL page](https://cpdl.org/wiki/index.php/Zum_Schlu%C3%9F,_Op._65,_No._15_(Johannes_Brahms)).
 - John Blacking, *Te Deum* (1963).
+- Matthias Herman Werrecoren, *O crux viride lignum*, edited by Pierre Briaud, from its
+  [CPDL page](https://cpdl.org/wiki/index.php/O_crux_viride_lignum_(Matthias_Herman_Werrecoren))
+  (`WerrecoreOCruxTutti`).
 - Tomás Luis de Victoria, *O magnum mysterium*, edited by Miguel Astor (2002).
 - Petrus Wilhelmi de Grudencz, *Panis evus typicatus – Pange exsul typicalem – Panis ecce angelorum –
   Patribus veteribus – Tantum ergo*, from the Codex Speciálník, edited by Michael Winter (2026), with
