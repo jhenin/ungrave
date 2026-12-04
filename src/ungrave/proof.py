@@ -26,6 +26,9 @@ MET_UNICODE = {'\ueca0': '\U0001D15C', '\ueca2': '\U0001D15D', '\ueca3': '\U0001
                '\ueca5': '\U0001D15F', '\ueca6': '\U0001D15F', '\ueca7': '\U0001D160', '\ueca8': '\U0001D160',
                '\ueca9': '\U0001D161', '\uecaa': '\U0001D161', '\uecab': '\U0001D162', '\uecac': '\U0001D162',
                '\uecb7': '.', '\uecb6': ' ', ' ': ''}
+# SMuFL figured-bass accidentals (verovio's figures) -> Unicode accidentals
+FIGBASS_UNICODE = {'\uea63': '\U0001D12B', '\uea64': '\u266d', '\uea65': '\u266e', '\uea66': '\u266f',
+                   '\uea67': '\U0001D12A'}
 
 
 def render_pages(xml, hide_empty=False, aspect=None):
@@ -79,6 +82,10 @@ def render_pages(xml, hide_empty=False, aspect=None):
         svg = re.sub(r'<tspan font-family="[^"]*" font-size="([\d.]+)px">([\ueca0-\uecbf ]+)</tspan>',
                      lambda mo: '<tspan font-size="%dpx">%s</tspan>' % (
                          round(float(mo.group(1)) * 0.6), ''.join(MET_UNICODE.get(c, '') for c in mo.group(2))), svg)
+        # so are the accidentals of figured bass
+        svg = re.sub(r'<tspan font-family="[^"]*" font-size="([\d.]+)px">([\uea63-\uea67]+)</tspan>',
+                     lambda mo: '<tspan font-size="%dpx">%s</tspan>' % (
+                         round(float(mo.group(1)) * 0.6), ''.join(FIGBASS_UNICODE[c] for c in mo.group(2))), svg)
         page = pymupdf.open('pdf', pymupdf.open(stream=svg.encode(), filetype='svg').convert_to_pdf())
         if aspect:
             # all pages are as tall as the tallest content: one that needs less (vertical justification

@@ -32,7 +32,7 @@ from .fonts import names, outlines, tables
 BACKEND_FILE = {'musescore': 'smufl', 'finale': 'maestro', 'sibelius': 'opus', 'capella': 'capella',
                 'lilypond': 'smufl'}
 HINTS = ('in staff', 'above', 'below', 'on grid', 'staff start', 'stem end', 'left of head', 'right of head',
-         'small', 'head-sized', 'tall', 'hollow', 'hangs', 'sits')
+         'small', 'head-sized', 'tall', 'hollow', 'hangs', 'sits', 'stem up', 'stem down')
 
 
 @dataclasses.dataclass
@@ -165,6 +165,8 @@ _SMUFL_ROLES = [
     (r'^ornamentTurn$', 'articulation', lambda m: 'turn'),
     (r'^ornamentTurnInverted$', 'articulation', lambda m: 'inverted-turn'),
     (r'^dynamic', 'dynamic', lambda m: None),
+    (r'^note(Half|Quarter)(Up|Down)$', 'note',
+     lambda m: ({'Half': 'half', 'Quarter': 'black'}[m[1]], m[2].lower())),
     (r'^metNote(DoubleWhole|Whole|Half|Quarter|8th|16th)', 'metronome_note',
      lambda m: {'DoubleWhole': 'breve', 'Whole': 'whole', 'Half': 'half', 'Quarter': 'quarter', '8th': 'eighth',
                 '16th': '16th'}[m[1]]),
@@ -247,7 +249,15 @@ def _hints(x, y, bbox, staves, stems, ink=None, contours=0):
             h.add('head-sized')
         if ht >= 1.8 and w <= 1.4:
             h.add('tall')  # (a flag, a stem-like sign)
-        if contours >= 2 and 'head-sized' in h:
+        if 0.9 <= w <= 1.7:
+            # a note drawn as one glyph: its origin at the head's centre, the ink half a head beyond it on one
+            # side and a stem's length on the other (a flag's ink does not reach past its origin like that)
+            beyond, other = (box[3] - y) / sp, (y - box[1]) / sp
+            if 0.3 <= beyond <= 0.8 and other >= 2.5:
+                h.add('stem up')
+            elif 0.3 <= other <= 0.8 and beyond >= 2.5:
+                h.add('stem down')
+        if contours >= 2 and ('head-sized' in h or 'stem up' in h or 'stem down' in h):
             h.add('hollow')  # (an open notehead: an outer contour and a hole)
         if w >= 1.0 and ht <= 0.7:
             # a flat sign: hanging from a staff line (whole rest) or sitting on one (half rest)
@@ -390,6 +400,9 @@ def guess(ch):
         return 'accidental', None, why
     if s('staff start') >= 0.7 and s('in staff') >= 0.7:
         return 'clef', None, why + ' (or key signature / time digit)'
+    if s('stem up') + s('stem down') >= 0.7 and s('on grid') >= 0.7:
+        return 'note', ('half' if s('hollow') >= 0.5 else 'black', 'up' if s('stem up') >= s('stem down') else 'down'), \
+            why + ' (a note drawn as one glyph: head and stem)'
     if s('stem end') >= 0.4 and s('tall') >= 0.5:
         return 'flag', None, why
     if s('stem end') >= 0.4 and s('on grid') >= 0.7 and (not inked or s('head-sized') >= 0.5):
@@ -1234,11 +1247,12 @@ def ask_font(settings, ask, say):
 
 # ---------- wizard ----------
 
-ROLE_KEYS = [('n', 'notehead'), ('r', 'rest'), ('a', 'accidental'), ('c', 'clef'), ('f', 'flag'),
+ROLE_KEYS = [('n', 'notehead'), ('N', 'note'), ('r', 'rest'), ('a', 'accidental'), ('c', 'clef'), ('f', 'flag'),
              ('t', 'time_digit'), ('T', 'time_symbol'), ('u', 'tuplet_digit'), ('x', 'articulation'),
              ('d', 'dynamic'), ('m', 'metronome_note'), ('s', 'symbol'), ('k', 'blank')]
 CHOICES = {
     'notehead': [('black', 'black (filled)'), ('half', 'half (open)'), ('whole', 'whole'), ('breve', 'breve')],
+    'note': [((h, w), f'{h}, stem {w}') for h in ('black', 'half') for w in ('up', 'down')],
     'rest': [(16, 'longa'), (8, 'breve'), (4, 'whole'), (2, 'half'), (1, 'quarter'), ('1/2', 'eighth'), ('1/4', '16th'),
              ('1/8', '32nd'), ('1/16', '64th')],
     'accidental': [(-1, 'flat'), (0, 'natural'), (1, 'sharp'), (2, 'double sharp'), (-2, 'double flat')],
@@ -1262,6 +1276,10 @@ def _typed_value(role, text):
     parse = tables.ROLES[role][1]
     words = text.replace(',', ' ').split()
     if not words:
+        return None
+    if role == 'note':
+        if len(words) == 2 and words[0] in ('black', 'half', 'whole', 'breve') and words[1] in ('up', 'down'):
+            return tuple(words)
         return None
     if role == 'time_symbol':
         if len(words) < 2 or not words[0].isdigit() or not words[1].isdigit():

@@ -117,6 +117,7 @@ class Note:
         self.grace = False  # a small notehead (grace note, or cue note)
         self.graces = []  # the grace chords just before this chord (on its first head), in order
         self.tremolo = 0  # strokes of a measured tremolo across its stem
+        self.figures = []  # figured bass (on the chord's first head): [(fraction of the note, figures)]
 
 
 class Staff:
@@ -600,6 +601,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     sc = stream.Score()
     sc.metadata = metadata.Metadata(title=title)
     dash_texts = []  # ((part, measure, offset), text) of the dashed lines
+    figured = []  # figured bass of a note: [(offset in the note or None, figures)], written by write_musicxml
     ornaments = []  # (note, music21 ornament): added after the accidentals are made
     open_endings = set()  # (measure number, ending numbers) of endings without a hook at their end
     # an upbeat: the first measure is short in every part (and not empty) -> measure 0, implicit
@@ -849,6 +851,11 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                             M.insert(float(total), _text_element(words_list.pop(0), expressions, tempo, duration))
                         while dyn_list and dyn_list[0][0] <= x + 8:
                             M.insert(float(total), _dynamic(dyn_list.pop(0), dynamics))
+                    figs = obj.get('figures') if kind == 'r' else obj[0].figures
+                    if figs:
+                        # a placeholder text before the note, replaced by its <figured-bass> (music21 has no writer)
+                        C.insert(float(total), expressions.TextExpression(f'{FIGURE_MARK}{len(figured)}'))
+                        figured.append(figure_times(figs, F(n.quarterLength).limit_denominator(64)))
                     for gn in graces_m21:
                         C.insert(float(total), gn)
                     C.insert(float(total), n)
@@ -967,8 +974,65 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     # texts of the dashed lines in the order their starts appear in the file (see write_musicxml)
     sc.dash_texts = [t for _, t in sorted(dash_texts, key=lambda d: d[0])]
     sc.pending_ornaments = ornaments  # (added by write_musicxml after the accidentals)
+    sc.figured_bass = figured
     sc.open_endings = open_endings
     return sc
+
+
+FIGURE_MARK = 'ungrave-figured-bass:'
+
+
+def figure_times(figs, dur):
+    """[(fraction, figures)] of one note lasting `dur` -> [(duration or None, figures)]: each column lasts until
+    the next one, the fractions snapped to the note divided by a power of two (enough places for the columns,
+    in order). One column: no duration."""
+    if len(figs) == 1:
+        return [(None, figs[0][1])]
+    grid = 1
+    while grid < len(figs):
+        grid *= 2
+    steps = []
+    for i, (frac, _) in enumerate(figs):
+        k = round(frac * grid)
+        if steps:
+            k = max(k, steps[-1] + 1)
+        steps.append(min(k, grid - len(figs) + i))
+    ends = steps[1:] + [grid]
+    return [(F(e - b, grid) * dur, f) for b, e, (_, f) in zip(steps, ends, figs)]
+
+
+def figured_bass_xml(columns, divisions):
+    """The <figured-bass> elements of one note: `columns` from figure_times."""
+    out = []
+    for dur, figs in columns:
+        el = '<figured-bass>'
+        for prefix, num, suffix in figs:
+            el += '\n        <figure>'
+            if prefix:
+                el += f'\n          <prefix>{prefix}</prefix>'
+            if num:
+                el += f'\n          <figure-number>{num}</figure-number>'
+            if suffix:
+                el += f'\n          <suffix>{suffix}</suffix>'
+            el += '\n        </figure>'
+        if dur is not None:
+            el += f'\n        <duration>{round(dur * divisions)}</duration>'
+        out.append(el + '\n      </figured-bass>')
+    return '\n      '.join(out)
+
+
+def figured_bass(xml, figured):
+    """Replace the placeholder directions of to_music21 with the notes' <figured-bass> elements."""
+    if not figured:
+        return xml
+    divs = [(m.start(), int(m.group(1))) for m in re.finditer(r'<divisions>(\d+)</divisions>', xml)]
+
+    def repl(mo):
+        d = max((d for d in divs if d[0] < mo.start()), default=(0, 10080))[1]
+        return figured_bass_xml(figured[int(mo.group(1))], d)
+    return re.sub(r'<direction\b[^>]*>\s*<direction-type>\s*<words\b[^>]*>' + re.escape(FIGURE_MARK)
+                  + r'(\d+)</words>\s*</direction-type>(?:\s*<(?:offset|staff|voice)\b[^>]*>[^<]*</\w+>)*\s*</direction>',
+                  repl, xml)
 
 
 def _text_element(w, expressions, tempo, duration):
@@ -1109,6 +1173,7 @@ def write_musicxml(sc, dst, info, log, page=None):
                 el = f'<words>{t}</words>\n        </direction-type>\n        <direction-type>\n          ' + el
         return el
     xml = re.sub(r'<bracket\b([^>]*)/>', dashes, xml)
+    xml = figured_bass(xml, getattr(sc, 'figured_bass', ()))
     xml = staff_details(xml)
     xml = tempo_directions(xml)
     xml = open_endings(xml, getattr(sc, 'open_endings', ()))

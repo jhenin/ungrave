@@ -72,6 +72,7 @@ ROLES = {
                                    "'turn', 'inverted-turn'"),
     'dynamic': ('DYN', str, "the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)"),
     'metronome_note': ('MET_NOTES', str, "note value of a metronome mark: 'quarter', 'half', 'eighth'..."),
+    'note': ('NOTES', tuple, "a note drawn as one glyph, head and stem: [head, stem], e.g. [\"black\", \"up\"]"),
 }
 # [symbol]: other symbols, "glyph" = which one (dot, met_dot, clef8 and time_plus are one glyph each; the
 # others may have several); [blank] chars: known glyphs with nothing to read
@@ -323,7 +324,7 @@ def data_families():
 ALL = tuple(ROLES) + tuple(SYMBOLS) + ('blank',)
 # what a staff's glyphs may be without being reported as unknown (`vector.parse_staff`; metronome notes are
 # read from texts, not staves)
-STAFF_ROLES = ('notehead', 'rest', 'accidental', 'clef', 'time_digit', 'time_symbol', 'flag', 'tuplet_digit',
+STAFF_ROLES = ('notehead', 'note', 'rest', 'accidental', 'clef', 'time_digit', 'time_symbol', 'flag', 'tuplet_digit',
                'articulation', 'dynamic', 'dot', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'blank')
 
 

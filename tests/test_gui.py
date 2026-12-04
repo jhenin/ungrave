@@ -37,7 +37,11 @@ class TestValues(unittest.TestCase):
         self.assertEqual(app.parse_value("dynamic", "sfz"), "sfz")
         self.assertEqual(app.parse_value("blank", "anything"), "")
         self.assertEqual(app.parse_value("symbol", app.value_options("symbol")[0]), "dot")
-        for role, text in (("time_digit", "12"), ("dynamic", "loud"), ("notehead", "square"), ("symbol", "x")):
+        self.assertEqual(app.parse_value("note", "half, stem down"), ("half", "down"))
+        self.assertEqual(app.parse_value("note", "black up"), ("black", "up"))
+        self.assertEqual(app.value_label("note", ("black", "up")), "black, stem up")
+        for role, text in (("time_digit", "12"), ("dynamic", "loud"), ("notehead", "square"), ("symbol", "x"),
+                           ("note", "black sideways")):
             with self.assertRaises(ValueError):
                 app.parse_value(role, text)
 

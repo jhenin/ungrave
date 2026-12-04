@@ -540,6 +540,37 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Time symbols: `TIME_SYMBOL_DY` (origin below the middle line, NoteWorthy 1), as `TIME_DIGIT_DY`.
 - Under a page's bottom staff, lyric rows end at a gap over 1.8 text sizes: a line in the lyric style below it is
   the footer ("This edition ...").
+- Notes drawn as one glyph, head and stem (Capella's capella3 font: `¢`/`£` black up/down, `Æ`/`°` half): table role
+  `[note]` = [head, "up" | "down"] (`NOTES`). `parse_page` reads such a glyph as its family's notehead and adds a stem
+  with the page's stems: 3.5 sp from the head's centre (the engraver's length, measured on the glyphs), at the head's
+  right edge going up, its left edge going down. A character another staff role also claims is read as that (a family
+  `extends` another by adding meanings: capella3Regular's `°` is a breve rest, its `¢` blank). The survey's shape
+  hints `stem up`/`stem down` (ink about a head wide, half a head beyond the origin on one side, a stem's length on
+  the other: a flag doesn't reach past its origin) make the wizard guess it; SMuFL `noteQuarterUp`... too. The
+  wizard's and the GUI's role menus have it (`ROLE_KEYS`, `CHOICES`). Not handled: flagged notes as one glyph.
+
+## Figured bass (learned with Capella continuo parts)
+
+- Figures (`vector.figured_bass`, in `parse_page` before lyrics and expressions): small upright digits in a text font
+  under a staff, on level rows stacked one text line apart (fingerings follow the noteheads), in the upper half of
+  the gap below their staff (measure numbers over every staff sit in the lower half); a style with a letter under a
+  staff is words. Accidentals in their rows are the music font's ACCID glyphs at a reduced size, attached to no note:
+  they leave `by_staff` (they had warned "not attached to a note"). A staff with accidentals only (raised/lowered
+  thirds): small, unattached, level with each other (2+ on the page) or at the learned depth (`habits['figure_dy']`).
+  The accidentals of a figure band are taken from every staff: one under a system's last staff may be nearer the next
+  system and assigned there (read as musica ficta over a note of it: a wrong D flat).
+  A slashed 6 is the digit with one short steep stroke drawn across it (`P['strokes']`, `read_page`).
+- Columns (`figure_columns`): by x centre, figures top to bottom; an accidental before a digit is its prefix, after it
+  its suffix, alone a figure of its own (prefix); two digits on one row are two columns ("343" set tight).
+  `attach_figures`: a column goes to the last chord/rest starting at or before it; further ones over a held note get
+  the fraction of the way to the next event (`Note.figures` / rest `'figures'`: [(fraction, figures)]).
+- Writing: music21 (10.5) neither reads nor writes `<figured-bass>`. `to_music21` inserts a placeholder
+  TextExpression (`common.FIGURE_MARK`) before the note; `write_musicxml` replaces its `<direction>` with the
+  `<figured-bass>` elements (`figure_times`: several columns over one note each get a `<duration>`, on a grid of
+  the note's halves, quarters...). music21's bundled musicxml.xsd wrongly requires `<extend>` in every `<figure>`
+  (the LilyPond suite's 74a fails it too). The proof draws verovio's SMuFL figure accidentals (U+EA63-EA67) as
+  Unicode (MuPDF lacks the music font). Not handled: figures above the staff, typed accidentals ('#', 'b'),
+  continuation lines.
 
 ## LilyPond backend: how the PDF encodes music
 

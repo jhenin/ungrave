@@ -499,6 +499,86 @@ class TestVectorRules(unittest.TestCase):
         self.assertFalse([w for w in warnings if "placed" in w or "syllables for" in w])
         self.assertIn("<text>ab-,</text>", xml)
 
+    @unittest.skipUnless(private_rule("figured_bass"), "private score not present")
+    def test_figured_bass(self):
+        # figures under a continuo staff: small digits in a text font (not lyrics), the music font's accidentals
+        # in their rows (not a note's), a slash drawn across a 6; written as <figured-bass>
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("figured_bass")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertFalse([w for w in warnings if "not attached" in w or "lyric" in w])
+        self.assertNotIn("<lyric", xml)
+        self.assertFalse(re.findall(r"<words[^>]*>[0-9 ]+</words>", xml))
+        figs = [re.sub(r"\s+", "", f) for f in re.findall(r"<figured-bass>.*?</figured-bass>", xml, re.S)]
+        self.assertGreater(len(figs), 100)
+        # m7: 7 over 3, then 6 over 4, then 4, then 3 (a quarter each, over two half notes)
+        m7 = re.search(r'<measure[^>]*number="7">(.*?)</measure>', xml, re.S).group(1)
+        self.assertEqual([re.findall(r"<figure-number>(\d+)</figure-number>", f)
+                          for f in re.findall(r"<figured-bass>.*?</figured-bass>", m7, re.S)],
+                         [["7", "3"], ["6", "4"], ["4"], ["3"]])
+        self.assertIn("<figure><prefix>sharp</prefix></figure>", "".join(figs))
+        self.assertEqual("".join(figs).count("<figure-number>6</figure-number><suffix>slash</suffix>"), 4)
+
+    def test_figure_columns(self):
+        # columns by x, figures from the top; an accidental before a digit is its prefix, after it its suffix, alone
+        # a figure of its own; a digit with a slash drawn across it; tight digits on one row are separate columns
+        from ungrave import vector
+        size = 8
+        items = [[10, 14, 100, 'digit', '6'], [10, 14, 109, 'digit', '4'],                        # 6 over 4
+                 [30, 33, 100, 'acc', 'sharp'],                                                   # a sharp alone
+                 [50, 53, 100, 'acc', 'flat'], [53.5, 57.5, 100, 'digit', '7'],                   # flat 7
+                 [70, 74, 100, 'digit', '6', 'slash'], [70, 73, 109, 'acc', 'natural'],           # 6 slashed over natural
+                 [90, 94, 100, 'digit', '3'], [94, 98, 100, 'digit', '4']]                        # "34" set tight
+        cols = vector.figure_columns(items, size)
+        self.assertEqual([figs for _, figs in cols],
+                         [[(None, '6', None), (None, '4', None)], [('sharp', None, None)], [('flat', '7', None)],
+                          [(None, '6', 'slash'), ('natural', None, None)], [(None, '3', None)], [(None, '4', None)]])
+
+    def test_figure_times(self):
+        # several columns over one note: each lasts until the next, on a grid of the note's halves, quarters...
+        from fractions import Fraction as F
+        from ungrave import common
+        a, b, c = [(None, '7', None)], [(None, '6', None)], [(None, '5', None)]
+        self.assertEqual(common.figure_times([(0.0, a)], F(4)), [(None, a)])
+        self.assertEqual(common.figure_times([(0.0, a), (0.45, b)], F(2)), [(F(1), a), (F(1), b)])
+        # (columns set close: each its own place, in order)
+        self.assertEqual(common.figure_times([(0.0, a), (0.1, b), (0.2, c)], F(4)),
+                         [(F(1), a), (F(1), b), (F(2), c)])
+        xml = ('<divisions>10080</divisions>\n      <direction placement="below">\n        <direction-type>\n'
+               f'          <words>{common.FIGURE_MARK}0</words>\n        </direction-type>\n      </direction>\n'
+               '      <note>')
+        out = common.figured_bass(xml, [[(F(1), [('sharp', '6', None), (None, '4', None)]), (F(1), [(None, '5', 'slash')])]])
+        self.assertNotIn(common.FIGURE_MARK, out)
+        self.assertEqual(re.sub(r"\s+", "", out.split("</divisions>")[1]),
+                         "<figured-bass><figure><prefix>sharp</prefix><figure-number>6</figure-number></figure>"
+                         "<figure><figure-number>4</figure-number></figure><duration>10080</duration></figured-bass>"
+                         "<figured-bass><figure><figure-number>5</figure-number><suffix>slash</suffix></figure>"
+                         "<duration>10080</duration></figured-bass><note>")
+
+    @unittest.skipUnless(private_rule("one_glyph_notes"), "private score not present")
+    def test_one_glyph_notes(self):
+        # notes drawn as one glyph (head and stem, Capella's "£" ...) are read as a notehead with its stem
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("one_glyph_notes")), f"{d}/r.musicxml")
+        self.assertFalse([w for w in warnings if not w.startswith(("header:", "source:"))])
+
+    def test_note_shape(self):
+        # a one-glyph note: the ink half a head beyond the origin on one side, a stem's length on the other; a flag
+        # whose origin is at its end is not one
+        import types
+        from ungrave import glyphs
+        st = types.SimpleNamespace(sp=4.0, top=84.0, yb=100.0, x0=0.0, dist=lambda y: max(0.0, 84.0 - y, y - 100.0))
+        hints = lambda ink, contours=1: glyphs._hints(50, 92, ink, [st], [], ink=ink, contours=contours)
+        self.assertIn('stem up', hints((50, 92 - 14, 54.8, 94)))
+        self.assertIn('stem down', hints((50, 90, 54.8, 92 + 14)))
+        self.assertIn('hollow', hints((50, 90, 54.8, 92 + 14), contours=2))
+        self.assertFalse({'stem up', 'stem down'} & hints((50, 92 - 12, 54, 92)))  # (a flag hanging from its origin)
+        self.assertEqual(glyphs._typed_value('note', 'half down'), ('half', 'down'))
+        self.assertIsNone(glyphs._typed_value('note', 'half'))
+        self.assertEqual(glyphs.smufl_role('noteQuarterUp')[:2], ('note', ('black', 'up')))
+
     @unittest.skipUnless(private_rule("italic_underlay"), "private score not present")
     def test_italic_underlay(self):
         # an editor's underlay in italics (whole lines, or words inside an upright line) is lyrics, not expressions

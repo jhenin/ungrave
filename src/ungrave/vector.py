@@ -34,6 +34,7 @@ BASE = types.SimpleNamespace(
     NOTEHEADS={}, RESTS={}, ACCID={}, ACC_PAREN='', CLEFS={}, C_CLEF_BY_LINE=C_CLEF_BY_LINE,
     TIME_DIGITS={}, TIME_SYMBOLS={}, FLAGS={}, DOT='\0', TUPLET_DIGITS={},
     ARTIC={}, DYN={}, IGNORED=set(), MET_NOTES={}, MET_DOT='\0',
+    NOTES={},            # notes drawn as one glyph: char -> (head, 'up' | 'down'), read as a notehead and a stem
     BRACE_GLYPHS='',     # brace/bracket glyphs joining the staves of a system
     REPEAT_DOTS='',      # dots of a repeat barline, when not the augmentation dot (SMuFL repeatDot)
     BRACKET_ENDS='',     # the hooks at the ends of a bracket: known glyphs, joining nothing (their box may be a
@@ -203,6 +204,7 @@ def read_page(page, fnt):
     hl, vl, beams, arcs, boxes, hooks, dashed, squares = [], [], [], [], [], [], [], []
     slant = []  # slanted hairlines: pieces of a beam drawn as a bundle (see hairline_beams)
     flat, ticks = [], []  # horizontal lines and short vertical ones drawn alone: bracket halves and hooks
+    strokes = []  # short steep lines drawn alone (figured bass: the slash of a 6)
     for d in page.get_drawings():
         kinds = {it[0] for it in d["items"]}
         if d["type"] == 's':
@@ -219,6 +221,8 @@ def read_page(page, fnt):
                     flat.append((a, b, d["rect"]))  # a bracket half if a hook touches one end (below)
                 elif abs(b.x - a.x) <= 0.01 and 1 < abs(b.y - a.y) < 10:
                     ticks.append((a, b))
+                elif 1 < abs(b.x - a.x) < 12 and 0.3 * abs(b.x - a.x) < abs(b.y - a.y) < 12:
+                    strokes.append((a.x, a.y, b.x, b.y))  # short and steep: a figure's slash (6 slashed)
             if [it[0] for it in d["items"]] == ['l', 'l', 'l']:
                 # square bracket (Finale sub-group): vertical line with a hook at each end
                 squares.append(d["rect"])
@@ -291,7 +295,7 @@ def read_page(page, fnt):
     hb, hl = hairline_beams(hl, slant)
     beams = merge_beam_pieces(beams + hb)
     hl, vl = merge_hairlines(hl), [(x, y0, y1, w) for y0, y1, x, w in merge_hairlines([(y0, y1, x, w) for x, y0, y1, w in vl])]
-    return dict(mus=mus, glyphs=glyphs, musfonts={musfont} | extra, texts=texts, hl=hl, vl=vl, beams=beams, arcs=arcs, boxes=boxes, hooks=hooks, dashed=dashed, squares=squares,
+    return dict(mus=mus, glyphs=glyphs, musfonts={musfont} | extra, texts=texts, hl=hl, vl=vl, beams=beams, arcs=arcs, boxes=boxes, hooks=hooks, dashed=dashed, squares=squares, strokes=strokes,
                 width=page.rect.width, height=page.rect.height)
 
 
@@ -544,6 +548,20 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                        for s_ in incipits)
         mus[:] = [g for g in mus if not on_incipit(g.x, g.y)]
         texts[:] = [t for t in texts if not on_incipit(t['x0'], t['y'])]
+    # notes drawn as one glyph (head and stem): read as their notehead, the stem added with the page's stems (below);
+    # a character another staff role also claims is that (a family extending another may give it another meaning)
+    drawn_stems = []
+    if fnt.NOTES:
+        heads_of = {}
+        for c, k in fnt.NOTEHEADS.items():
+            heads_of.setdefault(k, c)
+        other = set(fnt.NOTEHEADS) | set(fnt.RESTS) | set(fnt.ACCID) | set(fnt.CLEFS) | set(fnt.TIME_DIGITS) \
+            | set(fnt.TIME_SYMBOLS) | set(fnt.FLAGS) | set(fnt.ARTIC) | set(fnt.DYN) | set(fnt.IGNORED)
+        for g in mus:
+            if g.c in fnt.NOTES and g.c not in other and fnt.NOTES[g.c][0] in heads_of:
+                kind, way = fnt.NOTES[g.c][:2]
+                drawn_stems.append((g, way))
+                g.c = heads_of[kind]
     systems = group_systems(staves, vl, mus, fnt)
     sp = sorted(s.sp for s in staves)[len(staves) // 2]
     u = sp / 4  # scale for tolerances in common (fitted to a 4pt staff space)
@@ -637,6 +655,13 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         else:
             merged.append(v)
     stems = merged
+    for g, way in drawn_stems:
+        # (the engraver's stem: 3.5 spaces from the head's centre, at its right edge going up, its left edge going down)
+        gsp = staff_of(g.y).sp
+        if way == 'up':
+            stems.append((g.bbox[2] - stem_w / 2, g.y - 3.5 * gsp, g.y, stem_w))
+        else:
+            stems.append((g.x + stem_w / 2, g.y, g.y + 3.5 * gsp, stem_w))
 
     # ---- text: labels, header/footer, lyrics, expressions ----
     for t in texts:
@@ -670,6 +695,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 and any(sys_[0] is near_st for sys_ in systems):
             # upright digits at the start of a system, above its top staff: a measure number (LilyPond)
             t['kind'] = 'measure-number'
+    # figured bass (before lyrics and expressions: its digits are neither)
+    figures = figured_bass(texts, by_staff, P.get('strokes', ()), systems, sp, hsize, fnt, habits)
     # a line right under a header line, aligned with it, continues it ("(1833-97)" under the composer)
     for t in sorted(texts, key=lambda t: t['y']):
         if t['kind'] is None and t['y'] < top_staff.top and any(
@@ -896,6 +923,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             sdata.update(page=pageno, sysno=si + 1, staff=st, glyphs=gs)
             # (voices are told apart geometrically: rests off their place, stems both ways at one x)
             (fnt.voices or layer_voices)(st, sdata, ssp, log, where)
+            if figures.get(id(st)):
+                attach_figures(sdata, figures[id(st)], ssp)
             sysdata.append(sdata)
         # braces (filled curves left of the system covering several staves): the staves are one part,
         # named by the text beside the brace
@@ -1924,6 +1953,193 @@ def lyric_convention(texts, hl, sp, fnt, habits):
     elif typed > drawn:
         habits['lyrics'] = dict(LYRIC_GAP_SPLIT=None, LYRIC_DASH_HYPHEN=True, LYRIC_HYPHEN_SPLIT=True)
     return profile(fnt, **habits['lyrics']) if 'lyrics' in habits else fnt
+
+
+FIGURE_CHARS = set('0123456789+♯♭♮')
+FIGURE_ACC = {-2: 'flat-flat', -1: 'flat', 0: 'natural', 1: 'sharp', 2: 'double-sharp'}
+
+
+def figured_bass(texts, by_staff, strokes, systems, sp, hsize, fnt, habits):
+    """Figured bass under a staff: small upright digits in a text font (one span per digit or per run, "4 3"),
+    stacked one text line apart on level rows (fingerings follow the noteheads; figures don't), with the
+    music font's accidentals in the same rows, alone (an altered third) or beside a digit, and a short steep
+    stroke across a slashed digit. A text style is figures once no word of it under a staff holds a letter and
+    its digits stand on such rows, in the upper half of the gap below their staff (a measure number over the
+    next staff is no figure); remembered in `habits['figure_style']`, with the top row's depth below the staff
+    (`habits['figure_dy']`, sp). Accidentals of a staff without digits (thirds only) are figures when smaller
+    than the notes' accidentals, attached to no note, and level with each other (two at least on the page) or at
+    that depth. Marks the digits' texts `kind = 'figure'` and takes the figures' accidentals out of `by_staff`.
+    Returns {id(staff): [(x, figures)]} by column, figures from the top: (prefix, number, suffix), each None or a
+    MusicXML value (number a string)."""
+    band = {}
+    for sys_ in systems:
+        for i, st in enumerate(sys_):
+            # (nearer this staff than the next one: a measure number over the next staff is no figure)
+            hi = (st.yb + sys_[i + 1].top) / 2 if i + 1 < len(sys_) else st.yb + 8 * sp
+            band[id(st)] = (st, st.yb + 1 * sp, hi)
+
+    def staff_over(y):
+        return next((st for st, lo, hi in band.values() if lo < y < hi), None)
+    styles = collections.defaultdict(list)
+    wordy = set()
+    for t in texts:
+        if t['kind'] is not None or staff_over(t['y']) is None:
+            continue
+        txt = t['text'].strip()
+        if not t['flags'] & 2 and all(c in FIGURE_CHARS or c.isspace() for c in txt):
+            styles[(t['font'], t['size'])].append(t)
+        elif any(c.isalpha() for c in txt):
+            wordy.add((t['font'], t['size']))
+
+    def level_rows(ts, size):
+        # per staff: a few rows, stacked about one text line apart
+        per = collections.defaultdict(list)
+        for t in ts:
+            per[id(staff_over(t['y']))].append(t['y'])
+        for ys in per.values():
+            rows = [sum(r) / len(r) for r in cluster(ys, 0.5 * sp)]
+            if len(rows) > 4 or any(not 0.7 * size <= b - a <= 1.7 * size for a, b in zip(rows, rows[1:])):
+                return False
+        return True
+    found = None
+    for style, ts in styles.items():
+        if style in wordy or not (len(ts) >= 3 or style == habits.get('figure_style')):
+            continue
+        if level_rows(ts, style[1]) and (found is None or len(ts) > len(styles[found])):
+            found = style
+    if found is not None:
+        habits['figure_style'] = found
+    known = found or habits.get('figure_style')
+    size = known[1] if known else 2 * sp  # (a text size, for the tolerances)
+    # the items of each staff: (x0, x1, y, kind, value); kinds 'digit' (value: the character) and 'acc'
+    items = collections.defaultdict(list)
+    for t in styles.get(found, ()):
+        t['kind'] = 'figure'
+        st = staff_over(t['y'])
+        for c, x0, x1 in t['chars']:
+            if c.strip():
+                items[id(st)].append([x0, x1, t['y'], 'digit', c])
+    for sid, its in items.items():
+        st = band[sid][0]
+        habits.setdefault('figure_dy', []).append(round((min(it[2] for it in its) - st.yb) / sp, 2))
+    dys = sorted(habits.get('figure_dy', []))
+    dy = dys[len(dys) // 2] if dys else None  # the top row's depth below the staff (sp)
+    # the figures' accidentals: below the staff, attached to no note, on the rows of the digits; on a staff without
+    # digits (raised or lowered thirds only), smaller than the notes' accidentals and level with each other
+    # (two at least on the page) or at the depth of the figures
+    alone = []
+    # (an accidental of the band may have gone to the next staff, nearer: figures between two systems)
+    holder = {id(g): sid for sid, gs in by_staff.items() for g in gs if g.c in fnt.ACCID}
+    accs = [g for gs in by_staff.values() for g in gs if g.c in fnt.ACCID]
+    heads = collections.defaultdict(list)
+    for sid, gs in by_staff.items():
+        heads[sid] = [g for g in gs if g.c in fnt.NOTEHEADS]
+    for st, lo, hi in band.values():
+        rows = [it[2] for it in items[id(st)]]
+        for g in accs:
+            if not lo < g.y < hi or g.y < st.yb + 1.5 * sp:
+                continue
+            if any(abs(h.y - g.y) < 0.3 * sp and 0 < h.x - g.x < 5 * sp for h in heads[id(st)] + heads[holder[id(g)]]):
+                continue  # an accidental of a note (with ledger lines)
+            if rows:
+                if min(rows) - 0.6 * size < g.y < max(rows) + 1.7 * size:  # (rows: stacked, one may hold no digit)
+                    items[id(st)].append([g.bbox[0], g.bbox[2], g.y, 'acc', FIGURE_ACC.get(fnt.ACCID[g.c], 'sharp'), g])
+            elif hsize and g.size < 0.9 * hsize:
+                alone.append((st, g, (g.y - st.yb) / sp))
+    level = []
+    if alone:
+        groups = cluster([d for _, _, d in alone], 0.5)
+        level = [d for grp in groups for d in grp if len(grp) >= 2] if found is None else []
+    for st, g, d in alone:
+        if d in level or (dy is not None and -0.6 * size / sp < d - dy < 3.5 * size / sp):
+            items[id(st)].append([g.bbox[0], g.bbox[2], g.y, 'acc', FIGURE_ACC.get(fnt.ACCID[g.c], 'sharp'), g])
+    taken = {id(it[5]) for its in items.values() for it in its if it[3] == 'acc'}
+    for sid in {holder[i] for i in taken}:
+        by_staff[sid] = [g for g in by_staff[sid] if id(g) not in taken]
+    for its in items.values():
+        for it in its:
+            if it[3] == 'acc':
+                del it[5]  # (figure_columns: a slash is the 6th item of a digit)
+    out = {}
+    for sid, its in items.items():
+        for it in its:
+            if it[3] == 'digit':
+                for x0, y0, x1, y1 in strokes:
+                    if min(x0, x1) < it[1] and max(x0, x1) > it[0] and it[2] - size < max(y0, y1) and min(y0, y1) < it[2]:
+                        # '/' rises to the right (y grows downward)
+                        it.append('slash' if (y1 - y0) * (x1 - x0) < 0 else 'back-slash')
+                        break
+        out[sid] = figure_columns(its, size)
+    return out
+
+
+def figure_columns(items, size):
+    """Columns of figures from items [x0, x1, y, 'digit' | 'acc', value(, slash)]: items whose centres are
+    within 0.6 text size are a column, unless two digits would share a row ("343" set tight: three figures);
+    in a column, items within 0.6 text size of height are one figure, an accidental before its digit the
+    prefix, after it the suffix. Returns [(x, [(prefix, number, suffix)])]."""
+    cols = []
+    for it in sorted(items, key=lambda it: (it[0] + it[1]) / 2):
+        c = (it[0] + it[1]) / 2
+        if cols and c - cols[-1][-1][0] < 0.6 * size and not (it[3] == 'digit' and any(
+                o[3] == 'digit' and abs(o[2] - it[2]) < 0.6 * size for _, o in cols[-1])):
+            cols[-1].append((c, it))
+        else:
+            cols.append([(c, it)])
+    out = []
+    for col in cols:
+        figs = []
+        for row in cluster([it[2] for _, it in col], 0.6 * size):
+            row_its = sorted((it for _, it in col if row[0] <= it[2] <= row[-1]), key=lambda it: it[0])
+            digits = [it for it in row_its if it[3] == 'digit' and it[4] != '+']
+            num = ''.join(it[4] for it in digits) or None
+            prefix = suffix = None
+            for it in row_its:
+                if it[3] == 'acc' or it[4] in '♯♭♮':
+                    v = it[4] if it[3] == 'acc' else {'♯': 'sharp', '♭': 'flat', '♮': 'natural'}[it[4]]
+                    if digits and it[0] >= digits[-1][1] - 0.5:
+                        suffix = v
+                    else:
+                        prefix = v
+                elif it[4] == '+':
+                    suffix = 'plus'
+            slashed = [it[5] for it in digits if len(it) > 5]
+            if slashed and suffix is None:
+                suffix = slashed[0]
+            if num is not None or prefix or suffix:
+                figs.append((prefix, num, suffix))
+        if figs:
+            out.append((min(it[0] for _, it in col), figs))
+    return out
+
+
+def attach_figures(sd, cols, sp):
+    """Give each figure column its event: the last chord or rest of the staff starting at or before it
+    (the first one if none), with the fraction of the way to the next event or barline where the column
+    stands further on (several figures over one held note). Stored in `Note.figures` (the chord's first head)
+    or a rest's 'figures': [(fraction, figures)]."""
+    events = sorted([(ch[0].x, ch) for ch in sd['chords']] + [(r['x'], r) for r in sd['rests']
+                                                              if not r.get('invisible')], key=lambda e: e[0])
+    if not events:
+        return
+    per = collections.defaultdict(list)
+    for x, figs in cols:
+        before = [e for e in events if e[0] <= x + 0.5 * sp]
+        per[id((before[-1] if before else events[0])[1])].append((x, figs))
+    for ex, ev in events:
+        got = per.get(id(ev))
+        if not got:
+            continue
+        # (the first column is at the note, wherever it is printed; the others part of the way on)
+        x0 = min(ex, got[0][0])
+        nxt = [e[0] for e in events if e[0] > ex + 0.5 * sp] + [b for b in sd['bars'] if b > ex + 0.5 * sp]
+        end = min(nxt) if nxt else None
+        figs_ = [(0.0 if i == 0 or end is None or end <= x0 else min(max((x - x0) / (end - x0), 0.0), 0.95), figs)
+                 for i, (x, figs) in enumerate(got)]
+        if isinstance(ev, dict):
+            ev['figures'] = figs_
+        else:
+            ev[0].figures = figs_
 
 
 def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
