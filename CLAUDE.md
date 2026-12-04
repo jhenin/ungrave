@@ -75,12 +75,14 @@ project. Output goes through music21. One backend per source program: `encore`, 
   habits come from one or two scores each: hypotheses, to be measured on the score where possible.
 - Boundary: `vector` reads PDFs into per-staff dicts; `common` builds measures and writes MusicXML.
 - `src/ungrave/cli.py`: `ungrave score.pdf [-o out] [-p 1-3] [-s <backend>]`; `ungrave-glyphs` (glyphs.py).
-- `src/ungrave/gui/` (`ungrave-gui`, Tkinter, no other GUI dependency): `app.py` (settings in `gui.json` beside the
+- `src/ungrave/gui/` (`ungrave-gui`, Qt via PySide6-Essentials: the optional extra `gui`, also in the dev group;
+  Tk was dropped: uv's python-build-standalone Tk has no Xft, so its text is not anti-aliased on Linux): `app.py` (settings in `gui.json` beside the
   user data, `Job` = `worker.py` run as `python -m ungrave.gui.worker` in a new process: backend profiles are built
   at import, so glyph answers are read only by a fresh process; value menus/parsing of the glyph panel),
   `window.py` (toolbar; tabs Check = the proof PDF page by page + warnings located by `proof.locate`, Glyphs =
-  `glyphs.prepare(..., user=True)` Session with crops from `context_sheet`, Diagnosis). `tests/test_gui.py`
-  (the window test needs a display). Labels are ASCII (Tk's X11 core fonts garbled "…", "◀").
+  `glyphs.prepare(..., user=True)` Session with crops from `context_sheet`, Diagnosis; pages and crops rendered
+  at the screen's device pixel ratio). Background work is polled by a QTimer (Job's queue, the survey thread's
+  queue), not Qt signals. `tests/test_gui.py` (the window test runs with QT_QPA_PLATFORM=offscreen).
 - `README.md` is for users (it is the PyPI page: absolute links only); `CONTRIBUTING.md` for developers
   (setup, scripts, tests, architecture, adding a backend, test-score credits).
 - `examples/ungrave_colab.ipynb`: Colab notebook for users (install, upload, convert via `ungrave.convert`,

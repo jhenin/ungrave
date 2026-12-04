@@ -1,6 +1,6 @@
-"""`ungrave-gui`: the window (`window.App`, Tkinter) and what it uses that needs no display: its settings, the
-conversion job (`Job`: `worker` in a process of its own), the value menus of the glyph panel, page rendering."""
-import base64
+"""`ungrave-gui`: the window (`window.App`, Qt through PySide6) and what it uses that needs no display: its
+settings, the conversion job (`Job`: `worker` in a process of its own), the value menus of the glyph panel, page
+rendering."""
 import json
 import os
 import pathlib
@@ -10,9 +10,8 @@ import subprocess
 import sys
 import threading
 
-TK_MISSING = ("ungrave-gui needs Tkinter, which this Python lacks. Install it (Debian/Ubuntu: sudo apt install "
-              "python3-tk; Fedora: sudo dnf install python3-tkinter; Homebrew: brew install python-tk), or install "
-              "ungrave with uv or pipx, whose Pythons include it.")
+QT_MISSING = ("ungrave-gui needs Qt for Python (PySide6), installed with ungrave's 'gui' extra:\n"
+              "  pipx install 'ungrave[gui]'   (or: uv tool install 'ungrave[gui]', pip install 'ungrave[gui]')")
 
 
 # ---------- settings ----------
@@ -159,25 +158,27 @@ def parse_value(role, text):
 
 # ---------- pictures ----------
 
-def png_data(page, zoom, clip=None):
-    """A PyMuPDF page (or the `clip` rectangle of it) as base64 PNG data for `tk.PhotoImage(data=...)`."""
+def png_bytes(page, zoom, clip=None):
+    """A PyMuPDF page (or the `clip` rectangle of it) rendered at `zoom` (pixels per point), as PNG bytes."""
     import pymupdf
     pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False)
-    return base64.b64encode(pix.tobytes('png'))
+    return pix.tobytes('png')
 
 
 def main(argv=None):
     """`ungrave-gui [score.pdf]`."""
     argv = sys.argv[1:] if argv is None else argv
     try:
-        import tkinter  # noqa: F401
+        from PySide6.QtWidgets import QApplication
     except ImportError:
-        print(TK_MISSING, file=sys.stderr)
+        print(QT_MISSING, file=sys.stderr)
         return 1
     from .window import App
-    app = App(argv[0] if argv else None)
-    app.mainloop()
-    return 0
+    qapp = QApplication.instance() or QApplication([sys.argv[0]])
+    qapp.setApplicationName('ungrave')
+    win = App(argv[0] if argv else None)
+    win.show()
+    return qapp.exec()
 
 
 if __name__ == '__main__':

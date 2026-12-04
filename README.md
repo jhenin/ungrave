@@ -27,9 +27,13 @@ uv tool install ungrave
 
 Or, into the current Python environment, `pip install ungrave`.
 
-This installs the `ungrave` command and its window, `ungrave-gui` (below). The window uses Tkinter, which comes
-with Python on Windows and macOS (python.org installers) and with the Pythons of uv and pipx; a Linux
-distribution's own Python may need it installed (`python3-tk` on Debian/Ubuntu, `python3-tkinter` on Fedora).
+For the window, `ungrave-gui` (below), install the `gui` extra, which adds Qt for Python (PySide6):
+
+```sh
+pipx install "ungrave[gui]"
+# or
+uv tool install "ungrave[gui]"
+```
 
 To try it without installing anything, open the
 [Colab notebook](https://colab.research.google.com/github/jhenin/ungrave/blob/master/examples/ungrave_colab.ipynb)

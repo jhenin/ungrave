@@ -1,8 +1,9 @@
-"""The window of `ungrave-gui` (Tkinter; see `app` for what needs no display).
+"""The window of `ungrave-gui` (Qt, through PySide6; see `app` for what needs no display).
 
-- Toolbar: open a PDF, pages, source program, no breaks; Convert (a `Job`: the worker process), Save as, Open.
+- Toolbar: open a PDF, pages, source program, no breaks; Convert (a `Job`: the worker process), Save, Open.
 - Check: the proof PDF (each source page beside the rendering of the result, warnings marked) page by page;
   the warnings listed beside it: selecting one shows its place; clicking a marked place selects its warning.
+  Ctrl+wheel zooms. Pages are rendered at the screen's pixel density.
 - Glyphs: the characters ungrave doesn't read (or reads in doubt), with their crops, a role and a value for
   each, written by `glyphs.Session` to the user's data folder; then Convert again.
 - Diagnosis: why a PDF can't be read (`glyphs.diagnose`), and whether its font can be taught here.
@@ -11,22 +12,94 @@ import pathlib
 import queue
 import tempfile
 import threading
-import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+
+from PySide6.QtCore import QByteArray, QRectF, Qt, QTimer
+from PySide6.QtGui import QAction, QColor, QFontDatabase, QKeySequence, QPen, QPixmap, QShortcut
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
+                               QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene, QGraphicsView, QGridLayout,
+                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox,
+                               QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QSizePolicy, QSplitter,
+                               QStyle, QTabWidget, QToolBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import app as A
 
 TEACHABLE = ('near', 'new-family', 'names', 'family')
-PAD = 4
 
 
-class App(tk.Tk):
+class PageView(QGraphicsView):
+    """A rendered page, scrollable; Ctrl+wheel zooms (`on_zoom(factor)`), a click reports the page point."""
+
+    def __init__(self, on_click, on_zoom, on_resize):
+        super().__init__()
+        self.setScene(QGraphicsScene(self))
+        self.setBackgroundBrush(QColor('#7a7a7a'))
+        self.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        self.on_click, self.on_zoom, self.on_resize = on_click, on_zoom, on_resize
+        self.zoom = 1.0
+        self.item = None
+
+    def show_png(self, png, zoom, dpr):
+        pix = QPixmap()
+        pix.loadFromData(QByteArray(png), 'PNG')
+        pix.setDevicePixelRatio(dpr)
+        self.scene().clear()
+        self.item = QGraphicsPixmapItem(pix)
+        self.item.setTransformationMode(Qt.SmoothTransformation)
+        self.scene().addItem(self.item)
+        self.scene().setSceneRect(QRectF(0, 0, pix.width() / dpr, pix.height() / dpr))
+        self.zoom = zoom
+
+    def flash(self, box):
+        """Frame a box (page points) and bring it into view."""
+        for it in self.scene().items():
+            if isinstance(it, QGraphicsRectItem):
+                self.scene().removeItem(it)
+        z = self.zoom
+        x0, y0, x1, y1 = box
+        r = QRectF(x0 * z - 6, y0 * z - 8, (x1 - x0) * z + 12, (y1 - y0) * z + 16)
+        item = self.scene().addRect(r, QPen(QColor('#ff8c00'), 3))
+        item.setZValue(1)
+        self.ensureVisible(r, 60, 60)
+
+    def mousePressEvent(self, e):
+        p = self.mapToScene(e.position().toPoint())
+        if self.item is not None:
+            self.on_click(p.x() / self.zoom, p.y() / self.zoom)
+        super().mousePressEvent(e)
+
+    def wheelEvent(self, e):
+        if e.modifiers() & Qt.ControlModifier:
+            self.on_zoom(1.25 if e.angleDelta().y() > 0 else 0.8)
+        else:
+            super().wheelEvent(e)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.on_resize()
+
+
+def hbox(*widgets, stretch=True):
+    """A row of widgets (strings: labels), stretched at its end."""
+    w = QWidget()
+    lay = QHBoxLayout(w)
+    lay.setContentsMargins(0, 0, 0, 0)
+    for x in widgets:
+        lay.addWidget(QLabel(x) if isinstance(x, str) else x)
+    if stretch:
+        lay.addStretch(1)
+    return w
+
+
+class App(QMainWindow):
     def __init__(self, pdf=None):
         super().__init__()
-        from .. import BACKENDS
-        self.title('ungrave')
+        self.setWindowTitle('ungrave')
         self.settings = A.load_settings()
-        self.geometry(self.settings.get('geometry', '1300x860'))
+        geo = self.settings.get('qt_geometry')
+        if geo:
+            self.restoreGeometry(QByteArray.fromHex(geo.encode()))
+        else:
+            self.resize(1300, 860)
         self.tmp = tempfile.TemporaryDirectory(prefix='ungrave-gui-')
         self.runs = 0
         self.pdf = None
@@ -34,226 +107,292 @@ class App(tk.Tk):
         self.result = None       # the worker's result of the last conversion
         self.xml = None          # its MusicXML file (temporary)
         self.proof = None        # its proof PDF (pymupdf document)
+        self.first_page = 1
         self.page = 0
         self.zoom = None         # None: fit the width
-        self.img = None
         self.session = None      # glyphs.Session
         self.chars = []          # the glyph panel's characters
-        self.state = {}          # index -> 'saved' / 'later' / 'named'
-        self.crops = {}          # index -> PhotoImage
+        self.state = {}          # index -> the answer given
+        self.crops = {}          # index -> (PNG bytes, pixel ratio)
+        self.cands = []
         self.q = queue.Queue()   # results of background threads, read by `poll`
 
-        self.first = tk.StringVar()
-        self.last = tk.StringVar()
-        self.source = tk.StringVar(value=self.settings.get('source', 'auto'))
-        self.nobreaks = tk.BooleanVar(value=self.settings.get('no_breaks', False))
-        self.status = tk.StringVar(value='Open a PDF score made by a notation program.')
-        self._toolbar(['auto'] + sorted(BACKENDS))
-        self.tabs = ttk.Notebook(self)
-        self.tabs.pack(fill='both', expand=True, padx=PAD, pady=PAD)
+        self._toolbar()
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.setCentralWidget(self.tabs)
         self._check_tab()
         self._glyph_tab()
         self._diag_tab()
-        ttk.Label(self, textvariable=self.status, anchor='w', relief='sunken').pack(fill='x', side='bottom')
-        self.protocol('WM_DELETE_WINDOW', self.close)
-        self.bind('<Control-o>', lambda e: self.open_dialog())
-        self.after(100, self.poll)
+        self.status('Open a PDF score made by a notation program.')
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.poll)
+        self.timer.start(100)
+        self.refit = QTimer(self)
+        self.refit.setSingleShot(True)
+        self.refit.timeout.connect(self.render)
         if pdf:
             self.open_pdf(pdf)
 
     # ---------- layout ----------
 
-    def _toolbar(self, sources):
-        bar = ttk.Frame(self)
-        bar.pack(fill='x', padx=PAD, pady=(PAD, 0))
-        ttk.Button(bar, text='Open PDF...', command=self.open_dialog).pack(side='left')
-        self.name = ttk.Label(bar, text='(no file)', width=34)
-        self.name.pack(side='left', padx=PAD)
-        ttk.Label(bar, text='Pages').pack(side='left')
-        ttk.Entry(bar, textvariable=self.first, width=4).pack(side='left')
-        ttk.Label(bar, text='to').pack(side='left')
-        ttk.Entry(bar, textvariable=self.last, width=4).pack(side='left')
-        ttk.Label(bar, text='  Source').pack(side='left')
-        ttk.Combobox(bar, textvariable=self.source, values=sources, width=10, state='readonly').pack(side='left')
-        ttk.Checkbutton(bar, text='No breaks', variable=self.nobreaks).pack(side='left', padx=PAD)
-        self.convert_btn = ttk.Button(bar, text='Convert', command=self.convert, state='disabled')
-        self.convert_btn.pack(side='left', padx=PAD)
-        self.cancel_btn = ttk.Button(bar, text='Cancel', command=self.cancel, state='disabled')
-        self.cancel_btn.pack(side='left')
-        self.progress = ttk.Progressbar(bar, mode='indeterminate', length=90)
-        self.progress.pack(side='left', padx=PAD)
-        self.open_btn = ttk.Button(bar, text='Open result', command=self.open_result, state='disabled')
-        self.open_btn.pack(side='right')
-        self.saveproof_btn = ttk.Button(bar, text='Save proof...', command=self.save_proof, state='disabled')
-        self.saveproof_btn.pack(side='right', padx=PAD)
-        self.save_btn = ttk.Button(bar, text='Save MusicXML...', command=self.save, state='disabled')
-        self.save_btn.pack(side='right')
+    def _toolbar(self):
+        from .. import BACKENDS
+        tb = QToolBar('Main')
+        tb.setMovable(False)
+        self.addToolBar(tb)
+        st = self.style()
+        act = QAction(st.standardIcon(QStyle.SP_DialogOpenButton), 'Open PDF...', self)
+        act.setShortcut(QKeySequence.Open)
+        act.triggered.connect(self.open_dialog)
+        tb.addAction(act)
+        tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.name = QLabel('(no file)')
+        self.name.setMinimumWidth(220)
+        self.name.setContentsMargins(6, 0, 12, 0)
+        tb.addWidget(self.name)
+        self.first, self.last = QLineEdit(), QLineEdit()
+        for e in (self.first, self.last):
+            e.setFixedWidth(44)
+            e.setPlaceholderText('all')
+        self.source = QComboBox()
+        self.source.addItems(['auto'] + sorted(BACKENDS))
+        self.source.setCurrentText(self.settings.get('source', 'auto'))
+        self.source.setToolTip('the program that made the PDF (auto: detected)')
+        self.nobreaks = QCheckBox('No breaks')
+        self.nobreaks.setChecked(self.settings.get('no_breaks', False))
+        self.nobreaks.setToolTip("leave out the source's system and page breaks (for a new layout)")
+        tb.addWidget(hbox('Pages ', self.first, ' to ', self.last, '    Source ', self.source, '    ', self.nobreaks,
+                          '  ', stretch=False))
+        tb.addSeparator()
+        self.convert_btn = QPushButton('Convert')
+        self.convert_btn.clicked.connect(self.convert)
+        self.cancel_btn = QPushButton('Cancel')
+        self.cancel_btn.clicked.connect(self.cancel)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setFixedWidth(90)
+        self.progress.setVisible(False)
+        tb.addWidget(hbox(' ', self.convert_btn, self.cancel_btn, self.progress, stretch=False))
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        tb.addWidget(spacer)
+        self.save_btn = QPushButton(st.standardIcon(QStyle.SP_DialogSaveButton), 'Save MusicXML...')
+        self.save_btn.clicked.connect(self.save)
+        self.saveproof_btn = QPushButton('Save proof...')
+        self.saveproof_btn.clicked.connect(self.save_proof)
+        self.open_btn = QPushButton('Open result')
+        self.open_btn.setToolTip('open the MusicXML in your notation program')
+        self.open_btn.clicked.connect(self.open_result)
+        tb.addWidget(hbox(self.save_btn, self.saveproof_btn, self.open_btn, stretch=False))
+        for b in (self.convert_btn, self.cancel_btn, self.save_btn, self.saveproof_btn, self.open_btn):
+            b.setEnabled(False)
 
     def _check_tab(self):
-        tab = ttk.Frame(self.tabs)
-        self.tabs.add(tab, text='Check')
-        pane = ttk.PanedWindow(tab, orient='horizontal')
-        pane.pack(fill='both', expand=True)
-        left = ttk.Frame(pane)
-        self.wtree = ttk.Treeview(left, columns=('page', 'text'), show='headings', selectmode='browse')
-        self.wtree.heading('page', text='Page')
-        self.wtree.heading('text', text='Warning')
-        self.wtree.column('page', width=44, stretch=False, anchor='center')
-        self.wtree.column('text', width=380)
-        sb = ttk.Scrollbar(left, command=self.wtree.yview)
-        self.wtree.configure(yscrollcommand=sb.set)
-        self.wtree.pack(side='left', fill='both', expand=True)
-        sb.pack(side='right', fill='y')
-        self.wtree.bind('<<TreeviewSelect>>', self.show_warning)
-        pane.add(left, weight=1)
-        right = ttk.Frame(pane)
-        nav = ttk.Frame(right)
-        nav.pack(fill='x')
-        ttk.Button(nav, text='<', width=3, command=lambda: self.goto(self.page - 1)).pack(side='left')
-        self.pagelabel = ttk.Label(nav, text='', width=12, anchor='center')
-        self.pagelabel.pack(side='left')
-        ttk.Button(nav, text='>', width=3, command=lambda: self.goto(self.page + 1)).pack(side='left')
-        ttk.Button(nav, text='-', width=3, command=lambda: self.set_zoom(0.8)).pack(side='left', padx=(PAD * 2, 0))
-        ttk.Button(nav, text='Fit', width=4, command=lambda: self.set_zoom(None)).pack(side='left')
-        ttk.Button(nav, text='+', width=3, command=lambda: self.set_zoom(1.25)).pack(side='left')
-        ttk.Label(nav, text='   left: the source, its warnings in red; right: the result as read').pack(side='left')
-        box = ttk.Frame(right)
-        box.pack(fill='both', expand=True)
-        self.canvas = tk.Canvas(box, background='#808080', highlightthickness=0)
-        ys = ttk.Scrollbar(box, orient='vertical', command=self.canvas.yview)
-        xs = ttk.Scrollbar(box, orient='horizontal', command=self.canvas.xview)
-        self.canvas.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
-        ys.pack(side='right', fill='y')
-        xs.pack(side='bottom', fill='x')
-        self.canvas.pack(fill='both', expand=True)
-        self.canvas.bind('<Configure>', lambda e: self.zoom is None and self.render())
-        self.canvas.bind('<Button-1>', self.click_page)
-        for seq, d in (('<MouseWheel>', None), ('<Button-4>', -1), ('<Button-5>', 1)):
-            self.canvas.bind(seq, lambda e, d=d: self.canvas.yview_scroll(d or (-1 if e.delta > 0 else 1), 'units'))
-        pane.add(right, weight=3)
+        split = QSplitter()
+        self.wtree = QTreeWidget()
+        self.wtree.setHeaderLabels(['Page', 'Warning'])
+        self.wtree.setRootIsDecorated(False)
+        self.wtree.setColumnWidth(0, 48)
+        self.wtree.setWordWrap(True)
+        self.wtree.setAlternatingRowColors(True)
+        self.wtree.itemSelectionChanged.connect(self.show_warning)
+        self.wtree.setMinimumWidth(240)
+        split.addWidget(self.wtree)
+        right = QWidget()
+        lay = QVBoxLayout(right)
+        lay.setContentsMargins(0, 0, 0, 0)
+        st = self.style()
+        prev = QPushButton(st.standardIcon(QStyle.SP_ArrowBack), '')
+        nxt = QPushButton(st.standardIcon(QStyle.SP_ArrowForward), '')
+        prev.setToolTip('previous page (Page Up)')
+        nxt.setToolTip('next page (Page Down)')
+        prev.clicked.connect(lambda: self.goto(self.page - 1))
+        nxt.clicked.connect(lambda: self.goto(self.page + 1))
+        QShortcut(QKeySequence(Qt.Key_PageUp), self, lambda: self.goto(self.page - 1))
+        QShortcut(QKeySequence(Qt.Key_PageDown), self, lambda: self.goto(self.page + 1))
+        self.pagelabel = QLabel('')
+        self.pagelabel.setMinimumWidth(110)
+        self.pagelabel.setAlignment(Qt.AlignCenter)
+        zoom_out, fit, zoom_in = QPushButton('−'), QPushButton('Fit'), QPushButton('+')
+        zoom_out.setToolTip('zoom out (Ctrl+wheel)')
+        zoom_in.setToolTip('zoom in (Ctrl+wheel)')
+        for b in (zoom_out, zoom_in):
+            b.setFixedWidth(32)
+        zoom_out.clicked.connect(lambda: self.set_zoom(0.8))
+        fit.clicked.connect(lambda: self.set_zoom(None))
+        zoom_in.clicked.connect(lambda: self.set_zoom(1.25))
+        hint = QLabel('left: the source, its warnings in red; right: the result as read')
+        hint.setEnabled(False)
+        lay.addWidget(hbox(prev, self.pagelabel, nxt, '   ', zoom_out, fit, zoom_in, '   ', hint))
+        self.view = PageView(self.click_page, self.set_zoom, lambda: self.zoom is None and self.refit.start(80))
+        lay.addWidget(self.view)
+        split.addWidget(right)
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 3)
+        split.setSizes([360, 940])
+        self.tabs.addTab(split, 'Check')
 
     def _glyph_tab(self):
-        tab = ttk.Frame(self.tabs)
-        self.tabs.add(tab, text='Glyphs')
-        top = ttk.Frame(tab)
-        top.pack(fill='x', pady=PAD)
-        self.survey_btn = ttk.Button(top, text='Look at the glyphs', command=self.survey, state='disabled')
-        self.survey_btn.pack(side='left')
-        self.again_btn = ttk.Button(top, text='Convert again', command=self.convert, state='disabled')
-        self.again_btn.pack(side='left', padx=PAD)
-        self.ginfo = ttk.Label(top, text='Convert a PDF: the glyphs ungrave does not read are listed here.',
-                               wraplength=900, justify='left')
-        self.ginfo.pack(side='left', padx=PAD)
+        tab = QWidget()
+        lay = QVBoxLayout(tab)
+        self.survey_btn = QPushButton('Look at the glyphs')
+        self.survey_btn.clicked.connect(self.survey)
+        self.survey_btn.setEnabled(False)
+        self.again_btn = QPushButton('Convert again')
+        self.again_btn.clicked.connect(self.convert)
+        self.again_btn.setEnabled(False)
+        self.ginfo = QLabel('Convert a PDF: the glyphs ungrave does not read are listed here.')
+        self.ginfo.setWordWrap(True)
+        top = hbox(self.survey_btn, self.again_btn, stretch=False)
+        top.layout().addWidget(self.ginfo, 1)
+        lay.addWidget(top)
         # a new font: its [font] section first
-        self.fontbox = ttk.LabelFrame(tab, text='A new music font')
-        self.encoding = tk.StringVar()
-        self.program = tk.StringVar()
-        row = ttk.Frame(self.fontbox)
-        row.pack(fill='x', padx=PAD, pady=PAD)
-        self.fontname = ttk.Label(row, text='')
-        self.fontname.pack(side='left')
-        self.encbox = ttk.Frame(row)
-        self.encbox.pack(side='left', padx=PAD * 3)
-        ttk.Label(self.encbox, text='characters given as:').pack(side='left')
+        self.fontbox = QGroupBox('A new music font')
+        fl = QHBoxLayout(self.fontbox)
+        self.fontname = QLabel('')
+        fl.addWidget(self.fontname)
+        self.encbox = QWidget()
+        el = QHBoxLayout(self.encbox)
+        el.setContentsMargins(12, 0, 12, 0)
+        el.addWidget(QLabel('characters given as:'))
+        self.encoding = QButtonGroup(self)
         for enc, label in (('unicode', 'unicode'), ('symbol', 'symbol (U+F000 + byte)'), ('glyph-names', 'glyph names')):
-            ttk.Radiobutton(self.encbox, text=label, value=enc, variable=self.encoding).pack(side='left')
-        ttk.Label(row, text='  drawn like scores of').pack(side='left')
+            rb = QRadioButton(label)
+            rb.setProperty('value', enc)
+            self.encoding.addButton(rb)
+            el.addWidget(rb)
+        fl.addWidget(self.encbox)
         from ..glyphs import PROGRAMS
-        ttk.Combobox(row, textvariable=self.program, values=PROGRAMS, width=11, state='readonly').pack(side='left')
-        ttk.Button(row, text='Make it a family', command=self.make_family).pack(side='left', padx=PAD)
-        pane = ttk.PanedWindow(tab, orient='horizontal')
-        pane.pack(fill='both', expand=True)
-        self.pane = pane
-        left = ttk.Frame(pane)
-        self.gtree = ttk.Treeview(left, columns=('char', 'count', 'guess', 'state'), show='headings',
-                                  selectmode='browse')
-        for col, text, w in (('char', 'Character', 150), ('count', 'Times', 50), ('guess', 'Guess', 150),
-                             ('state', 'Answer', 120)):
-            self.gtree.heading(col, text=text)
-            self.gtree.column(col, width=w, stretch=col in ('char', 'guess'))
-        sb = ttk.Scrollbar(left, command=self.gtree.yview)
-        self.gtree.configure(yscrollcommand=sb.set)
-        self.gtree.pack(side='left', fill='both', expand=True)
-        sb.pack(side='right', fill='y')
-        self.gtree.bind('<<TreeviewSelect>>', lambda e: self.show_char())
-        pane.add(left, weight=1)
-        right = ttk.Frame(pane)
-        self.detail = ttk.Label(right, text='', justify='left', anchor='nw', wraplength=900)
-        self.detail.pack(fill='x', padx=PAD, pady=PAD)
-        self.crop = ttk.Label(right)
-        self.crop.pack(fill='x', padx=PAD)
+        self.program = QComboBox()
+        self.program.addItems(PROGRAMS)
+        fl.addWidget(QLabel('drawn like scores of'))
+        fl.addWidget(self.program)
+        mk = QPushButton('Make it a family')
+        mk.clicked.connect(self.make_family)
+        fl.addWidget(mk)
+        fl.addStretch(1)
+        self.fontbox.setVisible(False)
+        lay.addWidget(self.fontbox)
+        split = QSplitter()
+        self.gtree = QTreeWidget()
+        self.gtree.setHeaderLabels(['Character', 'Times', 'Guess', 'Answer'])
+        self.gtree.setRootIsDecorated(False)
+        self.gtree.setAlternatingRowColors(True)
+        self.gtree.setSelectionMode(QAbstractItemView.SingleSelection)
+        for i, w in enumerate((150, 50, 150)):
+            self.gtree.setColumnWidth(i, w)
+        self.gtree.itemSelectionChanged.connect(self.show_char)
+        self.gtree.setMinimumWidth(300)
+        split.addWidget(self.gtree)
+        right = QWidget()
+        rl = QVBoxLayout(right)
+        self.detail = QLabel('')
+        self.detail.setWordWrap(True)
+        self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        rl.addWidget(self.detail)
+        self.crop = QLabel('')
+        self.crop.setFrameShape(QFrame.StyledPanel)
+        self.crop.setMinimumHeight(60)
+        self.crop.setStyleSheet('background: white')
+        rl.addWidget(self.crop)
         # an unmapped glyph name: which SMuFL glyph it is
-        self.namebox = ttk.LabelFrame(right, text='Its glyph name is not mapped: which SMuFL glyph is it?')
-        self.names = tk.Listbox(self.namebox, height=6, exportselection=False)
-        self.names.pack(fill='x', padx=PAD, pady=PAD)
-        nb = ttk.Frame(self.namebox)
-        nb.pack(fill='x')
-        ttk.Button(nb, text='This one', command=self.use_name).pack(side='left', padx=PAD)
-        ttk.Button(nb, text='None of them', command=self.no_name).pack(side='left')
+        self.namebox = QGroupBox('Its glyph name is not mapped: which SMuFL glyph is it?')
+        nl = QVBoxLayout(self.namebox)
+        self.names = QListWidget()
+        self.names.setMaximumHeight(130)
+        nl.addWidget(self.names)
+        use, none = QPushButton('This one'), QPushButton('None of them')
+        use.clicked.connect(self.use_name)
+        none.clicked.connect(self.no_name)
+        nl.addWidget(hbox(use, none))
+        self.namebox.setVisible(False)
+        rl.addWidget(self.namebox)
         # role and value
-        self.answer = ttk.LabelFrame(right, text='What is it?')
-        self.answer.pack(fill='x', padx=PAD, pady=PAD)
+        self.answer = QGroupBox('What is it?')
+        al = QVBoxLayout(self.answer)
         from ..glyphs import ROLE_KEYS
-        self.role = tk.StringVar()
-        self.value = tk.StringVar()
-        rf = ttk.Frame(self.answer)
-        rf.pack(fill='x', padx=PAD, pady=PAD)
+        grid = QWidget()
+        gl = QGridLayout(grid)
+        gl.setContentsMargins(0, 0, 0, 0)
+        self.roles = QButtonGroup(self)
         for i, (_, role) in enumerate(ROLE_KEYS):
-            ttk.Radiobutton(rf, text=role.replace('_', ' '), value=role, variable=self.role,
-                            command=self.role_changed).grid(row=i // 7, column=i % 7, sticky='w', padx=2)
-        vf = ttk.Frame(self.answer)
-        vf.pack(fill='x', padx=PAD, pady=PAD)
-        ttk.Label(vf, text='Value').pack(side='left')
-        self.valuebox = ttk.Combobox(vf, textvariable=self.value, width=34)
-        self.valuebox.pack(side='left', padx=PAD)
-        self.valuehelp = ttk.Label(vf, text='', foreground='#555')
-        self.valuehelp.pack(side='left')
-        bf = ttk.Frame(self.answer)
-        bf.pack(fill='x', padx=PAD, pady=PAD)
-        self.save_char_btn = ttk.Button(bf, text='Save (Enter)', command=self.save_char)
-        self.save_char_btn.pack(side='left')
-        ttk.Button(bf, text='Later', command=self.later_char).pack(side='left', padx=PAD)
-        ttk.Button(bf, text='Skip', command=lambda: self.next_char(1)).pack(side='left')
-        ttk.Button(bf, text='Back', command=lambda: self.next_char(-1)).pack(side='left', padx=PAD)
-        self.gmsg = ttk.Label(bf, text='', foreground='#a00')
-        self.gmsg.pack(side='left', padx=PAD)
-        self.valuebox.bind('<Return>', lambda e: self.save_char())
-        self.gtree.bind('<Return>', lambda e: self.save_char())
-        pane.add(right, weight=3)
+            rb = QRadioButton(role.replace('_', ' '))
+            rb.setProperty('value', role)
+            self.roles.addButton(rb)
+            gl.addWidget(rb, i // 7, i % 7)
+        self.roles.buttonClicked.connect(lambda _: self.role_changed())
+        al.addWidget(grid)
+        self.valuebox = QComboBox()
+        self.valuebox.setMinimumWidth(280)
+        self.valuehelp = QLabel('')
+        self.valuehelp.setEnabled(False)
+        al.addWidget(hbox('Value ', self.valuebox, '  ', self.valuehelp))
+        self.save_char_btn = QPushButton('Save')
+        self.save_char_btn.setToolTip('Enter')
+        self.save_char_btn.clicked.connect(self.save_char)
+        later, skip, back = QPushButton('Later'), QPushButton('Skip'), QPushButton('Back')
+        later.setToolTip('a [todo] entry with ok = false, to complete by hand')
+        later.clicked.connect(self.later_char)
+        skip.clicked.connect(lambda: self.next_char(1))
+        back.clicked.connect(lambda: self.next_char(-1))
+        self.gmsg = QLabel('')
+        self.gmsg.setStyleSheet('color: #b00020')
+        self.gmsg.setWordWrap(True)
+        al.addWidget(hbox(self.save_char_btn, later, skip, back))
+        al.addWidget(self.gmsg)
+        rl.addWidget(self.answer)
+        rl.addStretch(1)
+        for key in (Qt.Key_Return, Qt.Key_Enter):
+            QShortcut(QKeySequence(key), right, self.save_char, context=Qt.WidgetWithChildrenShortcut)
+            QShortcut(QKeySequence(key), self.gtree, self.save_char, context=Qt.WidgetShortcut)
+        split.addWidget(right)
+        split.setSizes([400, 900])
+        lay.addWidget(split, 1)
+        self.tabs.addTab(tab, 'Glyphs')
 
     def _diag_tab(self):
-        tab = ttk.Frame(self.tabs)
-        self.tabs.add(tab, text='Diagnosis')
-        self.diagtext = tk.Text(tab, wrap='word', height=20, relief='flat', padx=8, pady=8)
-        self.diagtext.pack(fill='both', expand=True)
-        self.diagtext.insert('1.0', 'When a PDF cannot be read, why, and what can be done about it, shows here.')
-        self.diagtext.configure(state='disabled')
-        self.teach_btn = ttk.Button(tab, text='Teach ungrave this font (Glyphs tab)', command=self.survey)
+        tab = QWidget()
+        lay = QVBoxLayout(tab)
+        self.diagtext = QPlainTextEdit()
+        self.diagtext.setReadOnly(True)
+        self.diagtext.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+        self.diagtext.setPlainText('When a PDF cannot be read, why, and what can be done about it, shows here.')
+        lay.addWidget(self.diagtext)
+        self.teach_btn = QPushButton('Teach ungrave this font (Glyphs tab)')
+        self.teach_btn.clicked.connect(self.survey)
+        self.teach_btn.setVisible(False)
+        lay.addWidget(hbox(self.teach_btn))
+        self.tabs.addTab(tab, 'Diagnosis')
+
+    def status(self, text):
+        self.statusBar().showMessage(text)
 
     # ---------- files ----------
 
     def open_dialog(self):
-        p = filedialog.askopenfilename(title='Open a PDF score', initialdir=self.settings.get('dir'),
-                                       filetypes=[('PDF', '*.pdf'), ('All files', '*')])
+        p, _ = QFileDialog.getOpenFileName(self, 'Open a PDF score', self.settings.get('dir', ''),
+                                           'PDF (*.pdf);;All files (*)')
         if p:
             self.open_pdf(p)
 
     def open_pdf(self, path):
         self.pdf = str(pathlib.Path(path).resolve())
         self.settings['dir'] = str(pathlib.Path(self.pdf).parent)
-        self.name.configure(text=pathlib.Path(self.pdf).name)
-        self.title(f'ungrave: {pathlib.Path(self.pdf).name}')
-        self.first.set('')
-        self.last.set('')
+        self.name.setText(pathlib.Path(self.pdf).name)
+        self.name.setToolTip(self.pdf)
+        self.setWindowTitle(f'ungrave: {pathlib.Path(self.pdf).name}')
+        self.first.clear()
+        self.last.clear()
         self.clear_result()
         self.clear_glyphs()
-        for b in (self.convert_btn, self.survey_btn):
-            b.configure(state='normal')
+        self.convert_btn.setEnabled(True)
+        self.survey_btn.setEnabled(True)
         self.convert()
 
     def pages(self):
         """(first, last) from the page fields, None for empty ones; ValueError if not numbers."""
-        a, b = self.first.get().strip(), self.last.get().strip()
+        a, b = self.first.text().strip(), self.last.text().strip()
         first = int(a) if a else None
         last = int(b) if b else (first if a and not b else None)
         return first, last
@@ -263,11 +402,12 @@ class App(tk.Tk):
         if self.proof is not None:
             self.proof.close()
         self.proof = None
-        self.wtree.delete(*self.wtree.get_children())
-        self.canvas.delete('all')
-        self.pagelabel.configure(text='')
+        self.wtree.clear()
+        self.view.scene().clear()
+        self.view.item = None
+        self.pagelabel.setText('')
         for b in (self.save_btn, self.saveproof_btn, self.open_btn):
-            b.configure(state='disabled')
+            b.setEnabled(False)
 
     # ---------- converting ----------
 
@@ -277,15 +417,15 @@ class App(tk.Tk):
         try:
             first, last = self.pages()
         except ValueError:
-            messagebox.showerror('ungrave', 'Pages: numbers, e.g. 1 to 3 (empty: all).')
+            QMessageBox.warning(self, 'ungrave', 'Pages: numbers, e.g. 1 to 3 (empty: all).')
             return
         self.clear_result()
         self.runs += 1
         d = pathlib.Path(self.tmp.name)
-        src = self.source.get()
+        src = self.source.currentText()
         self.job = A.Job(pdf=self.pdf, dst=str(d / f'result{self.runs}.musicxml'),
                          proof=str(d / f'proof{self.runs}.pdf'), first=first, last=last,
-                         source=None if src == 'auto' else src, breaks=not self.nobreaks.get())
+                         source=None if src == 'auto' else src, breaks=not self.nobreaks.isChecked())
         self.busy(True, 'Converting...')
 
     def cancel(self):
@@ -294,14 +434,11 @@ class App(tk.Tk):
 
     def busy(self, on, text=None):
         for b in (self.convert_btn, self.again_btn):
-            b.configure(state='disabled' if on else ('normal' if self.pdf else 'disabled'))
-        self.cancel_btn.configure(state='normal' if on and self.job is not None else 'disabled')
-        if on:
-            self.progress.start(12)
-        else:
-            self.progress.stop()
+            b.setEnabled(not on and bool(self.pdf))
+        self.cancel_btn.setEnabled(on and self.job is not None)
+        self.progress.setVisible(on)
         if text:
-            self.status.set(text)
+            self.status(text)
 
     def poll(self):
         if self.job is not None:
@@ -317,23 +454,26 @@ class App(tk.Tk):
                 if kind == 'session':
                     self.surveyed(*value)
                 elif kind == 'error':
-                    self.busy(False, value)
-                    self.ginfo.configure(text=value)
+                    self.survey_btn.setEnabled(True)
+                    self.status(value)
+                    self.ginfo.setText(value)
         except queue.Empty:
             pass
-        self.after(100, self.poll)
 
     def converted(self, res, args):
         self.result = res
         if not res['ok']:
             if res.get('unsupported'):
                 self.show_diagnosis(res)
-                self.status.set('This PDF could not be read: see the Diagnosis tab.')
+                self.status('This PDF could not be read: see the Diagnosis tab.')
             else:
-                self.status.set(f"The conversion failed: {res['error'].splitlines()[0]}")
+                self.status(f"The conversion failed: {res['error'].splitlines()[0]}")
                 if res['error'] != 'cancelled':
-                    messagebox.showerror('ungrave', res['error'] + ('\n\n' + res['trace'][-1500:]
-                                                                    if res.get('trace') else ''))
+                    box = QMessageBox(QMessageBox.Critical, 'ungrave', 'The conversion failed.', parent=self)
+                    box.setInformativeText(res['error'][:600])
+                    if res.get('trace'):
+                        box.setDetailedText(res['trace'])
+                    box.exec()
             return
         import pymupdf
         self.xml = args['dst']
@@ -344,22 +484,22 @@ class App(tk.Tk):
             if w['text'].startswith('header:'):
                 continue
             n += 1
-            page = w['places'][0][0] if w['places'] else ''
-            self.wtree.insert('', 'end', iid=str(i), values=(page, w['text']))
+            item = QTreeWidgetItem([str(w['places'][0][0]) if w['places'] else '', w['text']])
+            item.setData(0, Qt.UserRole, i)
+            item.setToolTip(1, w['text'])
+            self.wtree.addTopLevelItem(item)
         for b in (self.save_btn, self.saveproof_btn, self.open_btn):
-            b.configure(state='normal')
+            b.setEnabled(True)
         self.page = 0
         self.render()
-        self.tabs.select(0)
+        self.tabs.setCurrentIndex(0)
         msg = f"Converted: {len(self.proof)} page(s), {n} warning(s)."
         if res['unknown']:
             msg += f" {len(res['unknown'])} kind(s) of glyph not read: see the Glyphs tab."
             self.survey(show=False)
-        self.status.set(msg)
+        self.status(msg)
 
     def show_diagnosis(self, res):
-        self.diagtext.configure(state='normal')
-        self.diagtext.delete('1.0', 'end')
         step = res.get('step')
         why = {
             'rasterized': 'The music is an image (a scan, or a PDF printed as pictures): ungrave reads only the '
@@ -367,39 +507,32 @@ class App(tk.Tk):
             'reencoded': 'Its music font was renumbered when the PDF was made (codes in order of use): the same '
                          'character means another symbol in each PDF, so it cannot be taught once for all.',
         }.get(step, '')
-        self.diagtext.insert('1.0', res['error'] + '\n\n' + (why + '\n\n' if why else '') + (res.get('diagnosis') or ''))
-        self.diagtext.configure(state='disabled')
-        if step in TEACHABLE:
-            self.teach_btn.pack(pady=PAD)
-        else:
-            self.teach_btn.pack_forget()
-        self.tabs.select(2)
+        self.diagtext.setPlainText(res['error'] + '\n\n' + (why + '\n\n' if why else '') + (res.get('diagnosis') or ''))
+        self.teach_btn.setVisible(step in TEACHABLE)
+        self.tabs.setCurrentIndex(2)
 
     def save(self):
         from .. import ours
         from ..common import read_musicxml, save_musicxml
-        stem = pathlib.Path(self.pdf).stem
-        p = filedialog.asksaveasfilename(title='Save the MusicXML', initialdir=str(pathlib.Path(self.pdf).parent),
-                                         initialfile=stem + '.mxl', defaultextension='.mxl',
-                                         filetypes=[('Compressed MusicXML', '*.mxl'), ('MusicXML', '*.musicxml')])
+        start = str(pathlib.Path(self.pdf).with_suffix('.mxl'))
+        p, _ = QFileDialog.getSaveFileName(self, 'Save the MusicXML', start,
+                                           'Compressed MusicXML (*.mxl);;MusicXML (*.musicxml)')
         if not p:
             return
-        if pathlib.Path(p).exists() and not ours(p) and not messagebox.askyesno(
-                'ungrave', f'{pathlib.Path(p).name} exists and was not written by ungrave (perhaps the MusicXML '
-                           'exported with the PDF). Replace it?', icon='warning'):
+        if pathlib.Path(p).exists() and not ours(p) and QMessageBox.question(
+                self, 'ungrave', f'{pathlib.Path(p).name} exists and was not written by ungrave (perhaps the '
+                                 'MusicXML exported with the PDF). Replace it?') != QMessageBox.Yes:
             return
         save_musicxml(p, read_musicxml(self.xml))
-        self.status.set(f'Wrote {p}')
+        self.status(f'Wrote {p}')
 
     def save_proof(self):
         import shutil
-        stem = pathlib.Path(self.pdf).stem
-        p = filedialog.asksaveasfilename(title='Save the proof PDF', initialdir=str(pathlib.Path(self.pdf).parent),
-                                         initialfile=stem + '.proof.pdf', defaultextension='.pdf',
-                                         filetypes=[('PDF', '*.pdf')])
+        start = str(pathlib.Path(self.pdf).with_suffix('.proof.pdf'))
+        p, _ = QFileDialog.getSaveFileName(self, 'Save the proof PDF', start, 'PDF (*.pdf)')
         if p:
             shutil.copyfile(self.proof.name, p)
-            self.status.set(f'Wrote {p}')
+            self.status(f'Wrote {p}')
 
     def open_result(self):
         from ..common import read_musicxml, save_musicxml
@@ -408,7 +541,7 @@ class App(tk.Tk):
         try:
             A.open_path(p)
         except OSError as e:
-            messagebox.showerror('ungrave', f'No program opens {p.name}: {e}')
+            QMessageBox.warning(self, 'ungrave', f'No program opens {p.name}: {e}')
 
     # ---------- the proof ----------
 
@@ -421,70 +554,57 @@ class App(tk.Tk):
     def set_zoom(self, f):
         if self.proof is None:
             return
-        self.zoom = None if f is None else (self.zoom or self.fit()) * f
+        self.zoom = None if f is None else min(8.0, max(0.2, (self.zoom or self.fit()) * f))
         self.render()
 
     def fit(self):
-        return max(0.2, (self.canvas.winfo_width() - 4) / self.proof[self.page].rect.width)
+        return max(0.2, (self.view.viewport().width() - 4) / self.proof[self.page].rect.width)
 
     def render(self):
         if self.proof is None:
             return
-        page = self.proof[self.page]
         z = self.zoom or self.fit()
-        self.img = tk.PhotoImage(data=A.png_data(page, z))
-        self.canvas.delete('all')
-        self.canvas.create_image(0, 0, image=self.img, anchor='nw')
-        self.canvas.configure(scrollregion=(0, 0, self.img.width(), self.img.height()))
-        self.pagelabel.configure(text=f'page {self.page + self.first_page} '
-                                      f'({self.page + 1}/{len(self.proof)})')
-        self.shown_zoom = z
+        dpr = self.devicePixelRatioF()
+        self.view.show_png(A.png_bytes(self.proof[self.page], z * dpr), z, dpr)
+        self.pagelabel.setText(f'page {self.page + self.first_page}  ({self.page + 1}/{len(self.proof)})')
 
-    def show_warning(self, _=None):
-        sel = self.wtree.selection()
-        if not sel or self.proof is None:
+    def show_warning(self):
+        items = self.wtree.selectedItems()
+        if not items or self.proof is None:
             return
-        w = self.result['warnings'][int(sel[0])]
-        self.status.set(w['text'])
+        w = self.result['warnings'][items[0].data(0, Qt.UserRole)]
+        self.status(w['text'])
         if not w['places']:
             return
         pg, box = w['places'][0]
         if pg - self.first_page != self.page:
             self.goto(pg - self.first_page)
-        z = self.shown_zoom
-        x0, y0, x1, y1 = box
-        self.canvas.delete('flash')
-        self.canvas.create_rectangle(x0 * z - 6, y0 * z - 8, x1 * z + 6, y1 * z + 8, outline='#ff8c00', width=3,
-                                     tags='flash')
-        h, w_ = max(1, self.img.height()), max(1, self.img.width())
-        self.canvas.yview_moveto(max(0, (y0 * z - 60) / h))
-        self.canvas.xview_moveto(max(0, (x0 * z - 60) / w_))
+        self.view.flash(box)
 
-    def click_page(self, e):
+    def click_page(self, x, y):
         """Select the warning marked where the page was clicked."""
         if self.proof is None:
             return
-        z = self.shown_zoom
-        x, y = self.canvas.canvasx(e.x) / z, self.canvas.canvasy(e.y) / z
         pg = self.page + self.first_page
-        for i, w in enumerate(self.result['warnings']):
-            for p, (x0, y0, x1, y1) in w['places']:
-                if p == pg and x0 - 3 <= x <= x1 + 3 and y0 - 6 <= y <= y1 + 6:
-                    self.wtree.selection_set(str(i))
-                    self.wtree.see(str(i))
-                    return
+        for k in range(self.wtree.topLevelItemCount()):
+            item = self.wtree.topLevelItem(k)
+            w = self.result['warnings'][item.data(0, Qt.UserRole)]
+            if any(p == pg and x0 - 3 <= x <= x1 + 3 and y0 - 6 <= y <= y1 + 6 for p, (x0, y0, x1, y1) in w['places']):
+                self.wtree.setCurrentItem(item)
+                self.wtree.scrollToItem(item)
+                return
 
     # ---------- glyphs ----------
 
     def clear_glyphs(self):
         self.session = None
         self.chars, self.state, self.crops = [], {}, {}
-        self.gtree.delete(*self.gtree.get_children())
-        self.fontbox.pack_forget()
-        self.detail.configure(text='')
-        self.crop.configure(image='')
-        self.namebox.pack_forget()
-        self.again_btn.configure(state='disabled')
+        self.gtree.clear()
+        self.fontbox.setVisible(False)
+        self.detail.setText('')
+        self.crop.clear()
+        self.namebox.setVisible(False)
+        self.again_btn.setEnabled(False)
 
     def survey(self, show=True):
         if not self.pdf:
@@ -494,11 +614,11 @@ class App(tk.Tk):
         except ValueError:
             first = last = None
         pages = range(first, (last or first) + 1) if first else None
-        src = self.source.get()
+        src = self.source.currentText()
         pdf = self.pdf
         self.clear_glyphs()
-        self.ginfo.configure(text='Looking at the glyphs of every font (this takes a few seconds)...')
-        self.survey_btn.configure(state='disabled')
+        self.ginfo.setText('Looking at the glyphs of every font (this takes a few seconds)...')
+        self.survey_btn.setEnabled(False)
 
         def work():
             from ..glyphs import prepare
@@ -509,54 +629,58 @@ class App(tk.Tk):
         threading.Thread(target=work, daemon=True).start()
 
     def surveyed(self, s, show=True):
-        self.survey_btn.configure(state='normal')
-        self.again_btn.configure(state='normal' if self.pdf else 'disabled')
+        self.survey_btn.setEnabled(True)
+        self.again_btn.setEnabled(bool(self.pdf) and self.job is None)
         self.session = s
         if s.path is None:
-            self.ginfo.configure(text="These glyph tables can't be changed here (Encore's are in its module), or no "
-                                      "music font was found." + (f" Diagnosis: {s.dg.step}." if s.dg else ''))
+            self.ginfo.setText("These glyph tables can't be changed here (Encore's are in its module), or no music "
+                               "font was found." + (f" Diagnosis: {s.dg.step}." if s.dg else ''))
             return
         self.chars = s.todo()
         if s.font_new:
-            self.fontname.configure(text=f"{s.dg.font}: recognised by this name;")
-            self.encoding.set(s.settings.get('encoding', ''))
-            if 'encoding' in s.settings:
-                self.encbox.pack(side='left', padx=PAD * 3)
-            else:
-                self.encbox.pack_forget()
-            self.program.set(s.settings.get('program', 'generic'))
-            self.fontbox.pack(fill='x', padx=PAD, pady=PAD, before=self.pane)
+            self.fontname.setText(f"<b>{s.dg.font}</b>: recognised by this name;")
+            enc = s.settings.get('encoding')
+            self.encbox.setVisible(enc is not None)
+            for b in self.encoding.buttons():
+                b.setChecked(b.property('value') == enc)
+            self.program.setCurrentText(s.settings.get('program', 'generic'))
+            self.fontbox.setVisible(True)
         doubts = {c.decoded for c, _, _ in s.doubts}
         for i, c in enumerate(self.chars):
             g = c.guess
-            self.gtree.insert('', 'end', iid=str(i), values=(
-                c.label, c.count, '' if not g else f"{g[0]} {A.value_label(g[0], g[1])}".strip(),
-                'in doubt' if c.decoded in doubts else ''))
+            item = QTreeWidgetItem([c.label, str(c.count),
+                                    '' if not g else f"{g[0]} {A.value_label(g[0], g[1])}".strip(),
+                                    'in doubt' if c.decoded in doubts else ''])
+            item.setData(0, Qt.UserRole, i)
+            self.gtree.addTopLevelItem(item)
         n = len(self.chars)
-        self.ginfo.configure(text=(f"{n} character(s) to define, most frequent first" if n else
-                                   "Nothing to define: every glyph of the music fonts is read")
-                             + f". Answers go to {s.path} (your own glyph data, read over ungrave's)."
-                             + (" First make the font a family (above)." if s.font_new else '')
-                             + " Then: Convert again.")
+        self.ginfo.setText((f"<b>{n} character(s) to define</b>, most frequent first" if n else
+                            "Nothing to define: every glyph of the music fonts is read")
+                           + f". Answers go to <code>{s.path}</code> (your own glyph data, read over ungrave's)."
+                           + (" First make the font a family (above)." if s.font_new else '')
+                           + " Then: <i>Convert again</i>.")
         if show:
-            self.tabs.select(1)
+            self.tabs.setCurrentIndex(1)
         if n:
-            self.gtree.selection_set('0')
-            self.gtree.focus('0')
+            self.gtree.setCurrentItem(self.gtree.topLevelItem(0))
 
     def make_family(self):
         s = self.session
-        settings = dict(s.settings, program=self.program.get())
+        settings = dict(s.settings, program=self.program.currentText())
         if 'encoding' in settings:
-            settings['encoding'] = self.encoding.get()
+            b = self.encoding.checkedButton()
+            settings['encoding'] = b.property('value') if b else settings['encoding']
         s.write_font(settings)
         s.font_new = False
-        self.fontbox.pack_forget()
-        self.gmsg.configure(text=f'{s.path.stem} is now a font family: ungrave recognises {s.dg.font} by name.')
+        self.fontbox.setVisible(False)
+        self.gmsg.setText(f'{s.path.stem} is now a font family: ungrave recognises {s.dg.font} by name.')
 
     def current(self):
-        sel = self.gtree.selection()
-        return (int(sel[0]), self.chars[int(sel[0])]) if sel else (None, None)
+        item = self.gtree.currentItem()
+        if item is None:
+            return None, None
+        i = item.data(0, Qt.UserRole)
+        return i, self.chars[i]
 
     def show_char(self):
         i, c = self.current()
@@ -565,40 +689,35 @@ class App(tk.Tk):
         from ..glyphs import writable
         s = self.session
         o = c.occ[0]
-        lines = [f"{c.label}   {c.count} times, font {c.font}, first on page {o.page}"]
+        lines = [f"<b>{c.label}</b> &nbsp; {c.count} times, font {c.font}, first on page {o.page}"]
         if c.name:
             lines.append(f"glyph name: {c.name}")
         if c.smufl:
             lines.append(f"SMuFL: {c.smufl[0]} ({c.smufl[1]})")
         lines.append(f"drawn: {c.hint_text() or 'no staff nearby'}" + (f"; {c.ink_text()}" if c.ink_text() else ''))
         if c.role:
-            lines.append(f"read now as: {c.role[0]} {A.value_label(c.role[0], c.role[1])}  (in doubt)")
+            lines.append(f"read now as: {c.role[0]} {A.value_label(c.role[0], c.role[1])} &nbsp;(in doubt)")
         if c.guess:
-            lines.append(f"guess: {c.guess[0]} {A.value_label(c.guess[0], c.guess[1])}  ({c.guess[2]})")
-        self.detail.configure(text='\n'.join(lines))
+            lines.append(f"guess: <b>{c.guess[0]} {A.value_label(c.guess[0], c.guess[1])}</b> &nbsp;({c.guess[2]})")
+        self.detail.setText('<br>'.join(lines))
         self.show_crop(i, c)
-        self.gmsg.configure(text='')
+        self.gmsg.setText('')
         named = s.names_path is not None and c.decoded.startswith('<') and c.decoded.endswith('>')
         if named:
             from ..fonts import names
             self.cands = names.smufl_candidates(c.decoded[1:-1])
-            self.names.delete(0, 'end')
-            for sn, _, d in self.cands:
-                self.names.insert('end', f"{sn}  ({d})")
+            self.names.clear()
+            self.names.addItems([f"{sn}  ({d})" for sn, _, d in self.cands])
             if self.cands:
-                self.names.selection_set(0)
-            self.namebox.pack(fill='x', padx=PAD, pady=PAD, before=self.answer)
-        else:
-            self.namebox.pack_forget()
-        ok = writable(c) and not named
-        self.save_char_btn.configure(state='normal' if ok else 'disabled')
+                self.names.setCurrentRow(0)
+        self.namebox.setVisible(named)
+        self.save_char_btn.setEnabled(writable(c) and not named)
         if not writable(c) and not named:
             from ..glyphs import Survey, snippet
             line = snippet(Survey(c.font, file=str(s.path), backend=s.sv.backend), [c]).strip()
-            self.gmsg.configure(text=f"Can't be recorded here; to add by hand: {line}")
+            self.gmsg.setText(f"Can't be recorded here; to add by hand: {line}")
         g = c.guess
-        self.role.set(g[0] if g else '')
-        self.role_changed(g[1] if g else None)
+        self.set_role(g[0] if g else None, g[1] if g else None)
 
     def show_crop(self, i, c):
         if i not in self.crops:
@@ -607,52 +726,74 @@ class App(tk.Tk):
             p = pathlib.Path(self.tmp.name) / f'glyph{self.runs}-{i}.pdf'
             context_sheet(self.session.sv, str(p), [c])
             doc = pymupdf.open(p)
-            self.crops[i] = tk.PhotoImage(data=A.png_data(doc[0], 1.25, pymupdf.Rect(15, 22, 800, 114)))
+            dpr = self.devicePixelRatioF()
+            self.crops[i] = (A.png_bytes(doc[0], 1.4 * dpr, pymupdf.Rect(15, 22, 800, 114)), dpr)
             doc.close()
-        self.crop.configure(image=self.crops[i])
+        png, dpr = self.crops[i]
+        pix = QPixmap()
+        pix.loadFromData(QByteArray(png), 'PNG')
+        pix.setDevicePixelRatio(dpr)
+        self.crop.setPixmap(pix)
+
+    def role(self):
+        b = self.roles.checkedButton()
+        return b.property('value') if b else ''
+
+    def set_role(self, role, value=None):
+        """Check the role's button (none: clear them) and show the value."""
+        self.roles.setExclusive(False)
+        for b in self.roles.buttons():
+            b.setChecked(b.property('value') == role)
+        self.roles.setExclusive(True)
+        self.role_changed(value)
 
     def role_changed(self, value=None):
-        role = self.role.get()
+        role = self.role()
+        self.valuebox.clear()
         if not role:
-            self.valuebox.configure(values=[])
-            self.value.set('')
-            self.valuehelp.configure(text='')
+            self.valuebox.setEnabled(False)
+            self.valuehelp.setText('')
             return
         opts = A.value_options(role)
-        self.valuebox.configure(values=opts, state='disabled' if role == 'blank' else
-                                ('readonly' if role == 'symbol' else 'normal'))
-        self.value.set(A.value_label(role, value) if value is not None else (opts[0] if role == 'symbol' else ''))
-        self.valuehelp.configure(text=A.value_help(role))
+        self.valuebox.setEnabled(role != 'blank')
+        self.valuebox.setEditable(role not in ('symbol', 'blank'))
+        self.valuebox.addItems(opts)
+        text = A.value_label(role, value) if value is not None else (opts[0] if role == 'symbol' else '')
+        if self.valuebox.isEditable():
+            self.valuebox.lineEdit().setPlaceholderText('value')
+            self.valuebox.setCurrentText(text)
+        else:
+            self.valuebox.setCurrentIndex(max(0, self.valuebox.findText(text)))
+        self.valuehelp.setText(A.value_help(role))
 
     def mark(self, i, state):
         self.state[i] = state
-        vals = list(self.gtree.item(str(i), 'values'))
-        vals[3] = state
-        self.gtree.item(str(i), values=vals)
+        for k in range(self.gtree.topLevelItemCount()):
+            item = self.gtree.topLevelItem(k)
+            if item.data(0, Qt.UserRole) == i:
+                item.setText(3, state)
 
     def next_char(self, d):
         i, _ = self.current()
         j = (i or 0) + d
-        if 0 <= j < len(self.chars):
-            self.gtree.selection_set(str(j))
-            self.gtree.focus(str(j))
-            self.gtree.see(str(j))
+        if 0 <= j < self.gtree.topLevelItemCount():
+            self.gtree.setCurrentItem(self.gtree.topLevelItem(j))
 
     def save_char(self):
         i, c = self.current()
-        if c is None or str(self.save_char_btn.cget('state')) == 'disabled':
+        if c is None or not self.save_char_btn.isEnabled():
             return
         if self.session.font_new:
-            self.gmsg.configure(text='First make the font a family (above).')
+            self.gmsg.setText('First make the font a family (above).')
             return
-        role = self.role.get()
+        role = self.role()
         if not role:
-            self.gmsg.configure(text='Choose what it is.')
+            self.gmsg.setText('Choose what it is.')
             return
         try:
-            value = A.parse_value(role, self.value.get())
+            value = A.parse_value(role, self.valuebox.currentText())
         except ValueError as e:
-            self.gmsg.configure(text=str(e))
+            self.gmsg.setText(str(e))
             return
         self.session.record(c, role, value)
         self.mark(i, f"{role} {A.value_label(role, value)}".strip())
@@ -660,7 +801,7 @@ class App(tk.Tk):
 
     def later_char(self):
         i, c = self.current()
-        if c is None or not self.save_char_btn.instate(['!disabled']):
+        if c is None or not self.save_char_btn.isEnabled():
             return
         self.session.later(c)
         self.mark(i, 'later')
@@ -668,11 +809,11 @@ class App(tk.Tk):
 
     def use_name(self):
         i, c = self.current()
-        sel = self.names.curselection()
-        if c is None or not sel:
+        row = self.names.currentRow()
+        if c is None or row < 0:
             return
-        c = self.chars[i] = self.session.name(c, self.cands[sel[0]][1])
-        self.mark(i, f"= {self.cands[sel[0]][0]}")
+        c = self.chars[i] = self.session.name(c, self.cands[row][1])
+        self.mark(i, f"= {self.cands[row][0]}")
         if c.role:
             self.next_char(1)
         else:
@@ -683,14 +824,17 @@ class App(tk.Tk):
 
     # ---------- closing ----------
 
-    def close(self):
+    def closeEvent(self, e):
         self.cancel()
-        self.settings.update(geometry=self.geometry(), source=self.source.get(), no_breaks=self.nobreaks.get())
+        self.timer.stop()
+        self.settings.update(qt_geometry=bytes(self.saveGeometry().toHex()).decode(), source=self.source.currentText(),
+                             no_breaks=self.nobreaks.isChecked())
+        self.settings.pop('geometry', None)
         A.save_settings(self.settings)
         if self.proof is not None:
             self.proof.close()
-        self.destroy()
         try:
             self.tmp.cleanup()
         except OSError:
             pass
+        super().closeEvent(e)

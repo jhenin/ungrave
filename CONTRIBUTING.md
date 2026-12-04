@@ -93,8 +93,9 @@ Each source program has its own backend, because every program draws slightly di
 - `glyphs.py` (`ungrave-glyphs`) and `proof.py` (`--proof`): tools around the conversion, not part of it.
   `glyphs.prepare` gives a `Session` (the survey or diagnosis of a PDF, the characters to define, where the
   answers go, and the actions that write them), shared by the command line and the window.
-- `gui/` (`ungrave-gui`, Tkinter): `app.py` (settings, the conversion `Job`, the glyph panel's values: no display
-  needed), `window.py` (the window), `worker.py` (one conversion in a process of its own: profiles are built when
+- `gui/` (`ungrave-gui`, Qt through PySide6, the `gui` extra; installed by `uv sync` for the tests): `app.py`
+  (settings, the conversion `Job`, the glyph panel's values: no display needed), `window.py` (the window; its test
+  runs on Qt's offscreen platform), `worker.py` (one conversion in a process of its own: profiles are built when
   the backends are imported, so new glyph data is only read by a new process; it also makes Cancel possible).
   The Check tab shows the proof PDF; warnings are placed with `proof.locate`.
 

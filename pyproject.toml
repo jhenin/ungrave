@@ -40,7 +40,10 @@ Issues = "https://github.com/jhenin/ungrave/issues"
 
 [dependency-groups]
 # test runner (installed by `uv sync`; with pip >= 25.1: `pip install --group dev`)
-dev = ["pytest>=9.2.0"]
+dev = [
+    "pyside6-essentials>=6.6",
+    "pytest>=9.2.0",
+]
 
 [project.scripts]
 ungrave = "ungrave.cli:main"
@@ -48,6 +51,11 @@ ungrave-glyphs = "ungrave.glyphs:main"
 
 [project.gui-scripts]
 ungrave-gui = "ungrave.gui.app:main"
+
+[project.optional-dependencies]
+gui = [
+    "pyside6-essentials>=6.6",
+]
 
 [tool.setuptools.dynamic]
 version = { attr = "ungrave.__version__" }

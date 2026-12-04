@@ -1,5 +1,5 @@
 """The graphical interface (`ungrave.gui`): its worker process, the glyph panel's values, and the window itself
-(skipped without a display or Tkinter)."""
+(Qt's offscreen platform: no display needed; skipped without PySide6)."""
 import os
 
 # (the user's own glyph data, read over the package's, must not change the results)
@@ -19,12 +19,11 @@ DOWLAND = HERE / "Dowland_lachrimae_antiquae_Flow_my_tears_a_5.pdf"
 R1918 = HERE / "1918wewillrememberthem.pdf"
 
 
-def has_display():
+def has_qt():
     try:
-        import tkinter
-        tkinter.Tk().destroy()
+        import PySide6.QtWidgets  # noqa: F401
         return True
-    except Exception:
+    except ImportError:
         return False
 
 
@@ -77,13 +76,16 @@ class TestWorker(unittest.TestCase):
         self.assertEqual(res["step"], "reencoded")
 
 
-@unittest.skipUnless(R1918.exists() and has_display(), "needs a display, Tkinter and the test score")
+@unittest.skipUnless(R1918.exists() and has_qt(), "needs PySide6 and the test score")
 class TestWindow(unittest.TestCase):
     def test_teach_and_convert_again(self):
         # convert, see the unknown glyph in the glyph panel, answer it, convert again: the glyph is read
         import shutil
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
         from ungrave.fonts import tables
         from ungrave.gui.window import App
+        qapp = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as tmp:
             d = str(pathlib.Path(tmp) / "fonts")  # (the window's settings go beside it, in tmp)
             # (the packaged tables without Capella's metronome glyph: one glyph to teach)
@@ -101,15 +103,15 @@ class TestWindow(unittest.TestCase):
                 def pump(cond, t=120):
                     t0 = time.time()
                     while not cond() and time.time() - t0 < t:
-                        app.update()
+                        qapp.processEvents()
                         time.sleep(0.05)
                 pump(lambda: app.job is None and app.result is not None and app.session is not None)
                 self.assertEqual(app.result["unknown"], ["U+00D8"])
                 self.assertEqual(len(app.chars), 1)
-                app.wtree.selection_set(app.wtree.get_children()[0])
-                app.update()
-                app.role.set("blank")
-                app.role_changed()
+                app.wtree.setCurrentItem(app.wtree.topLevelItem(0))  # (a warning: its place is shown)
+                qapp.processEvents()
+                self.assertIsNotNone(app.view.item)
+                app.set_role("blank")
                 app.save_char()
                 self.assertEqual(app.state, {0: "blank"})
                 self.assertIn('chars = ["Ø"]', (pathlib.Path(d) / "capella.toml").read_text(encoding="utf-8"))
