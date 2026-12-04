@@ -563,7 +563,8 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   `[note]` = [head, "up" | "down"] (`NOTES`). `parse_page` reads such a glyph as its family's notehead and adds a stem
   with the page's stems: 3.5 sp from the head's centre (the engraver's length, measured on the glyphs), at the head's
   right edge going up, its left edge going down. A character another staff role also claims is read as that (a family
-  `extends` another by adding meanings: capella3Regular's `°` is a breve rest, its `¢` blank). The survey's shape
+  `extends` another by adding meanings: capella3Regular's `°` is a breve rest, its half note stem down `¡`; the two
+  fonts draw the same glyphs, as their shape signatures showed). The survey's shape
   hints `stem up`/`stem down` (ink about a head wide, half a head beyond the origin on one side, a stem's length on
   the other: a flag doesn't reach past its origin) make the wizard guess it; SMuFL `noteQuarterUp`... too. The
   wizard's and the GUI's role menus have it (`ROLE_KEYS`, `CHOICES`). Not handled: flagged notes as one glyph.

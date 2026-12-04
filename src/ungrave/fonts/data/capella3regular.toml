@@ -14,6 +14,9 @@ TEXT_SYMBOL_MAP = {}  # (capella.toml maps a text "u" to its fermata "U": here "
 "ã" = "whole"
 "U" = "breve"  # |=| (capella.toml's "U" is a fermata; here the fermata is "u")
 
+[note]  # a note drawn as one glyph, head and stem: [head, stem] ("¢" black up, from capella)
+"¡" = ["half", "down"]  # (capella3's "°", here a breve rest)
+
 [rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
 "°" = 8
 "±" = 16
@@ -30,4 +33,4 @@ TEXT_SYMBOL_MAP = {}  # (capella.toml maps a text "u" to its fermata "U": here "
 "." = "dot"
 
 [blank]  # known glyphs with nothing to read
-chars = ["U+0020", "¢", "¡"]
+chars = ["U+0020"]

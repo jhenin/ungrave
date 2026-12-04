@@ -52,7 +52,7 @@ DOT_IN_BOX = [0.12, 0.035]  # the dot glyph's origin is at its note, the dot at 
 
 [time_symbol]  # [beats, beat type, symbol]: [4, 4, "common"]
 ";" = [2, 2, "cut"]
-":" = [2, 2, "cut"]  # (capella3: the cut C; capella3Regular's ":" is the common C)
+":" = [4, 4, "common"]  # (capella3, capella3Regular: the plain C; ";" is the cut C)
 
 [flag]  # number of beams it stands for: 1 eighth, 2 sixteenth...
 "Ê" = 1
