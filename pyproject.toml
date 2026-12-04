@@ -60,3 +60,4 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "ungrave.fonts" = ["data/*.toml", "data/*.json"]
+"ungrave.gui" = ["icon.svg"]

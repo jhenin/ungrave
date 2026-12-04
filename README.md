@@ -17,8 +17,12 @@ The PDF must come straight from the notation program (exported, or printed to a 
 
 ## Install
 
-With [uv](https://docs.astral.sh/uv/), one command opens ungrave, with nothing else to install (uv brings its own
-Python):
+**[Download ungrave](https://jhenin.github.io/ungrave/)** for Windows, macOS or Linux: an ordinary installer (Windows),
+disk image (macOS) or AppImage (Linux), with nothing else to install. The page also explains the warning your
+system shows the first time (the apps aren't signed yet).
+
+For users of Python tools: with [uv](https://docs.astral.sh/uv/), one command opens ungrave, with nothing else to
+install (uv brings its own Python):
 
 ```sh
 uvx ungrave

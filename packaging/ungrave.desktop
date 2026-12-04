@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ungrave
+GenericName=PDF score to MusicXML
+Comment=Convert vector PDF scores to MusicXML
+Exec=ungrave %f
+Icon=ungrave
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+MimeType=application/pdf;

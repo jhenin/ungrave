@@ -64,6 +64,23 @@ class TestValues(unittest.TestCase):
             self.assertTrue(app.value_help(role))
 
 
+class TestOutsideEnv(unittest.TestCase):
+    def test_frozen_app_paths_removed(self):
+        """A program opened from the frozen app (in an AppImage) gets the environment from before the app."""
+        from unittest import mock
+        from ungrave.gui import app
+        m = '/tmp/.mount_X'
+        i = m + '/usr/bin/_internal'
+        env = {'APPDIR': m, 'APPIMAGE': '/a/u.AppImage', 'ARGV0': 'u', 'OWD': '/w', 'HOME': '/h',
+               'LD_LIBRARY_PATH': i + ':/home/j/lib', 'LD_LIBRARY_PATH_ORIG': '/home/j/lib',
+               'QT_PLUGIN_PATH': i + '/PySide6/Qt/plugins', 'QML2_IMPORT_PATH': i + '/qml',
+               '_PYI_ARCHIVE_FILE': m + '/usr/bin/ungrave', 'XDG_DATA_DIRS': m + '/usr/share:/usr/share'}
+        self.assertEqual(app.outside_env(env), env)  # (not frozen: unchanged)
+        with mock.patch.object(sys, 'frozen', True, create=True), mock.patch.object(sys, '_MEIPASS', i, create=True):
+            self.assertEqual(app.outside_env(env), {'HOME': '/h', 'LD_LIBRARY_PATH': '/home/j/lib',
+                                                    'XDG_DATA_DIRS': '/usr/share'})
+
+
 class TestWorker(unittest.TestCase):
     def run_worker(self, **args):
         out = subprocess.run([sys.executable, "-m", "ungrave.gui.worker", json.dumps(args)], capture_output=True,

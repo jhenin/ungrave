@@ -18,6 +18,31 @@ pip install --group dev     # pytest
 From the source tree, `python -m ungrave` opens the window and `python -m ungrave.cli score.pdf` runs the
 converter (installed: `ungrave`, `ungrave-cli`).
 
+## Releasing
+
+1. Set the new version in `src/ungrave/__init__.py` (`__version__`) and commit.
+2. Tag and push: `git tag vX.Y.Z && git push origin master vX.Y.Z`.
+3. The `build` workflow (`.github/workflows/build.yml`) builds the apps with PyInstaller on Windows, macOS (Apple
+   Silicon and Intel) and Linux, tests each (a conversion with its proof, the window's conversion process, the
+   window opening), makes the Windows installer (Inno Setup), the disk images and the AppImage, attaches them to a
+   GitHub Release, and publishes the package to PyPI (trusted publishing: environment `pypi`).
+
+The apps' file names carry no version (`ungrave-windows.exe`, `ungrave-macos-arm64.dmg`, `ungrave-macos-intel.dmg`,
+`ungrave-linux.AppImage`), so that the download page (`docs/index.html`, GitHub Pages from `docs/`) links to
+`releases/latest/download/<name>` and needn't change. Run the workflow by hand (Actions > build > Run workflow) to
+try the builds without releasing: the files are then the run's artifacts.
+
+To build the app of your own system (`packaging/`):
+
+```sh
+uv run --with pyinstaller --with pillow pyinstaller packaging/ungrave.spec --noconfirm   # dist/ungrave/
+packaging/appimage.sh dist/ungrave ungrave-linux.AppImage path/to/appimagetool      # Linux
+```
+
+The app is two programs in one folder: `ungrave` (the window) and `ungrave-cli` (the command line, and the window's
+conversion process: `ungrave-cli --worker JSON`, since a Windows window program has no standard output).
+`ungrave --smoke` opens the window and closes it (a packaging test).
+
 ## Helper scripts
 
 - `ungrave-cli score.pdf --proof` (a user option, but the first thing to look at): `score.proof.pdf` shows each

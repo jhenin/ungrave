@@ -90,6 +90,15 @@ project. Output goes through music21. One backend per source program: `encore`, 
   `ungrave` (no suffix) is the window (`gui.app.main`; `python -m ungrave`): options given to it get a pointer to
   `ungrave-cli`. PySide6-Essentials is a regular dependency, so that `uvx ungrave` opens the window with nothing
   installed.
+- Distribution: `packaging/` (PyInstaller `ungrave.spec`: two programs in one folder, the window `ungrave` and the
+  console `ungrave-cli`, which in the frozen app also runs the window's worker (`--worker JSON`,
+  `gui.app.worker_command`: a Windows window program has no stdout); music21's corpus and PyMuPDF's layout left
+  out; `ungrave.iss` Inno Setup per-user installer with "Open with" for PDFs; `appimage.sh`; icon from
+  `gui/icon.svg`). `.github/workflows/build.yml`: on a `v*` tag (or by hand) builds and smoke-tests the apps on
+  Windows, macOS arm64/Intel and Linux (ubuntu-22.04), releases them under unversioned names
+  (`releases/latest/download/ungrave-windows.exe`...), and publishes to PyPI (trusted publishing). `docs/index.html`
+  is the download page (GitHub Pages from `docs/`; OS detection, first-launch steps for the unsigned apps).
+  `ungrave --smoke` opens and closes the window; the macOS file-open event is handled in `gui.app.main`.
 - `src/ungrave/gui/` (`ungrave`, Qt via PySide6-Essentials, a dependency;
   Tk was dropped: uv's python-build-standalone Tk has no Xft, so its text is not anti-aliased on Linux): `app.py` (settings in `gui.json` beside the
   user data, `Job` = `worker.py` run as `python -m ungrave.gui.worker` in a new process: backend profiles are built

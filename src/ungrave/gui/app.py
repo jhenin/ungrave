@@ -42,18 +42,57 @@ def save_settings(d):
         pass  # (settings are a convenience)
 
 
+def outside_env(env=None):
+    """The environment for another program (a notation program opened on the result). A frozen app (PyInstaller,
+    in an AppImage) points library and Qt paths at its own folder, so another Qt program would load our Qt
+    libraries (MuseScore's AppImage failed so): PyInstaller keeps the original value of a variable it changes as
+    `NAME_ORIG`; entries inside the app (its folder, the AppImage's mount) are removed from the others, and the
+    AppImage's own variables dropped."""
+    env = dict(os.environ if env is None else env)
+    if not getattr(sys, 'frozen', False):
+        return env
+    roots = [getattr(sys, '_MEIPASS', None) or os.path.dirname(sys.executable)]
+    appdir = env.get('APPDIR')
+    if appdir and roots[0].startswith(appdir):  # (run from our AppImage)
+        roots.append(appdir)
+        for k in ('APPDIR', 'APPIMAGE', 'ARGV0', 'OWD'):
+            env.pop(k, None)
+    for k in [k for k in env if k.endswith('_ORIG')]:
+        env[k[:-5]] = env.pop(k)
+    for k in [k for k in env if k.startswith('_PYI_')]:
+        del env[k]
+    for k, v in list(env.items()):
+        if any(r in v for r in roots):
+            keep = [p for p in v.split(os.pathsep) if p and not any(p.startswith(r) for r in roots)]
+            if keep:
+                env[k] = os.pathsep.join(keep)
+            else:
+                del env[k]
+    return env
+
+
 def open_path(path):
     """Open a file with the system's default application."""
     path = str(path)
     if sys.platform == 'win32':
         os.startfile(path)  # noqa: (Windows only)
     elif sys.platform == 'darwin':
-        subprocess.Popen(['open', path])
+        subprocess.Popen(['open', path], env=outside_env())
     else:
-        subprocess.Popen(['xdg-open', path])
+        subprocess.Popen(['xdg-open', path], env=outside_env())
 
 
 # ---------- the conversion, in a process of its own ----------
+
+def worker_command():
+    """How to start `worker`: in a frozen app (PyInstaller, packaging/), `sys.executable` is the window itself; the
+    console program beside it, `ungrave-cli`, runs the worker when given `--worker` (a Windows window program
+    has no standard output to report through)."""
+    if getattr(sys, 'frozen', False):
+        exe = pathlib.Path(sys.executable).with_name('ungrave-cli' + ('.exe' if sys.platform == 'win32' else ''))
+        return [str(exe), '--worker']
+    return [sys.executable, '-m', 'ungrave.gui.worker']
+
 
 class Job:
     """A conversion run by `worker` in a new Python process (new glyph data is read there; it can be killed).
@@ -64,7 +103,7 @@ class Job:
         self.q = queue.Queue()
         self.cancelled = False
         flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-        self.proc = subprocess.Popen([sys.executable, '-m', 'ungrave.gui.worker', json.dumps(args)],
+        self.proc = subprocess.Popen(worker_command() + [json.dumps(args)],
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
                                      text=True, encoding='utf-8', errors='replace', creationflags=flags)
         threading.Thread(target=self._wait, daemon=True).start()
@@ -168,9 +207,22 @@ def png_bytes(page, zoom, clip=None):
     return pix.tobytes('png')
 
 
+def icon_path():
+    """The application's icon (SVG)."""
+    return pathlib.Path(__file__).with_name('icon.svg')
+
+
 def main(argv=None):
-    """`ungrave [score.pdf]`. Options (`--help`, `-o`...) are `ungrave-cli`'s: said, not run."""
+    """`ungrave [score.pdf]`. Options (`--help`, `-o`...) are `ungrave-cli`'s: said, not run. Also `--version`,
+    and `--smoke` (open the window and close it at once: a packaging test)."""
     argv = sys.argv[1:] if argv is None else argv
+    if argv == ['--version']:
+        from .. import __version__
+        print(f"ungrave {__version__}")
+        return 0
+    smoke = argv == ['--smoke']
+    if smoke:
+        argv = []
     if len(argv) > 1 or any(a.startswith('-') for a in argv):
         import shlex
         print(CLI_HINT.format(args=' '.join(shlex.quote(a) for a in argv)), file=sys.stderr)
@@ -180,11 +232,27 @@ def main(argv=None):
     except ImportError:
         print(QT_MISSING, file=sys.stderr)
         return 1
+    from PySide6.QtCore import QEvent, QObject, QTimer
+    from PySide6.QtGui import QIcon
     from .window import App
     qapp = QApplication.instance() or QApplication([sys.argv[0]])
     qapp.setApplicationName('ungrave')
+    qapp.setWindowIcon(QIcon(str(icon_path())))
     win = App(argv[0] if argv else None)
+
+    class FileOpen(QObject):
+        """macOS gives a file opened with the app (Finder's "Open with", a drop on its icon) as an event."""
+
+        def eventFilter(self, obj, ev):
+            if ev.type() == QEvent.FileOpen and ev.file():
+                win.open_pdf(ev.file())
+                return True
+            return False
+    opener = FileOpen()
+    qapp.installEventFilter(opener)
     win.show()
+    if smoke:
+        QTimer.singleShot(500, qapp.quit)
     return qapp.exec()
 
 

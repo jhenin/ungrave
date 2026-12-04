@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ungrave: PDF scores back to MusicXML</title>
+<meta name="description" content="Free program that turns PDF scores exported from notation programs back into MusicXML, on your own computer.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root { --blue: #1f4e8c; --ink: #1d2330; --muted: #5b6475; --line: #dfe4ec; --soft: #f4f6fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); }
+  main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  header { display: flex; align-items: center; gap: 1rem; }
+  header img { width: 72px; height: 72px; }
+  h1 { font-size: 2.2rem; margin: 0; letter-spacing: -0.01em; }
+  .tagline { margin: 0.2rem 0 0; color: var(--muted); font-size: 1.1rem; }
+  h2 { font-size: 1.35rem; margin: 2.6rem 0 0.6rem; }
+  h3 { font-size: 1.05rem; margin: 1.4rem 0 0.3rem; }
+  a { color: var(--blue); }
+  .download { margin: 2rem 0 0.5rem; padding: 1.5rem; background: var(--soft); border: 1px solid var(--line); border-radius: 14px; text-align: center; }
+  .button { display: inline-block; background: var(--blue); color: #fff; text-decoration: none; font-weight: 600; font-size: 1.15rem;
+            padding: 0.85rem 1.6rem; border-radius: 10px; }
+  .button:hover { background: #173d6f; }
+  .download small { display: block; margin-top: 0.7rem; color: var(--muted); }
+  .others { margin-top: 0.9rem; font-size: 0.95rem; }
+  .others a { margin: 0 0.4rem; white-space: nowrap; }
+  ol, ul { padding-left: 1.3rem; }
+  li { margin: 0.25rem 0; }
+  code { background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: 0.05rem 0.35rem; font-size: 0.92em; }
+  details { border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 1rem; margin: 0.6rem 0; }
+  details[open] { background: #fff; }
+  summary { cursor: pointer; font-weight: 600; }
+  .note { color: var(--muted); font-size: 0.95rem; }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <img src="icon.svg" alt="">
+  <div>
+    <h1>ungrave</h1>
+    <p class="tagline">Turns PDF scores back into editable music (MusicXML).</p>
+  </div>
+</header>
+
+<p>A score exported to PDF by a notation program still holds every note, as characters of a music font placed at
+exact positions. ungrave reads them back and writes a MusicXML file that MuseScore, Sibelius, Finale, Dorico and
+other notation programs open, so that you can edit, transpose or extract parts from a score you only have as a PDF.</p>
+
+<div class="download">
+  <a class="button" id="main-download" href="https://github.com/jhenin/ungrave/releases/latest">Download ungrave</a>
+  <small id="main-note">Free and open source. Windows, macOS and Linux.</small>
+  <div class="others" id="others">
+    <a href="https://github.com/jhenin/ungrave/releases/latest/download/ungrave-windows.exe">Windows</a>
+    <a href="https://github.com/jhenin/ungrave/releases/latest/download/ungrave-macos-arm64.dmg">Mac (Apple chip)</a>
+    <a href="https://github.com/jhenin/ungrave/releases/latest/download/ungrave-macos-intel.dmg">Mac (Intel)</a>
+    <a href="https://github.com/jhenin/ungrave/releases/latest/download/ungrave-linux.AppImage">Linux</a>
+  </div>
+</div>
+<p class="note">Everything happens on your computer: no account, no upload, no internet connection needed once installed.</p>
+
+<h2>Which PDFs work</h2>
+<ul>
+  <li>PDFs made by a notation program: <b>MuseScore, Sibelius, Finale, Capella, LilyPond, Encore</b>, and others
+    whose music font ungrave knows. Exported, or printed to a PDF printer.</li>
+  <li><b>Not scans or photos</b> of paper scores: those need music recognition (OMR) software instead.
+    ungrave tells you when a PDF is a picture.</li>
+  <li>Choral and early music, piano and chamber scores are well tested: voices, lyrics, ties and slurs, dynamics,
+    tuplets, figured bass. Grace notes, ottava lines, chord symbols, segno and coda are not read yet.</li>
+</ul>
+
+<h2>Installing</h2>
+<p>ungrave isn't signed with a paid developer certificate (yet), so your system warns you the first time.
+That is expected; here is how to get past it.</p>
+
+<details id="install-windows">
+  <summary>Windows</summary>
+  <ol>
+    <li>Run the downloaded <code>ungrave-windows.exe</code>.</li>
+    <li>If a blue window says <i>“Windows protected your PC”</i>: click <b>More info</b>, then <b>Run anyway</b>.</li>
+    <li>Follow the installer (no administrator rights needed). ungrave is then in the Start menu, and in
+      <i>Open with</i> when you right-click a PDF.</li>
+  </ol>
+</details>
+<details id="install-mac">
+  <summary>Mac</summary>
+  <ol>
+    <li>Open the downloaded <code>.dmg</code> and drag <b>ungrave</b> onto <b>Applications</b>.</li>
+    <li>Open ungrave from Applications. macOS says it can't check it: click <b>Done</b> (or OK).</li>
+    <li>Open <b>System Settings → Privacy &amp; Security</b>, scroll down to <i>“ungrave was blocked”</i> and click
+      <b>Open Anyway</b>, then confirm. You only do this once.</li>
+  </ol>
+  <p class="note">Which Mac do I have? Apple menu → About This Mac: “Chip: Apple M…” is an Apple chip;
+    “Processor: Intel…” is Intel.</p>
+</details>
+<details id="install-linux">
+  <summary>Linux</summary>
+  <ol>
+    <li>Make the downloaded file executable: in your file manager, <i>Properties → Permissions → Allow executing</i>,
+      or <code>chmod +x ungrave-linux.AppImage</code>.</li>
+    <li>Double-click it. Nothing is installed; keep the file wherever you like.</li>
+  </ol>
+</details>
+
+<h2>Using it</h2>
+<ol>
+  <li><b>Open a PDF</b>, or drop it on the window. It is converted at once.</li>
+  <li><b>Check the proof</b>: each page of the original beside the result as ungrave read it. Places it was unsure
+    about are listed and marked in red; click one to see it.</li>
+  <li><b>Open in notation program</b> opens the result in yours, or <b>Save MusicXML</b> keeps the file.</li>
+</ol>
+<p>When ungrave meets symbols it doesn't know, a bar under the buttons says so: <b>Teach them</b> shows each one in
+its place in the score with a guess; choose what it is, and convert again. Your answers are kept for next time.</p>
+
+<h2>Updates</h2>
+<p>ungrave doesn't update itself or check for updates. To get a newer version, download it again from this page and
+install it over the old one.</p>
+
+<h2>For the technically inclined</h2>
+<p>ungrave is a Python package. With <a href="https://docs.astral.sh/uv/">uv</a>, <code>uvx ungrave</code> runs the
+latest version with nothing to install, and <code>ungrave-cli score.pdf</code> converts from the command line
+(<code>pipx install ungrave</code> also works). In the downloaded apps the command line is <code>ungrave-cli</code>
+beside the program (on Linux: <code>ungrave-linux.AppImage cli score.pdf</code>). Source code, documentation and
+issue tracker: <a href="https://github.com/jhenin/ungrave">github.com/jhenin/ungrave</a>.</p>
+
+<footer>
+  ungrave is free software (GNU GPL v3 or later), by Jérôme Hénin.
+  Problems and suggestions: <a href="https://github.com/jhenin/ungrave/issues">GitHub issues</a>.
+</footer>
+</main>
+<script>
+// the big button downloads the file for the visitor's system (other systems' files are listed under it)
+(async function () {
+  const base = 'https://github.com/jhenin/ungrave/releases/latest/download/';
+  const ua = navigator.userAgent;
+  let os = /Windows/.test(ua) ? 'windows' : /Macintosh|Mac OS X/.test(ua) ? 'mac' : /Linux/.test(ua) && !/Android/.test(ua) ? 'linux' : null;
+  let arm = null;  // (Mac: Apple chip or Intel; the user agent says "Intel" on both)
+  if (os === 'mac' && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+    try { arm = (await navigator.userAgentData.getHighEntropyValues(['architecture'])).architecture === 'arm'; } catch (e) {}
+  }
+  if (os === 'mac' && arm === null) {
+    try {  // WebGL names the GPU: Apple's own on an Apple chip
+      const gl = document.createElement('canvas').getContext('webgl');
+      const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
+      if (/Apple M/.test(r)) arm = true;  // (Safari says "Apple GPU" on both)
+       else if (/Intel|AMD|Radeon/.test(r)) arm = false;
+    } catch (e) {}
+  }
+  const btn = document.getElementById('main-download'), note = document.getElementById('main-note');
+  const files = {windows: ['ungrave-windows.exe', 'for Windows', 'install-windows'],
+                 linux: ['ungrave-linux.AppImage', 'for Linux', 'install-linux'],
+                 macarm: ['ungrave-macos-arm64.dmg', 'for Mac (Apple chip)', 'install-mac'],
+                 macintel: ['ungrave-macos-intel.dmg', 'for Mac (Intel)', 'install-mac']};
+  const key = os === 'mac' ? (arm === false ? 'macintel' : arm ? 'macarm' : null) : os;
+  if (key) {
+    const [file, label, help] = files[key];
+    btn.href = base + file;
+    btn.textContent = 'Download ungrave ' + label;
+    document.getElementById(help).open = true;
+    note.textContent = 'Free and open source. Other systems below.';
+  } else if (os === 'mac') {
+    btn.href = base + files.macarm[0];
+    btn.textContent = 'Download ungrave for Mac (Apple chip)';
+    document.getElementById('install-mac').open = true;
+    note.textContent = 'Older Mac with an Intel processor? Take the Intel version below.';
+  }
+})();
+</script>
+</body>
+</html>
