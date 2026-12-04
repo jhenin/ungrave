@@ -263,7 +263,8 @@ lines, 2pt per diatonic step; tolerances fitted to it are written in units of u 
   The title, composer (right) and arranger ("Arr.:") come from the page-1 header.
 - Key changes mid-system: free-standing accidentals just after a barline. A key signature after the
   last barline of a system is a cautionary one; the empty "measure" it creates is skipped.
-- The final barline uses other glyphs; the staff end is used as the closing barline.
+- The final barline uses other glyphs (`”` segments down the system: its thick line); the staff end is used as the
+  closing barline, styled 'final' when they are there.
 
 ## MuseScore backend: how the PDF encodes music
 
@@ -306,7 +307,12 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
 - A time symbol (C, cut C) whose measures hold twice its usual length in every part through a run of measures
   means that length (cut C over a breve per measure: 4/2), judged per run (`common.measured_symbols`).
 - A hairpin ending on the system's closing barline (continued on the next system) ends in the last measure.
-- LilyPond 2.12 draws barlines as filled rectangles 0.84 pt wide: a tall narrow filled rectangle is a line.
+- LilyPond 2.12 draws barlines as filled rectangles 0.84 pt wide: a tall narrow filled rectangle is a line. So is
+  the thick line of a final barline (Capella 1.8 pt, LilyPond 2.9 pt: under 4 pt, over 5 times as tall), and a thick
+  bracket (it made the SATB bracket groups of two scores).
+- A font holding nothing but staff symbols of the profile in Unicode's private use area is a music font too
+  (`music_fonts`): MuseScore 3.6 sets breath marks and dynamics in Bravura, the rest in Leland (its dynamics had
+  been written as empty `<words>`). A text font never uses that area; LelandText mixes in '=' and digits.
 - Measured tremolos: strokes are short filled parallelograms centred on the stem (a beam, even a partial one,
   starts at its stem): counted as `Note.tremolo`, not beams, written as music21 `Tremolo` marks. A tuplet number
   at a single tremolo chord applies to it (six 16ths of tremolo in a beat: a dotted quarter in a 6:4 tuplet).
@@ -370,8 +376,9 @@ Seen: Sibelius 7.5 through a PostScript driver and Distiller (fonts named Opus, 
   (an `extra_fonts` music font, decoded per font) holds the rest dots (0xAA), the octave '8' of a clef
   as a separate glyph under it (0xDC, `CLEF8`), brace glyphs (0x7B; origin at the bottom of the lower
   staff, height = font size: `BRACE_HEIGHT`) and bracket ends. Dynamics are letters in the text font
-  OpusText. Glyph boxes are advance widths: an accidental's box ends where its notehead starts, and an
-  up stem stands up to 40% of the head width inside its box.
+  OpusText. OpusSpecial 0x65 is the small notehead of a voice's range (read as nothing). Glyph boxes are
+  advance widths: an accidental's box ends where its notehead starts, and an up stem stands up to 40% of
+  the head width inside its box.
 - Stems (0.42) are thinner than barlines (0.66). Staff lines: one stroked path of five lines per staff.
   Braces: filled shapes running exactly from the first staff's top line to the last staff's bottom line
   (a bracket's hooks reach beyond: that is how they are told apart), or brace glyphs.
@@ -533,8 +540,11 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   dynamics; other texts (con sord.) go to the staff below them. Our earlier data was mostly vocal (dynamics above).
 - Dashed lines continued across a system break: a line starting before its staff's first note, without text or
   with its text in parentheses ("(dim.)", MuseScore's continuation text), extends the part's previous line.
-- Fermatas over rests are read (the fermata goes to the rest under it when no note is). The footer is below the
-  music's lowest lyrics, dashed lines and dynamics (a "cresc." under the last staff is not a footer).
+- Fermatas over rests are read (the fermata goes to the rest under it when no note is); with neither, a fermata
+  within a staff space of a barline is that barline's (`sd['bar_fermatas']`, MusicXML `<barline><fermata>`, written
+  by `common.barline_fermatas`: music21 doesn't write a `Barline.pause`). Seen only on capella3Regular's final note
+  drawn as two breves around a double barline, in the staves where that line is read as a barline. The footer is
+  below the music's lowest lyrics, dashed lines and dynamics (a "cresc." under the last staff is not a footer).
 - Bracket ends (SMuFL U+E003/U+E004, `BRACKET_ENDS`) are known glyphs that join nothing: their boxes are
   line-height text boxes that reach a tightly packed next system (they had merged a page's systems).
 - Defaults for all profiles since they change no test score: `ITALIC_DYNAMICS` (an italic span spelling
@@ -610,6 +620,10 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
   `vector`; it also removed stray texts in other scores).
 - Incipits sit up to ~0.6 sp off their staff's height (`split_incipits` allows a staff space). The voices'
   ranges (ambitus: heads and accidentals before the opening clef) are dropped.
+- Neomensural notes (a modern edition's `noteheads.sM1neomensural` breve, `[ud][rl]M2neomensural` longa with its stem:
+  a final note) are read: `[names]` is looked up before the ancient-notation rule (`emmentaler.ANCIENT`), which still
+  drops mensural/petrucci glyphs (incipits). The longa is SMuFL `mensuralWhiteLonga` (U+E95D), notehead value
+  `longa` (16 quarters). Its missing note had made the last measure look empty, dropped with its final barline.
 - Musica ficta: an accidental centred above a note (higher than the chord's top head) is that note's only
   (`Note.ficta`: not carried through the measure). Written as an ordinary `<accidental>` (music21 doesn't
   write `<accidental-mark>`).

@@ -893,6 +893,16 @@ def writable(c):
     return len(c.decoded) == 1 and not re.match(r'^<.+>$|^§.$', c.decoded)
 
 
+def unwritable_why(c):
+    """Why the wizard can't record the character (`writable` is false), for the user."""
+    if re.match(r'^§.$', c.decoded):
+        return ("a character of Sibelius's OpusSpecial font: its byte is mapped onto a character of the Opus "
+                "tables in opus.toml's [special] section, which the wizard doesn't write")
+    if re.match(r'^<.+>$', c.decoded):
+        return "a glyph name no table maps: it goes in the [names] section of the font's tables"
+    return "a character the tables can't hold as one key"
+
+
 def entry(key, role, value, ok, why):
     """One [todo] line."""
     if role == 'blank':
@@ -1252,7 +1262,7 @@ ROLE_KEYS = [('n', 'notehead'), ('N', 'note'), ('r', 'rest'), ('a', 'accidental'
              ('t', 'time_digit'), ('T', 'time_symbol'), ('u', 'tuplet_digit'), ('x', 'articulation'),
              ('d', 'dynamic'), ('m', 'metronome_note'), ('s', 'symbol'), ('k', 'blank')]
 CHOICES = {
-    'notehead': [('black', 'black (filled)'), ('half', 'half (open)'), ('whole', 'whole'), ('breve', 'breve')],
+    'notehead': [('black', 'black (filled)'), ('half', 'half (open)'), ('whole', 'whole'), ('breve', 'breve'), ('longa', 'longa')],
     'note': [((h, w), f'{h}, stem {w}') for h in ('black', 'half') for w in ('up', 'down')],
     'rest': [(16, 'longa'), (8, 'breve'), (4, 'whole'), (2, 'half'), (1, 'quarter'), ('1/2', 'eighth'), ('1/4', '16th'),
              ('1/8', '32nd'), ('1/16', '64th')],
@@ -1391,7 +1401,7 @@ def wizard(chars, path, ask=input, say=print, sheet_pages=None, extends=None, he
                 continue
         if not writable(c):
             line = snippet(Survey(c.font, file=str(path), backend=backend), [c]).strip() or repr(c.decoded)
-            say(f"  can't be recorded here; add by hand:\n    {line}")
+            say(f"  can't be recorded here ({unwritable_why(c)}); add by hand:\n    {line}")
             res['by hand'].append(line)
             i += 1
             continue

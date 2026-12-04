@@ -181,6 +181,10 @@ def parse_page(page, pageno, log):
             bars = sysbars(system, cx)
             if not bars or bars[-1] < st.x1 - 20 * u:
                 bars.append(st.x1)  # closing barline drawn with another glyph (e.g. final double bar)
+            # the final barline: '”' segments (its thick line) down the system at the staff's end
+            barstyles = {bars[-1]: 'final'} if any(
+                g.c == '”' and abs(g.x - bars[-1]) < 8 * u and system[0].yb - 20 * u <= g.y <= system[-1].yb + 2 * u
+                for g in mus) else {}
             heads = [make_note(g, st) for g in gs if g.c in NOTEHEADS]
             first_head = min([h.x for h in heads] + [st.x1])
             # key signature: accidentals right after the clef, before time sig / first note
@@ -292,7 +296,8 @@ def parse_page(page, pageno, log):
             unknown = collections.Counter(g.c for g in gs if g.c not in KNOWN)
             for c, n in sorted(unknown.items()):
                 log(f"{where}: unknown glyph {c!r} (U+{ord(c):04X}) x{n} not read")
-            sysdata.append(dict(keychanges=keychanges, page=pageno, sysno=si + 1, staff=st, bars=bars, chords=chords,
+            sysdata.append(dict(keychanges=keychanges, page=pageno, sysno=si + 1, staff=st, bars=bars, barstyles=barstyles,
+                                chords=chords,
                                 rests=rests, times=times, dyn=dyns, glyphs=gs,
                                 label=" ".join(t['text'].strip() for t in sorted(labels.get(id(st), []), key=lambda t: t['y']))))
         sysdata[0]['groups'] = groups

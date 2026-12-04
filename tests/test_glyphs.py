@@ -689,6 +689,25 @@ class TestVectorRules(unittest.TestCase):
         parts = common.build([[staff((25, 75), [50, 100, 150]), staff((25, 75), [50, 100, 150])]], print, 2)
         self.assertEqual([len(ms) for ms in parts], [2, 2])
 
+    def test_barline_fermata(self):
+        # a fermata over a barline (no note or rest under it) is written in that barline, with its style
+        import types
+        from fractions import Fraction as F
+        from ungrave import common
+        st = types.SimpleNamespace(x0=0, x1=100, top=0, yb=16, key=0, clef='treble', clef_at=lambda x: 'treble')
+        sd = dict(staff=st, bars=[50, 100], chords=[], rests=[dict(x=x, y=8, dur=F(4), glyph='w') for x in (25, 75)],
+                  times=[(1, 4, 4)], hairpins=[], dyn=[], words=[], keychanges=[], page=1, sysno=1,
+                  barstyles={100: 'final'}, bar_fermatas={50: 'fermata', 100: 'fermata-below'})
+        sc = common.to_music21(common.build([[sd]], print, 1), 'T', print)
+        ms = list(sc.parts[0].getElementsByClass('Measure'))
+        self.assertEqual([(m.rightBarline.type, m.rightBarline.pause.type) for m in ms],
+                         [('regular', 'upright'), ('final', 'inverted')])
+        with tempfile.TemporaryDirectory() as d:
+            common.write_musicxml(sc, f"{d}/r.musicxml", {}, print)
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertEqual(len(re.findall(r'<barline location="right">\s*(?:<bar-style>[^<]*</bar-style>\s*)?'
+                                        r'<fermata type="(?:upright|inverted)"', xml)), 2)
+
 
 class TestNames(unittest.TestCase):
     """Glyph names no table maps: matched to SMuFL glyphs by name, recorded by the wizard."""

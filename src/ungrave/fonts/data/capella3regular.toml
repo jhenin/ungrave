@@ -8,7 +8,7 @@ program = "capella"
 music_fonts_by_heads = 0  # (capella.toml's 3: this font keeps its name; with "U" a notehead, any text font would qualify)
 TEXT_SYMBOL_MAP = {}  # (capella.toml maps a text "u" to its fermata "U": here "u" is the fermata, "U" a breve)
 
-[notehead]  # 'black', 'half', 'whole', 'breve'
+[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it)
 "å" = "black"
 "ä" = "half"
 "ã" = "whole"

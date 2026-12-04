@@ -239,9 +239,10 @@ def read_page(page, fnt):
             r = d["rect"]
             if kinds == {'re'} and len(d["items"]) == 1 and (
                     (min(r.width, r.height) < 0.8 and max(r.width, r.height) > 4 * min(r.width, r.height))
-                    or (r.width < 1.2 and r.height > 8 * r.width)):
+                    or (r.width < 1.2 and r.height > 8 * r.width) or (r.width < 4 and r.height > 5 * r.width)):
                 # a thin filled rectangle is a line (Capella stems and barlines; LilyPond 2.12's barlines,
-                # 0.84 pt: a tall narrow one is never a beam)
+                # 0.84 pt: a tall narrow one is never a beam; nor is the thick line of a final barline,
+                # Capella 1.8 pt, LilyPond 2.9 pt)
                 if r.height > r.width:
                     vl.append(((r.x0 + r.x1) / 2, r.y0, r.y1, r.width))
                 else:
@@ -386,6 +387,16 @@ def music_fonts(glyphs, fnt):
         # every font with noteheads is a music font (Capella: one subset font per staff size)
         heads = collections.Counter(g.font for g in glyphs if g.c in fnt.NOTEHEADS)
         out |= {f for f, n in heads.items() if n >= fnt.music_fonts_by_heads}
+    # a font holding nothing but staff symbols of the profile in Unicode's private use area (SMuFL): a music font too
+    # (MuseScore 3.6 sets its breath marks in Bravura, the rest in Leland); a text font never draws from that area,
+    # and LelandText's metronome notes come with their '=' and number
+    from .fonts import tables  # (here: the font modules import this one)
+    staff_chars = tables.known(fnt, tables.STAFF_ROLES)
+    by_font = collections.defaultdict(set)
+    for g in glyphs:
+        by_font[g.font].add(g.c)
+    out |= {f for f, cs in by_font.items()
+            if all(len(c) == 1 and 0xE000 <= ord(c) <= 0xF8FF and c in staff_chars for c in cs)}
     out.add(fnt.TEXT_SYMBOL_FONT)
     return out
 
@@ -1722,7 +1733,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
         if cand:
             min(cand, key=lambda ch: abs(ch[0].x + ch[0].w / 2 - gx))[0].artic.append(a)
         elif a.startswith('fermata'):
-            rest_fermatas.append((gx, a))  # over a rest (below, once rests are read), or a barline (not handled)
+            rest_fermatas.append((gx, a))  # over a rest (below, once rests are read), or a barline
     # rests
     rests = []
     for g in gs:
@@ -1732,11 +1743,17 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
             dots = len([d for d in gs if d.c == fnt.DOT and 0 < d.x - g.bbox[2] < 2 * sp and abs(d.y - g.y) < 1.5 * sp])
             rests.append(dict(x=g.x, y=g.y, dur=fnt.RESTS[g.c] * (2 - F(1, 2 ** dots)), glyph=g.c,
                               w=g.bbox[2] - g.bbox[0]))
-    # a fermata with no note under it: over the rest aligned with it
+    # a fermata with no note under it: over the rest aligned with it, else over the barline at its x (the
+    # measure's end, a pause at a phrase end: MusicXML <barline><fermata>)
+    bar_fermatas = {}
     for gx, a in rest_fermatas:
         cand = [r for r in rests if abs(r['x'] + r['w'] / 2 - gx) < 1.2 * sp]
         if cand:
             min(cand, key=lambda r: abs(r['x'] + r['w'] / 2 - gx))['fermata'] = a
+            continue
+        near_bars = [b for b in bars if abs(b - gx) < sp]
+        if near_bars:
+            bar_fermatas[min(near_bars, key=lambda b: abs(b - gx))] = a
     # unknown glyphs
     # (to read a new glyph, add it to its family's data file, fonts/data/*.toml: see `ungrave-glyphs`)
     from .fonts import tables  # (here: the font modules import this one)
@@ -1744,7 +1761,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
     unknown = collections.Counter((f"U+{ord(g.c):04X}" if len(g.c) == 1 else repr(g.c)) for g in gs if g.c not in known)
     for c, n in sorted(unknown.items()):
         log(f"{where}: unknown glyph {c} x{n} not read")
-    return dict(bars=bars, barstyles=barstyles, repeats=repeats, dotted=sorted(dotted), chords=chords, rests=rests, times=times, keychanges=keychanges,
+    return dict(bars=bars, barstyles=barstyles, bar_fermatas=bar_fermatas, repeats=repeats, dotted=sorted(dotted), chords=chords, rests=rests, times=times, keychanges=keychanges,
                 time_on_change=True)
 
 

@@ -6,7 +6,7 @@ encoding = "unicode"
 program = "generic"
 TIME_SYMBOL_DY = 1.0  # measured by ungrave-glyphs
 
-[notehead]  # 'black', 'half', 'whole', 'breve'
+[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it)
 "k" = "black"
 "j" = "half"
 "i" = "whole"

@@ -144,13 +144,14 @@ for a development install.)
 - Ties (per note within chords, across system breaks, between voices) and slurs
 - Lyrics with hyphenation and several verses
 - Dynamics, hairpins, articulations (accent, staccato, staccatissimo, tenuto, marcato), ornaments
-  (trills, mordents, turns), fermatas, breath marks, with their placement above or below the staff
+  (trills, mordents, turns), fermatas (over notes, rests or barlines), breath marks, with their placement above or
+  below the staff
 - Text expressions, dashed text lines ("rit. - - -"), rehearsal marks, metronome marks
 - Title, subtitle, composer, lyricist and arranger from the page-1 header
 - Repeat barlines and first/second endings (voltas)
 - Figured bass: the figures under a continuo staff, with their accidentals and slashed figures (6 with a stroke),
   written as MusicXML figured bass
-- Early-music editions: unmetered measures (senza misura), breves, incipits and the voices' ranges
+- Early-music editions: unmetered measures (senza misura), breves and longas, incipits and the voices' ranges
   (left out), musica ficta (accidentals printed above a note), barlines that don't cross the staves (short
   or tick barlines, Mensurstriche between the staves, dotted barlines), and C or cut-C time over measures of
   a breve (read as 4/2)

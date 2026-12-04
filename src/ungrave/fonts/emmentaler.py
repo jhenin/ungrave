@@ -52,9 +52,11 @@ def make_decode(doc):
         g = diffs.get(name, {}).get(ord(c)) or std.get(c, c)
         if not g.strip():
             return g
+        if g in NAMES:
+            return NAMES[g]  # (the neomensural notes a modern edition uses, a final longa, are read)
         if ANCIENT.search(g):
             return ''  # original notation shown by the editor (incipit, signs above the staff): not read
-        return NAMES.get(g, f'<{g}>')
+        return f'<{g}>'
     return decode
 
 

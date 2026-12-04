@@ -3,7 +3,7 @@
 
 extends = "maestro"
 
-[notehead]  # 'black', 'half', 'whole', 'breve'
+[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it)
 "›" = "breve"  # byte 0xDD
 
 [rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
@@ -45,6 +45,7 @@ extends = "maestro"
 "0xA1" = ""
 "0xA2" = ""
 "0xF2" = "▬"
+"0x65" = ""  # the small notehead of a voice's range (Sibelius, early music: before the first barline), not read
 "0x20" = ""
 "0x3C" = ""
 "0x3E" = ""

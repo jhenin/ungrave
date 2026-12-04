@@ -5,12 +5,13 @@
 encoding = "unicode"
 program = "musescore"
 
-[notehead]  # 'black', 'half', 'whole', 'breve'
+[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it)
 "U+E0A0" = "breve"  # noteheadDoubleWhole
 "U+E0A1" = "breve"  # noteheadDoubleWholeSquare
 "U+E0A2" = "whole"  # noteheadWhole
 "U+E0A3" = "half"  # noteheadHalf
 "U+E0A4" = "black"  # noteheadBlack
+"U+E95D" = "longa"  # mensuralWhiteLonga (LilyPond's neomensural longa, a final note)
 # other notehead shapes (x, diamond, triangle...: harmonics, whistled or spoken notes), read by their value
 "U+E0A6" = "breve"  # noteheadXDoubleWhole
 "U+E0A7" = "whole"  # noteheadXWhole

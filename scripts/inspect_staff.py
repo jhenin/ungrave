@@ -27,6 +27,8 @@ def main():
         skip = set(fnt.NOTEHEADS)
 
         def show(c):
+            if len(c) != 1:
+                return repr(c)  # '' (a glyph decoded to nothing) or a '<name>'
             return f"U+{ord(c):04X}" if ord(c) > 0x2FFF else c
     else:
         _, _, beams, _ = E.read_page(page)

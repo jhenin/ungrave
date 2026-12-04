@@ -141,7 +141,7 @@ def near(a, b, tol):
     return abs(a - b) <= tol
 
 
-BASE_DUR = {'breve': F(8), 'whole': F(4), 'half': F(2), 'black': F(1)}
+BASE_DUR = {'longa': F(16), 'breve': F(8), 'whole': F(4), 'half': F(2), 'black': F(1)}
 
 
 def set_beam_types(chords):
@@ -315,8 +315,8 @@ def build(systems_all, log, nparts=4):
     keychanges [(x, fifths)], dyn [(x, name[, placement])], words [(x, text[, kind])],
     hairpins [(kind, xl, xr[, placement[, text]])] (placement: 'above'/'below' the staff, None = reader's
     default; kind 'crescendo'/'diminuendo', or 'dashes' for a dashed line after `text`, e.g. "rit. - - -"),
-    page, sysno (from 1), and optionally `part` (part index, default: position in the system) and
-    `barstyles` {x: style}."""
+    page, sysno (from 1), and optionally `part` (part index, default: position in the system),
+    `barstyles` {x: style} and `bar_fermatas` {x: 'fermata' | 'fermata-below'} (a fermata over a barline)."""
     parts = [[] for _ in range(nparts)]
     curkey = [0] * nparts
     times = [None] * nparts  # current time signature of each part
@@ -389,6 +389,7 @@ def build(systems_all, log, nparts=4):
                 parts[pi].append(dict(hp_points=hpp, hp_kind=hpk, hp_cont=hpc, xa=a, xb=b, events=ev, time=show, key=curkey[pi],
                                       clef=st.clef_at(a), dyn=dyn, words=words, meter=time, newsys=(mi == 0),
                                       barstyle=sd.get('barstyles', {}).get(b),
+                                      bar_fermata=sd.get('bar_fermatas', {}).get(b),
                                       repeat_start='forward' in reps.get(a, ()), repeat_end='backward' in reps.get(b, ()),
                                       volta=volta,
                                       page=sd['page'], where=f"p{sd['page']} s{sd['sysno']}",
@@ -604,6 +605,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     figured = []  # figured bass of a note: [(offset in the note or None, figures)], written by write_musicxml
     ornaments = []  # (note, music21 ornament): added after the accidentals are made
     open_endings = set()  # (measure number, ending numbers) of endings without a hook at their end
+    bar_fermatas = []  # (part, measure number, fermata type) of fermatas over a measure's closing barline
     # an upbeat: the first measure is short in every part (and not empty) -> measure 0, implicit
     def first_len(ms):
         ev = ms[0]['events'] if ms else []
@@ -908,6 +910,12 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 M.rightBarline = bar.Barline(m['barstyle'])
             if m.get('repeat_end'):
                 M.rightBarline = bar.Repeat(direction='end')
+            if m.get('bar_fermata'):
+                if M.rightBarline is None:
+                    M.rightBarline = bar.Barline('regular')
+                M.rightBarline.pause = expressions.Fermata()
+                M.rightBarline.pause.type = 'upright' if m['bar_fermata'] == 'fermata' else 'inverted'
+                bar_fermatas.append((pi, str(M.number), M.rightBarline.pause.type))  # (music21 doesn't write it)
             if m.get('repeat_start'):
                 M.leftBarline = bar.Repeat(direction='start')
             if m.get('volta'):
@@ -974,6 +982,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     # texts of the dashed lines in the order their starts appear in the file (see write_musicxml)
     sc.dash_texts = [t for _, t in sorted(dash_texts, key=lambda d: d[0])]
     sc.pending_ornaments = ornaments  # (added by write_musicxml after the accidentals)
+    sc.bar_fermatas = bar_fermatas
     sc.figured_bass = figured
     sc.open_endings = open_endings
     return sc
@@ -1177,6 +1186,7 @@ def write_musicxml(sc, dst, info, log, page=None):
     xml = staff_details(xml)
     xml = tempo_directions(xml)
     xml = open_endings(xml, getattr(sc, 'open_endings', ()))
+    xml = barline_fermatas(xml, getattr(sc, 'bar_fermatas', ()))
     xml = xml.replace('<time>\n          <senza-misura />', '<time print-object="no">\n          <senza-misura />')
     # name ungrave in the encoding: a file it wrote may be overwritten by the next conversion
     from . import __version__
@@ -1198,6 +1208,28 @@ def open_endings(xml, opened):
                 out = out.replace(f'<ending number="{nums}" type="stop"', f'<ending number="{nums}" type="discontinue"')
         return out
     return re.sub(r'<measure\b.*?</measure>', measure, xml, flags=re.S)
+
+
+def barline_fermatas(xml, fermatas):
+    """Write the fermatas over barlines, `fermatas` [(part index, measure number, type)], into the measures'
+    right barlines (music21 doesn't write a Barline's `pause`), after the bar-style as MusicXML orders them."""
+    if not fermatas:
+        return xml
+    parts = iter(range(10 ** 6))
+
+    def part(po):
+        pi = next(parts)
+        want = {n: t for p, n, t in fermatas if p == pi}
+
+        def measure(mo):
+            t = want.get(re.search(r'number="([^"]*)"', mo.group(0)).group(1))
+            if t is None:
+                return mo.group(0)
+            return re.sub(r'(<barline location="right">)(\s*)((?:<bar-style>[^<]*</bar-style>)?)',
+                          lambda b: f'{b.group(1)}{b.group(2)}{b.group(3)}{b.group(2) if b.group(3) else ""}'
+                                    f'<fermata type="{t}" />{"" if b.group(3) else b.group(2)}', mo.group(0), count=1)
+        return re.sub(r'<measure\b.*?</measure>', measure, po.group(0), flags=re.S)
+    return re.sub(r'<part id=.*?</part>', part, xml, flags=re.S)
 
 
 def tempo_directions(xml):

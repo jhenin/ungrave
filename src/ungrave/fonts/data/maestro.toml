@@ -6,7 +6,7 @@ encoding = "symbol"  # U+F000 + byte (or Mac Roman text): the keys below are Mac
 program = "finale"
 extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this layout: a score may mix them
 
-[notehead]  # 'black', 'half', 'whole', 'breve'
+[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it)
 "œ" = "black"  # byte 0xCF
 "˙" = "half"  # byte 0xFA
 "w" = "whole"  # byte 0x77

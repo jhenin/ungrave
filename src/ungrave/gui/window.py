@@ -1,7 +1,7 @@
 """The window of `ungrave-gui` (Qt, through PySide6; see `app` for what needs no display).
 
 - Header, two rows: the workflow (open a PDF or drop one on the window: it is converted at once, a `Job` in the
-  worker process; the file; open the result in a notation program; Save MusicXML, the main button), then the
+  worker process; the file; the two main buttons, Open in notation program and Save MusicXML), then the
   conversion's options (pages, source program, no breaks; Convert again; Glyphs... for the glyph panel).
 - Info bar (`guide`): what needs fixing, with its action (characters to teach, answers to try, a PDF that can't
   be read). Fixes stay in the background: their tabs are hidden until needed (`fix_tabs`).
@@ -189,12 +189,15 @@ class App(QMainWindow):
         self.name.setContentsMargins(10, 0, 10, 0)
         self.name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.name_full = ''
-        self.open_btn = QPushButton('Open in notation program')
+        # the two main buttons, alike: opening the result in a notation program is what most users want
+        main_style = 'QPushButton { font-weight: bold; padding: 3px 12px; }'
+        self.open_btn = QPushButton(st.standardIcon(QStyle.SP_ArrowForward), 'Open in notation program')
         self.open_btn.setToolTip('open the MusicXML in the program your system opens .mxl files with')
+        self.open_btn.setStyleSheet(main_style)
         self.open_btn.clicked.connect(self.open_result)
         self.save_btn = QPushButton(st.standardIcon(QStyle.SP_DialogSaveButton), 'Save MusicXML...')
         self.save_btn.setDefault(True)
-        self.save_btn.setStyleSheet('QPushButton { font-weight: bold; padding: 3px 12px; }')
+        self.save_btn.setStyleSheet(main_style)
         self.save_btn.clicked.connect(self.save)
         row1 = QHBoxLayout()
         row1.setContentsMargins(0, 0, 0, 0)
@@ -908,7 +911,7 @@ class App(QMainWindow):
         i, c = self.current()
         if c is None:
             return
-        from ..glyphs import writable
+        from ..glyphs import unwritable_why, writable
         s = self.session
         o = c.occ[0]
         lines = [f"<b>{c.label}</b> &nbsp; {c.count} times, font {c.font}, first on page {o.page}"]
@@ -937,7 +940,7 @@ class App(QMainWindow):
         if not writable(c) and not named:
             from ..glyphs import Survey, snippet
             line = snippet(Survey(c.font, file=str(s.path), backend=s.sv.backend), [c]).strip()
-            self.gmsg.setText(f"Can't be recorded here; to add by hand: {line}")
+            self.gmsg.setText(f"Can't be recorded here: {unwritable_why(c)}. To add by hand: {line}")
         g = c.guess
         self.set_role(g[0] if g else None, g[1] if g else None)
 

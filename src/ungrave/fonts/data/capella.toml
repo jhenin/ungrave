@@ -9,7 +9,7 @@ TEXT_SYMBOLS = '^(?:[pfmszr]+|u)$'  # dynamics and fermatas are letters of a tex
 TEXT_SYMBOL_MAP = { u = "U" }
 DOT_IN_BOX = [0.12, 0.035]  # the dot glyph's origin is at its note, the dot at the right of its box
 
-[notehead]  # 'black', 'half', 'whole', 'breve'
+[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it)
 "Â" = "black"
 "‰" = "half"
 "„" = "whole"
