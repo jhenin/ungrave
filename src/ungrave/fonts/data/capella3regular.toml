@@ -5,11 +5,14 @@ extends = "capella"
 [font]
 names = ["capella3Regular"]
 program = "capella"
+music_fonts_by_heads = 0  # (capella.toml's 3: this font keeps its name; with "U" a notehead, any text font would qualify)
+TEXT_SYMBOL_MAP = {}  # (capella.toml maps a text "u" to its fermata "U": here "u" is the fermata, "U" a breve)
 
 [notehead]  # 'black', 'half', 'whole', 'breve'
 "å" = "black"
 "ä" = "half"
 "ã" = "whole"
+"U" = "breve"  # |=| (capella.toml's "U" is a fermata; here the fermata is "u")
 
 [rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
 "°" = 8

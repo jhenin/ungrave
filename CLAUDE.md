@@ -467,6 +467,16 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   next system (Sibelius ends ties well before the system end).
 - A '-' after a letter splits a lyric span (LYRIC_HYPHEN_SPLIT) only when letters follow it in the word: "ab-," ("ist
   ab-, ist abgefallen") is a word broken off, one syllable as printed.
+- Syllables in another font of the lyrics' size (an editor's italic underlay: whole lines, or words in an upright
+  line) are lyrics where they stand on a lyric row (a syllable's baseline on their staff, or a height below a staff
+  where the score has lyrics), if the row is dense enough for lyrics (words >= a quarter of the staff's notes, at
+  least 2): otherwise expressions of the staff below ("(cresc.)" beside a stray syllable stays one). A syllable
+  printed mostly inside a wider one on its row (a stray character, an italic "d" over "Her-") is dropped with a
+  warning; the line is kept (alignment used to fail and drop the whole line).
+- capella3Regular (Capella through a Qt printer): "U" is the breve head |=| and "u" the fermata, unlike
+  capella.toml; its name is stable, so `music_fonts_by_heads` is off (with "U" a notehead, any text font with a
+  capital U would be a music font) and `TEXT_SYMBOL_MAP` is empty. A final note printed as two breves side by side
+  is read as two breves (flagged by the duration check).
 - Lyric hyphen convention, measured per page (`vector.lyric_convention`): hyphens drawn as short lines in the
   lyric rows (MuseScore: a '-' typed in a syllable is then text, and spans are split at character gaps,
   `LYRIC_GAP_SPLIT`), or typed as '-' (Finale, Sibelius, Capella: every '-' after a letter ends a syllable,

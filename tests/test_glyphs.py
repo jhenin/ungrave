@@ -499,6 +499,22 @@ class TestVectorRules(unittest.TestCase):
         self.assertFalse([w for w in warnings if "placed" in w or "syllables for" in w])
         self.assertIn("<text>ab-,</text>", xml)
 
+    @unittest.skipUnless(private_rule("italic_underlay"), "private score not present")
+    def test_italic_underlay(self):
+        # an editor's underlay in italics (whole lines, or words inside an upright line) is lyrics, not expressions
+        # of the staff below; a syllable printed over another is dropped, the line kept; capella3's "U" is a breve
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("italic_underlay")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        parts = re.split(r'(?=<part id=)', xml)[1:]
+        self.assertTrue(all(p.count("<lyric") > 330 for p in parts[:-1]))
+        self.assertEqual(parts[-1].count("<lyric"), 0)
+        self.assertFalse([w for w in re.findall(r"<words[^>]*>([^<]*)</words>", parts[-1]) if w[0].isalpha()])
+        self.assertEqual(len([w for w in warnings if "printed over" in w]), 2)
+        self.assertFalse([w for w in warnings if "syllables for" in w or "placed" in w])
+        self.assertIn("<type>breve</type>", parts[0])
+
     @unittest.skipUnless(private_rule("extension_flags"), "private score not present")
     def test_extension_flags(self):
         # Finale's 16ths: the 8th flag and an extension flag (Petrucci 0xF0/0xFB) on one stem add up

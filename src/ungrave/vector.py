@@ -710,6 +710,36 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 b.x0 - 1 <= t['x0'] and t['x1'] <= b.x1 + 1 and b.y0 <= t['y'] <= b.y1 + 1 for b in P['boxes']):
             t['kind'] = 'lyric'
             t['staff'] = next(st for sys_ in systems for st in sys_ if band[id(st)][0] < t['y'] < band[id(st)][1])
+    if lyr_style is not None:
+        # syllables set in another font of the lyrics' size (an editor's italic text underlay, "die Kro-ne"): lyrics
+        # where they stand on a lyric row, the baseline of a syllable of their staff (a few words in a line) or a
+        # height below a staff where the score has lyrics (a whole line)
+        def lyric_row_heights():
+            hs = set(habits.get('lyric_heights', ()))
+            for st_ in {id(t['staff']): t['staff'] for t in texts if t['kind'] == 'lyric'}.values():
+                ys = [t['y'] for t in texts if t['kind'] == 'lyric' and t['staff'] is st_]
+                hs.add(round((min(ys) - st_.yb) / st_.sp, 1))
+            return hs
+        # (and, like the lyric style, only as a row dense enough for lyrics: "(cresc.)" or "Tutti" beside a stray
+        # syllable is an expression)
+        row_hs = lyric_row_heights()
+        rows_ = collections.defaultdict(list)
+        for t in cand:
+            if t['kind'] is not None or t['size'] != lyr_style[1] or any(
+                    b.x0 - 1 <= t['x0'] and t['x1'] <= b.x1 + 1 and b.y0 <= t['y'] <= b.y1 + 1 for b in P['boxes']):
+                continue
+            st_ = next(st for sys_ in systems for st in sys_ if band[id(st)][0] < t['y'] < band[id(st)][1])
+            mates = [u_ for u_ in texts if u_['kind'] == 'lyric' and u_['staff'] is st_ and abs(u_['y'] - t['y']) < 0.5]
+            if mates or any(abs((t['y'] - st_.yb) / st_.sp - h) < 0.3 for h in row_hs):
+                rows_[id(st_), round(t['y'])].append((t, st_, mates))
+        for row in rows_.values():
+            st_ = row[0][1]
+            mates = {id(u_): u_ for _, _, ms in row for u_ in ms}.values()
+            nwords = sum(len(u_['text'].split()) for u_ in [t for t, _, _ in row] + list(mates))
+            heads = sum(1 for g in mus if g.c in fnt.NOTEHEADS and staff_of(g.y) is st_)
+            if nwords >= max(2, 0.25 * heads):
+                for t, _, _ in row:
+                    t['kind'], t['staff'] = 'lyric', st_
     # under a staff, the lyric rows run on at most 1.8 text sizes apart (verses). A row of the lyrics' style after
     # a wider gap is lyrics only where the score has lyrics at that height below a staff (another staff of the
     # page, an earlier page: `habits['lyric_heights']`, in staff spaces); else a text over the next staff
@@ -1959,6 +1989,14 @@ def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
             elif i + 1 < len(syl):
                 syl[i + 1]['hy_before'] = True
             syl.remove(s_)
+        # a syllable printed over another one (mostly inside its width, on the same row: a stray character left by
+        # the editor, an italic "d" over "Her-") is dropped, with a warning; the line is kept
+        for s_ in list(syl):
+            over = next((o for o in syl if o is not s_ and o['x1'] - o['x0'] > s_['x1'] - s_['x0']
+                         and min(o['x1'], s_['x1']) - max(o['x0'], s_['x0']) > 0.5 * (s_['x1'] - s_['x0'])), None)
+            if over is not None:
+                log(f"{where}: lyric {s_['text']!r} printed over {over['text']!r}: dropped")
+                syl.remove(s_)
         if not syl:
             continue
         for x0, x1 in hy:
