@@ -387,7 +387,7 @@ class App(QMainWindow):
         nav = hbox(prev, self.pagelabel, nxt, '   ', zoom_out, fit, zoom_in, '   ', hint)
         nav.layout().addWidget(self.saveproof_btn)
         lay.addWidget(nav)
-        self.view = PageView(self.click_page, self.set_zoom, lambda: self.zoom is None and self.refit.start(80))
+        self.view = PageView(self.click_page, self.set_zoom, self.view_resized)
         lay.addWidget(self.view)
         split.addWidget(right)
         split.setStretchFactor(0, 1)
@@ -769,7 +769,23 @@ class App(QMainWindow):
         self.render()
 
     def fit(self):
-        return max(0.2, (self.view.viewport().width() - 4) / self.proof[self.page].rect.width)
+        """The zoom that fits the page's width. Measured on the view without its scrollbars, leaving room for the
+        vertical one only when the page will need it: from the viewport (narrower while the scrollbar shows), a
+        page just too tall for the view alternated between the two widths (scrollbar on, smaller page, scrollbar
+        off, wider page...)."""
+        v = self.view
+        w = v.width() - 2 * v.frameWidth() - 4
+        h = v.height() - 2 * v.frameWidth()
+        r = self.proof[self.page].rect
+        z = w / r.width
+        if r.height * z > h:
+            z = (w - v.verticalScrollBar().sizeHint().width()) / r.width
+        return max(0.2, z)
+
+    def view_resized(self):
+        """Fitting the width: render again (after a pause) when the fitting zoom changed."""
+        if self.zoom is None and self.proof is not None and abs(self.fit() - self.view.zoom) > 1e-3:
+            self.refit.start(80)
 
     def render(self):
         if self.proof is None:
