@@ -1,6 +1,7 @@
 # ungrave: bringing engraved music back to life
 
 Convert vector PDF scores to **MusicXML** without optical recognition, by reversing the engraving process.
+Free and open-source software that runs on your computer. No subscription, no connection, no AI.
 
 PDFs exported from notation programs are vector files. Notes, clefs and accidentals are
 characters of an embedded music font placed at exact coordinates, and staff lines, stems, beams,
@@ -101,6 +102,8 @@ to the places worth checking in the result.
   points to `ungrave-glyphs` (below).
 - `lyric 'x' placed Npt from its note`: a syllable printed far from any note; check its placement.
 - `N staves instead of M ...`: a system with hidden staves whose parts could not be identified.
+- `source: ...` (first): the program that made the PDF wasn't recognised, so the PDF was read through its music
+  font (as the program it belongs to), or through its symbols' shapes when the PDF printer renumbered the font.
 
 ### When a score can't be read
 
@@ -135,6 +138,7 @@ for a development install.)
   from beams, flags and tuplet numbers; beaming is written as printed; other notehead shapes (x, diamond,
   triangle: spoken, whistled notes, harmonics) by their value
 - Measured tremolos (strokes across a stem)
+- Notes drawn as one symbol, head and stem together (Capella 3's font)
 - Several voices on a staff (Finale layers, Sibelius and Capella voices), including voices that
   enter or leave mid-measure
 - Ties (per note within chords, across system breaks, between voices) and slurs
@@ -144,6 +148,8 @@ for a development install.)
 - Text expressions, dashed text lines ("rit. - - -"), rehearsal marks, metronome marks
 - Title, subtitle, composer, lyricist and arranger from the page-1 header
 - Repeat barlines and first/second endings (voltas)
+- Figured bass: the figures under a continuo staff, with their accidentals and slashed figures (6 with a stroke),
+  written as MusicXML figured bass
 - Early-music editions: unmetered measures (senza misura), breves, incipits and the voices' ranges
   (left out), musica ficta (accidentals printed above a note), barlines that don't cross the staves (short
   or tick barlines, Mensurstriche between the staves, dotted barlines), and C or cut-C time over measures of
@@ -154,15 +160,15 @@ for a development install.)
 ## Current limits
 
 - Not handled: segno and coda, D.C./D.S., grace and cue
-  notes, ottava lines, chord symbols, multi-measure rests, lyric extender lines, figured bass (its figures may
-  be misread as lyrics), measures split across a line break.
+  notes, ottava lines, chord symbols, multi-measure rests, lyric extender lines, measures split across a line
+  break. Figured bass: figures above the staff, accidentals typed as text (# b) and continuation lines are not read.
 - Slurs from one staff to another are dropped (with a warning).
 - Tempo values that aren't printed (playback tempo) can't be recovered. Nor can lyric hyphens that the
   program left out for lack of room (MuseScore 4 does): such syllables come out as separate words.
 - Some PDF printer drivers renumber the music font's characters (seen: an old Capella score printed
   through the Windows PostScript driver and Ghostscript). ungrave then recognises the symbols by their
   shapes, but only those of a font family it has seen: the ones it ships with, and every family it has
-  read in your own PDFs (it keeps their shapes in `shapes/` in your glyph data folder, below). Symbols
+  read in your own PDFs (it keeps their shapes in `shapes/` in your glyph data folder, see above). Symbols
   whose shape it hasn't seen are left out, with a warning.
 - Each source program has been tested on a few scores. Symbols and layouts those scores don't
   use may be misread: watch the warnings.
