@@ -128,6 +128,9 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `scripts/inspect_staff.py`: dumps chords (with voices), rests, leftover glyphs and beams for one staff
   (any backend).
 - `scripts/assess.py`: the self-assessment of each system of a conversion (below), with the places it objects to.
+- `scripts/offsets.py`: how far apart linked elements are (head-stem, flag, beam, dot, accidental, articulation), for
+  the links `parse_page` made and for the nearest rival, per backend over the reference PDFs (histograms in sp,
+  `--csv`): where a threshold has room. Read-only (a second `read_page`: compare its objects by geometry).
 - `scripts/glyphs.py`: = `ungrave-glyphs`, see `glyphs.py` above (`--sheet`, `--write`, `--wizard`, `--diagnose`).
 - `scripts/profile_dump.py`: the profile each PDF is read with, as behaviour (tables, `decode` of every
   character used, spans `text_filter` drops, hooks by name): diff two dumps to check a refactoring of profiles.

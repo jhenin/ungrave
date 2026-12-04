@@ -26,6 +26,9 @@ converter (installed: `ungrave`, `ungrave-cli`).
   (PNG needs inkscape).
 - `python scripts/inspect_staff.py score.pdf PAGE SYSTEM STAFF [X0 X1]`: shows what the converter
   reads on one staff (chords with their voices, rests, beams, and glyphs left over).
+- `python scripts/offsets.py [score.pdf ...] [--csv rows.csv]`: offsets of each kind of link the reader made (stem,
+  flag, beam, dot, accidental, articulation) and of the nearest candidate it rejected, as histograms in staff spaces
+  per program: whether a distance threshold has room, and where.
 - `python scripts/compare.py out.musicxml ref.mxl [--no-lyrics]`: compares the result note by note with a
   reference MusicXML or `.mxl` file (for example the one the PDF was exported from); `--no-lyrics` for a
   reference exported without its lyrics.
