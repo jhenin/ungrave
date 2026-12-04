@@ -1924,8 +1924,11 @@ def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
             cur, prev_x1 = [], None
             # (gaps between characters split only where the program merges syllables into one span,
             # MuseScore; elsewhere glyph boxes may leave small gaps inside words)
-            for c, x, xe in t['chars']:
-                if c == '-' and fnt.LYRIC_HYPHEN_SPLIT and cur:
+            for k, (c, x, xe) in enumerate(t['chars']):
+                rest = ''.join(ch[0] for ch in t['chars'][k + 1:]).split(' ')[0]
+                if c == '-' and fnt.LYRIC_HYPHEN_SPLIT and cur and (not rest or any(ch.isalpha() for ch in rest)):
+                    # (a '-' followed by punctuation only, "ist ab-, ist abgefallen", is a word broken off:
+                    # one syllable as printed)
                     # a hyphen between two syllables set without spaces ("vis-ce-ra", Finale)
                     words.append(cur)
                     words.append([(c, x, xe)])

@@ -20,6 +20,18 @@ SCHUTZ = HERE / "Schütz die mit Tränen.pdf"
 DOWLAND = HERE / "Dowland_lachrimae_antiquae_Flow_my_tears_a_5.pdf"
 MAGNUM = HERE / "IMSLP19716-PMLP46230-O_Magnum_Mysterium.pdf"
 DIXIT = HERE / "1.DixitDominus-RV595.pdf"
+
+
+def private_rule(rule):
+    """The private score checking a reading rule (`private/rules.json`: rule -> PDF name; private scores are not
+    named in versioned files), or None."""
+    try:
+        pdf = PRIVATE / json.loads((PRIVATE / "rules.json").read_text(encoding="utf-8"))[rule]
+    except (OSError, ValueError, KeyError):
+        return None
+    return pdf if pdf.exists() else None
+
+
 # each readable test score's music font family, found by `diagnose` without metadata
 FAMILIES = {"Schütz die mit Tränen.pdf": "smufl", "Victoria.pdf": "maestro", "1.DixitDominus-RV595.pdf": "maestro",
             "Brahms-Neue_Liebeslieder-15.pdf": "opus", "Zum_schluss,_op.65_no.15_Brahms.pdf": "capella",
@@ -476,6 +488,25 @@ class TestVectorRules(unittest.TestCase):
         self.assertIn("<beat-unit>quarter</beat-unit>", xml)
         self.assertIn("<per-minute>60</per-minute>", xml)
         self.assertIn('<words font-weight="bold">Slowly</words>', xml)
+
+    @unittest.skipUnless(private_rule("broken_off_word"), "private score not present")
+    def test_broken_off_word(self):
+        # "ist ab-, ist abgefallen": a '-' followed by punctuation only is a word broken off, one syllable
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("broken_off_word")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertFalse([w for w in warnings if "placed" in w or "syllables for" in w])
+        self.assertIn("<text>ab-,</text>", xml)
+
+    @unittest.skipUnless(private_rule("extension_flags"), "private score not present")
+    def test_extension_flags(self):
+        # Finale's 16ths: the 8th flag and an extension flag (Petrucci 0xF0/0xFB) on one stem add up
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("extension_flags")), f"{d}/r.musicxml")
+        self.assertFalse([w for w in warnings if "unknown glyph" in w])
+        self.assertFalse([w for w in warnings if "duration 17/4 != 4" in w])
 
     def test_beam_pieces(self):
         # a beam drawn as one polygon per pair of stems is one beam; a secondary beam stays apart

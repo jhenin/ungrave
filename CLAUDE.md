@@ -124,7 +124,8 @@ project. Output goes through music21. One backend per source program: `encore`, 
   `tests/private/` gets one automatically, with its attributes from an optional `X.json` beside it (`KNOWN`
   as `[part, measure]` pairs, `KNOWN_WARNINGS`, `BACKEND`; reasons in `"why"`). A reference must have the
   PDF's name (`X.pdf`, `X.mxl`).
-- `tests/private/`: the owner's private test scores (gitignored). Don't name or describe them in versioned
+- `tests/private/`: the owner's private test scores (gitignored); `rules.json` there names the scores checking one
+  reading rule each (`test_glyphs.private_rule`). Don't name or describe them in versioned
   files (this one included); notes about them go in `CLAUDE.local.md`.
 
 Environment: `.venv` made with uv, package installed in editable mode (`uv sync`; verovio is a regular dependency).
@@ -464,6 +465,8 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   barline.
 - A level arc from the last note of its voice that ends near another voice's chord continues into the
   next system (Sibelius ends ties well before the system end).
+- A '-' after a letter splits a lyric span (LYRIC_HYPHEN_SPLIT) only when letters follow it in the word: "ab-," ("ist
+  ab-, ist abgefallen") is a word broken off, one syllable as printed.
 - Lyric hyphen convention, measured per page (`vector.lyric_convention`): hyphens drawn as short lines in the
   lyric rows (MuseScore: a '-' typed in a syllable is then text, and spans are split at character gaps,
   `LYRIC_GAP_SPLIT`), or typed as '-' (Finale, Sibelius, Capella: every '-' after a letter ends a syllable,
