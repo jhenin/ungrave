@@ -49,6 +49,7 @@ class Base:
     MAX_ASSESSMENT = None
     LYRICS = True  # False: the reference was exported without lyrics
     FERMATAS = True  # False: the reference was exported without the printed fermatas
+    GROUPS = True  # False: the reference was exported without its staff groups
 
     @classmethod
     def setUpClass(cls):
@@ -121,6 +122,8 @@ class Base:
 
     def test_groups(self):
         """Staff groups (brackets...) around the same parts as in the reference."""
+        if not self.GROUPS:
+            self.skipTest("the reference has no staff groups")
         def groups(xml):
             pl = re.search(r'<part-list>(.*?)</part-list>', xml, re.S).group(1)
             out = []
@@ -183,6 +186,29 @@ class TestMagnum(Base, unittest.TestCase):
     MAX_ASSESSMENT = 4  # the final breves, overfull as printed (4 staves)
     # the final breve fills two 2/2 measures: printed so in the source (overfull last measure)
     KNOWN_WARNINGS = (r"m74: duration 8 != 4",)
+
+
+WERRECORE = HERE / "WerrecoreOCruxTutti.pdf"
+
+
+@unittest.skipUnless(WERRECORE.exists() and WERRECORE.with_suffix(".mxl").exists(), "test score not present")
+class TestWerrecore(Base, unittest.TestCase):
+    """LilyPond 2.23 through Ghostscript; reference exported by Finale 27.4. 4 voices, 6 pages, 157 measures in
+    two sections, each opening with the voices' ranges (ambitus: two heads joined by a thin line, left of the clef;
+    the line had been read as a barline), breves, musica ficta. The lyrics were added to the PDF by hand with
+    another tool; the reference has none."""
+    PDF, REF = WERRECORE, WERRECORE.with_suffix(".mxl")
+    TOTAL, TITLE, BACKEND = 628, "O crux viride lignum", "lilypond"
+    LYRICS = False
+    GROUPS = False  # the reference lost the bracket around the four staves
+    KNOWN = ([(p, 89) for p in range(4)]  # the second section's ranges: a quarter chord in the reference
+             # ties printed off the end of a system, missing in the reference
+             + [(1, m) for m in (6, 7, 37, 38, 56, 57, 69, 70)]
+             # musica ficta: the reference keeps the written pitch (the accidental as words); read as altering it
+             + [(2, 60), (3, 77)])
+    # musica ficta over a note left unattached (TODO)
+    KNOWN_WARNINGS = (r"p3 s4: accidental at x433 not attached to a note",
+                      r"p4 s1: accidental at x424 not attached to a note")
 
 
 VICTORIA = HERE / "Victoria.pdf"
@@ -287,15 +313,15 @@ class TestZumSchlussMuseScore(Base, unittest.TestCase):
     where one of them is hidden."""
     PDF, REF = SCHLUSS_MS, SCHLUSS_MS.with_suffix(".mxl")
     TOTAL, TITLE, BACKEND = 208, "Neue Liebeslieder", "musescore"
-    # Not handled: Piano I m12-14, beams from one staff to the other (cross-staff), with their slurs; Piano II
-    # m23, noteheads shared by two voices (one head, two stems); Piano II m24-26, not understood yet (heads read
-    # with two stems). The source: Alto m23 is a breve rest in a 9/4 measure (we write a measure rest); Piano I
-    # m20-21, hidden there, has no rest in its lower staff; Piano II m14, its two voices numbered the other way.
+    # Not handled: Piano I m12-14, beams from one staff to the other (cross-staff), with their slurs. The source:
+    # Alto m23 is a breve rest in a 9/4 measure (we write a measure rest); Piano I m20-21, hidden there, has no
+    # rest in its lower staff; Piano II m14, m24 and m25, the same notes with the voices numbered otherwise (m24-25:
+    # the eighths move from one voice to the other, the quarters sharing their heads in the other voice); Piano
+    # II m26, the last chord printed as one chord of stemless notes, two voices in the source.
     KNOWN = [(1, 23), (4, 12), (4, 13), (4, 14), (4, 'slurs'), (5, 20), (5, 21)] \
-        + [(6, m) for m in (14, 23, 24, 25, 26)]
+        + [(6, m) for m in (14, 24, 25, 26)]
     KNOWN_WARNINGS = (r"m26: duration 6 != 9",  # a 6-beat last measure in 9/4, as printed
                       r"Piano m1[234]: duration",  # cross-staff beams
-                      r"Piano m23: duration",  # shared noteheads
                       r"unmatched arc start")  # slurs of the cross-staff beams
 
 

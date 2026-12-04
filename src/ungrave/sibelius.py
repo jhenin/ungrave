@@ -20,7 +20,7 @@ PROFILE = OPUS
 
 
 def detect(doc):
-    """True for a PDF whose music font is Sibelius's Opus (or OpusStd)."""
+    """True for a PDF whose music font is one of Sibelius's (Opus, OpusStd, Helsinki...)."""
     for page in list(doc)[:2]:
         for b in page.get_text("rawdict")["blocks"]:
             for l in b.get("lines", []):

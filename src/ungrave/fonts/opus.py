@@ -1,4 +1,4 @@
-"""Sibelius's Opus fonts: Opus has Maestro's byte layout (U+F000 + byte, or Mac Roman text in Sibelius
+"""Sibelius's Opus fonts (and Helsinki, laid out like them): Opus has Maestro's byte layout (U+F000 + byte, or Mac Roman text in Sibelius
 2022's OpusStd); OpusSpecial holds a few more symbols (rest dots, the octave '8' of a clef, braces, bracket
 ends), mapped onto the Maestro characters; OpusText holds dynamics letters, tuplet numbers and metronome
 notes."""
@@ -6,9 +6,10 @@ from .. import vector
 from . import tables
 
 TUPLET_GLYPHS = [chr(0xE880 + i) for i in range(10)]  # (SMuFL's tuplet digits, as internal symbols)
-MUSIC_FONTS = ('Opus', 'OpusStd')           # Sibelius 7 / Sibelius 2022
-SPECIAL_FONTS = ('OpusSpecial', 'OpusSpecialStd')
-TEXT_FONTS = ('OpusText', 'OpusTextStd')
+# Sibelius 7 / Sibelius 2022 and later; Helsinki, Sibelius's other music font, has Opus's layout
+MUSIC_FONTS = ('Opus', 'OpusStd', 'Helsinki', 'HelsinkiStd')
+SPECIAL_FONTS = ('OpusSpecial', 'OpusSpecialStd', 'HelsinkiSpecial', 'HelsinkiSpecialStd')
+TEXT_FONTS = ('OpusText', 'OpusTextStd', 'HelsinkiText', 'HelsinkiTextStd')
 # OpusSpecial byte -> Maestro character, or a token of the profile (None: drawn, nothing to read):
 # fonts/data/opus.toml, [special]
 SPECIAL = {int(b, 16): c or None for b, c in tables.section('opus', 'special').items()}

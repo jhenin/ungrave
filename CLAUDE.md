@@ -181,8 +181,9 @@ another engraving of the same piece when there is one.
   its own way).
 
 - `Zum_Schluss-Wagner` (MuseScore through macOS Quartz, CPDL, ed. Jes Wagner; reference exported from its MuseScore
-  source): the same piece again, 208 measures (12 `KNOWN`: Piano I m12-14 cross-staff beams; Piano II m23 noteheads
-  shared by two voices (one head, two stems), m24-26 not understood yet; source quirks). MuseScore 2's MScore font;
+  source): the same piece again, 208 measures (11 `KNOWN`: Piano I m12-14 cross-staff beams; source quirks, among
+  them voices numbered otherwise). Two voices in unison side by side: the stem-down head right after the stem-up
+  one, within half a space (MuseScore's gap: 0.3 sp; the reverse order is one voice's consecutive notes). MuseScore 2's MScore font;
   the pianos on small staves (0.7) on the same pages as the voices: line widths (stems vs barlines) and the normal
   notehead size are measured per staff on a page with several staff sizes (they were per page: no vocal stems, 102
   piano heads taken for grace notes), and a key signature's first sign may stand 2 spaces of the system's largest
@@ -215,6 +216,13 @@ another engraving of the same piece when there is one.
 - `Victoria` (Finale NotePad 2002, PScript5 + Distiller, CPDL; reference exported by Finale 2014/Dolet): SATB,
   4 pages, 74 measures (1/296, `KNOWN`: Bajo m67, the PDF prints a stray hyphen between two words). Expected
   warning: m33 onsets (the Alto's eighths printed at the x of the Bajo's second half note).
+
+- `WerrecoreOCruxTutti` (LilyPond 2.23 + Ghostscript; reference exported by Finale 27.4): 4 voices, 6 pages, 157
+  measures in two sections, each opening with the voices' ranges (ambitus). 14/628 `KNOWN`: the second section's
+  ranges as a quarter chord in the reference (m89), ties printed off a system end missing there (Contratenor), music
+  ficta written there as words over the unaltered pitch (Tenor m60, Bassus m77). Its lyrics were added to the PDF by
+  hand with another tool, and the reference has none (`LYRICS`, `GROUPS = False`: it lost the bracket too).
+  Expected warnings: 2 ficta accidentals not attached to a note (p3 s4, p4 s1).
 
 - `IMSLP19716-PMLP46230-O_Magnum_Mysterium` (LilyPond 2.18 + Ghostscript, IMSLP): SATB, 3 pages, 74
   measures. **No independent reference**: the `.mxl` is ungrave's own output, checked by eye against the
@@ -504,6 +512,19 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   Numerator glyphs are grouped by touching boxes, not by origin distance.
 - An upbeat (first measure equally short in every part with music) is written as measure 0,
   `implicit="yes"`; a hidden part's rest there lasts the upbeat.
+- A measure split in two by a barline (a double barline at a key change mid-measure, Sibelius numbering both halves
+  as one; a line broken at a half-barline, LilyPond): two consecutive measures each equally short in every part
+  with music, together one measure of their meter, are written as N and an implicit `NX` (`common.to_music21`,
+  `short`/`split2`); no duration warning. Verovio counts the `NX` in its displayed numbers.
+- Sibelius's Helsinki fonts (HelsinkiStd, HelsinkiSpecialStd, HelsinkiTextStd; Sibelius 26 on macOS through Qt,
+  creator "Sibelius version ...") have Opus's layout: they are in `opus.MUSIC_FONTS`/`SPECIAL_FONTS`/`TEXT_FONTS`
+  (they had gone to the finale backend through the maestro family).
+- A tuplet number set as text (OpusText) with no bracket and no beam group of n notes: n consecutive notes of one
+  value, at least two of them beamed together (vocal beaming breaks the beam at a syllable), in one measure with no
+  rest between, centred under the number within a space, are its notes.
+- Lyric rows are chains of syllables less than 1.5 pt apart in height: Sibelius sets a syllable a little lower than
+  its line (0.45 pt), or a whole line as a staircase of small steps; a fixed window from the row's first height
+  had made extra verses of them.
 - `assign_parts`: labels first; otherwise `PartProfile.match` picks, for the system's staves, the
   order-preserving choice of parts with the right clefs, ranges near each part's (seeded from the
   systems with every staff) and the previous system's parts. A part's name is the label seen for it
@@ -647,6 +668,9 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
   a final note) are read: `[names]` is looked up before the ancient-notation rule (`emmentaler.ANCIENT`), which still
   drops mensural/petrucci glyphs (incipits). The longa is SMuFL `mensuralWhiteLonga` (U+E95D), notehead value
   `longa` (16 quarters). Its missing note had made the last measure look empty, dropped with its final barline.
+- The ambitus is two heads joined by a thin line at the same x on every staff: no barline between the staff start
+  and the clef after an ambitus (`ambitus_clef`; the line had made an empty first measure, and, as the thinnest
+  barline, every real barline heavy). Two lines of one bracket (a thick one and a thin one beside it) are one group.
 - Musica ficta: an accidental centred above a note (higher than the chord's top head) is that note's only
   (`Note.ficta`: not carried through the measure). Written as an ordinary `<accidental>` (music21 doesn't
   write `<accidental-mark>`).
@@ -711,8 +735,7 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
   a 16pt staff and its lyric/text rules to that score. Slurs are deliberately not output
   (`to_music21(slurs=False)`, the development score has none).
 - All: segno/coda, D.C./D.S., grace notes, ottava lines and chord
-  symbols are not handled. Nor are beams from one staff to the other (cross-staff) and a notehead shared by two
-  voices (one head with two stems, MuseScore). MuseScore: voices are read with `layer_voices` like the others, but no MuseScore score with voices has been
+  symbols are not handled. Nor are beams from one staff to the other (cross-staff). MuseScore: voices are read with `layer_voices` like the others, but no MuseScore score with voices has been
   tested; SMuFL brace glyphs
   join systems but don't make braced parts (no `BRACE_HEIGHT`). Slurs from one staff to another are dropped (warning).
 - Encore could join `vector` further with hooks for finding staves and stems (it draws them as glyphs),

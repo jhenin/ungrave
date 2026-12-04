@@ -618,6 +618,21 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     lens = [(got, full) for got, full in lens if got > 0]  # (a hidden staff's filler rests last 0)
     pickup = bool(lens) and all(got < full for got, full in lens) and len({got for got, _ in lens}) == 1
     pickup_len = lens[0][0] if pickup else None
+    # measures as short as printed, in every part: {measure number: length}. The upbeat, and a measure split in two
+    # by a barline (a double barline at a key change, Sibelius numbering both halves): two consecutive measures,
+    # each equally short in every part with music, together as long as one measure of their meter
+    short = {1: pickup_len} if pickup else {}
+    split2 = set()  # second halves of split measures: numbered like the first half with an X, implicit (not counted)
+    nmeas = min((len(ms) for ms in parts if ms), default=0)
+    for i in range(1 if pickup else 0, nmeas - 1):
+        pair = [(first_len(ms[i:]), first_len(ms[i + 1:])) for ms in parts if ms]
+        pair = [(a_, b_) for a_, b_ in pair if a_[0] > 0 or b_[0] > 0]
+        if pair and all(a_[0] > 0 and b_[0] > 0 for a_, b_ in pair) \
+                and len({(a_[0], b_[0]) for a_, b_ in pair}) == 1 and len({a_[1] for a_, _ in pair} | {b_[1] for _, b_ in pair}) == 1:
+            (la, full), (lb, _) = pair[0]
+            if la < full and lb < full and la + lb == full and i + 1 not in short:
+                short[i + 1], short[i + 2] = la, lb
+                split2.add(i + 2)
     # tempo marks are system marks: written once, in the top part (readers show them where they place system
     # marks; one in another part is shown again there). The source may print one over each staff group.
     if parts and parts[0]:
@@ -674,7 +689,9 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 open_slurs.append((starts[j] if j < len(starts) else None, sl))
         volta_measures = []  # (Measure, (bracket key, numbers, closed)) in order
         for mn, m in enumerate(ms, 1):
-            M = stream.Measure(number=mn - 1 if pickup else mn)
+            M = stream.Measure(number=(mn - 1 if pickup else mn) - sum(1 for k in split2 if k <= mn))
+            if mn in split2:
+                M.numberSuffix = 'X'
             if m['time']:
                 # (an additive numerator is written as printed, 2+3+2+3/8)
                 beats = m['time'][3] if len(m['time']) > 3 and m['time'][3] else m['time'][0]
@@ -771,11 +788,11 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                             graces_m21.append(gn)
                     if kind == 'r':
                         # (a whole-measure rest of the upbeat lasts the upbeat)
-                        dur = (pickup_len if pickup and mn == 1 else mlen) if only_rest else obj['dur']
+                        dur = short.get(mn, mlen) if only_rest else obj['dur']
                         n = note.Rest(quarterLength=dur)
                         if obj.get('tuplet') and not only_rest:
                             n.duration = tuplet_duration(dur, obj['tuplet'])
-                        if only_rest and not (pickup and mn == 1):
+                        if only_rest and mn not in short:
                             n.fullMeasure = True
                         if obj.get('invisible'):
                             n.style.hideObjectOnPrint = True
@@ -927,7 +944,8 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             for vi, tv in totals.items():
                 # a voice may stop early or start late (Finale layers, Sibelius voices, padded with hidden
                 # rests): an error when no voice fills the measure, or when one is overfull
-                if tv > mlen or (tv != mlen and not full and vi == ref_v and not (pickup and mn == 1)):
+                if tv > mlen or (tv != mlen and not full and vi == ref_v and not (pickup and mn == 1)
+                                 and short.get(mn) != tv):
                     vev = [(k, round(x)) for k, x, o in ev if voice_of(k, o) == vi]
                     log(f"{m['where']} {names[pi]} m{mn}: duration {tv} != {mlen}"
                         f"{f' (voice {vi})' if multi else ''}  events={vev}")
@@ -1165,6 +1183,8 @@ def write_musicxml(sc, dst, info, log, page=None):
     xml = re.sub(r'(<wedge\b[^>]*?) spread="[^"]*"', r'\1', xml)
     # an upbeat (measure 0) is not counted in the numbering
     xml = xml.replace('<measure implicit="no" number="0">', '<measure implicit="yes" number="0">')
+    # (the second half of a measure split in two by a barline: see to_music21)
+    xml = re.sub(r'<measure implicit="no" number="(\d+X)">', r'<measure implicit="yes" number="\1">', xml)
     # music21 writes dashed lines as <bracket>; MuseScore writes a text line ("rit. - - -") as <words>
     # followed by <dashes> in one direction, and reads it back as a line starting after the text
     texts = iter(getattr(sc, 'dash_texts', []))

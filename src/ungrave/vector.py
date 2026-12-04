@@ -976,8 +976,14 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                               for i in cover[:-1])
                 sysgroups.append(dict(symbol=sym, staves=cover, barthrough=through))
         # (a group found both ways, e.g. a square bracket drawn as one path of three lines, is one group)
+        # (two lines of one bracket, LilyPond's thick line and the thin one beside it, are one group too)
+        sysdata[0]['groups'] = []
         seen_ = {(g['symbol'], tuple(g['staves'])) for g in sysgroups}
-        sysdata[0]['groups'] = [g for g in thick_brackets if (g['symbol'], tuple(g['staves'])) not in seen_] + sysgroups
+        for g in thick_brackets:
+            if (g['symbol'], tuple(g['staves'])) not in seen_:
+                seen_.add((g['symbol'], tuple(g['staves'])))
+                sysdata[0]['groups'].append(g)
+        sysdata[0]['groups'] += sysgroups
         # braces: filled shapes, or brace glyphs (whose bbox is not their extent)
         merged = [r for r, brace in shapes if brace] + [
             pymupdf.Rect(g.x, brace_span(g, fnt)[0], g.bbox[2], brace_span(g, fnt)[1]) for g in mus
@@ -1077,6 +1083,19 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 apply_tuplet([trem[0]], n)
                 return True
             if as_text:
+                # a beam broken by the lyrics (vocal beaming): n consecutive notes of one value, two of them or more
+                # beamed together, in one measure, the number centred over them (within a space)
+                chs = sorted(sd['chords'], key=lambda ch: ch[0].x)
+                for k in range(len(chs) - n + 1):
+                    run = chs[k:k + n]
+                    c = (run[0][0].x + run[-1][0].x + run[-1][0].w) / 2
+                    if abs(c - gx) < sp and len({ch[0].dur for ch in run}) == 1 and not any(ch[0].tuplet for ch in run) \
+                            and not any(run[0][0].x < b < run[-1][0].x for b in sd['bars']) \
+                            and not any(run[0][0].x < r['x'] < run[-1][0].x for r in sd['rests']) \
+                            and max(collections.Counter(id(ch[0].beam_rects[0]) for ch in run
+                                                        if ch[0].beam_rects).values(), default=0) >= 2:
+                        apply_tuplet(run, n)
+                        return True
                 return 'text'
             best = None
             for k in range(len(items) - n + 1):
@@ -1367,10 +1386,27 @@ def missing_barlines(system, barls, sp):
     return out
 
 
+def ambitus_clef(st, gs, sp, fnt):
+    """The opening clef of a staff that starts with a range indication (ambitus: the voice's lowest and highest
+    notes, LilyPond) before it: no clef near the staff start, only noteheads and accidentals left of the first clef
+    within 8 sp. None otherwise."""
+    if any(g.c in fnt.CLEFS and g.x < st.x0 + 3 * sp for g in gs):
+        return None
+    late = sorted((g for g in gs if g.c in fnt.CLEFS and g.x < st.x0 + 8 * sp), key=lambda g: g.x)[:1]
+    if late and all(g.c in fnt.NOTEHEADS or g.c in fnt.ACCID for g in gs if st.x0 - sp < g.x < late[0].x):
+        return late[0]
+    return None
+
+
 def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_sp=None):
     """Clef, signatures, barlines, chords and rests of one staff of one system."""
     # barlines: thick-enough vertical lines covering the whole staff
     bl = staff_barlines(st, barls, sp)
+    # (nothing between the staff start and a clef after an ambitus is a barline: the line joining the ambitus's two
+    # heads, at the same x on every staff, had been read as a short barline)
+    amb = ambitus_clef(st, gs, sp, fnt)
+    if amb is not None:
+        bl = [v for v in bl if not st.x0 + 0.5 * sp < v[0] < amb.x]
     cl = []
     for v in sorted(bl):
         if cl and abs(v[0] - cl[-1][-1][0]) < 0.3 and abs(v[3] - cl[-1][-1][3]) < 0.05:
@@ -1419,13 +1455,10 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         gs = [g for g in gs if id(g) not in rdots]
     # clef
     clefg = [g for g in gs if g.c in fnt.CLEFS and g.x < st.x0 + 3 * sp]
-    if not clefg:
-        # a range indication (ambitus: the voice's lowest and highest notes) before the opening clef
-        # (LilyPond): only noteheads and accidentals left of it. They are not music: dropped.
-        late = sorted((g for g in gs if g.c in fnt.CLEFS and g.x < st.x0 + 8 * sp), key=lambda g: g.x)[:1]
-        if late and all(g.c in fnt.NOTEHEADS or g.c in fnt.ACCID for g in gs if st.x0 - sp < g.x < late[0].x):
-            gs = [g for g in gs if not st.x0 - sp < g.x < late[0].x]
-            clefg = late
+    if not clefg and amb is not None:
+        # a range indication (ambitus) before the opening clef: not music, dropped
+        gs = [g for g in gs if not st.x0 - sp < g.x < amb.x]
+        clefg = [amb]
     def clef_name(g):
         name = fnt.CLEFS[g.c]
         if name == 'c':
@@ -2186,10 +2219,15 @@ def attach_figures(sd, cols, sp):
 def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
     """Syllables of each lyric line under this staff, aligned with the notes in order. Hyphens are short
     horizontal lines between syllables (a trailing '-' in the text also counts)."""
+    # rows: syllables at heights within 1.5 pt of the next one up (a chain: a syllable set a little lower than the
+    # line's others, Sibelius, joins it even past 1.5 pt from its highest one)
     rows = collections.defaultdict(list)
-    for t in lt:
-        key = next((k for k in rows if abs(k - t['y']) < 1.5), t['y'])
+    key = prev = None
+    for t in sorted(lt, key=lambda t: t['y']):
+        if prev is None or t['y'] - prev >= 1.5:
+            key = t['y']
         rows[key].append(t)
+        prev = t['y']
     heads = sorted((ch[0] for ch in sd['chords']), key=lambda h: h.x)
     # rows of one verse: a row beside (not under) the previous one is the same verse, moved up or
     # down by the program (Sibelius: a syllable continued from the previous system)
@@ -2563,9 +2601,14 @@ def layer_voices(st, sd, sp, log, where):
         ups = [ch for ch in chs if ch[0].stem and ch[0].stem[2] < 0]
         downs = [ch for ch in chs if ch[0].stem and ch[0].stem[2] > 0]
         def together(u, d):
-            # at one x, or shifted by a head width because their notes are a unison or a second apart
+            # at one x, or side by side because their notes are a second apart (heads touching: a head width
+            # apart) or a unison (the heads can't overlap: the stem-down head starts within half a space after
+            # the stem-up head ends, their stems meeting between them; MuseScore leaves a gap of 0.3 sp. One
+            # voice's notes the other way round, stem down then stem up, are consecutive notes)
             dx = abs(u[0].x - d[0].x)
-            return dx < 0.5 * sp or (dx <= 1.2 * u[0].w and min(abs(a.steps - b.steps) for a in u for b in d) <= 1)
+            gap = min(abs(a.steps - b.steps) for a in u for b in d)
+            return dx < 0.5 * sp or (dx <= 1.2 * u[0].w and gap <= 1) \
+                or (gap == 0 and u[0].x < d[0].x <= u[0].x + u[0].w + 0.5 * sp)
         # (a stemless note at the x of a stemmed chord can't be in it: another voice)
         bare = [ch for ch in chs if not ch[0].stem]
         two = any(abs(off(r)) > 1.5 for r in rs) or any(together(u, d) for u in ups for d in downs) \
