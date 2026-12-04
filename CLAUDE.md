@@ -53,7 +53,19 @@ project. Output goes through music21. One backend per source program: `encore`, 
   shape hints `small`/`head-sized`/`tall`/`hollow` (two contours)/`hangs`/`sits` (flat rest on a line), value
   guesses (black/half heads, whole/half rests), glyphs drawn in red on the context sheet; `glyphs.conventions`
   measures font settings from the ink (`CONVENTIONS`: TIME_SYMBOL_DY, TIME_DIGIT_DY), written to [font] by
-  `--write`/`--wizard`; `glyphs.doubts`: recorded meanings the shapes contradict, asked again by the wizard). Glyph names no table
+  `--write`/`--wizard`; `glyphs.doubts`: recorded meanings the shapes contradict, asked again by the wizard).
+  Two embedded fonts may share a name (subsets): `_traced` picks a character's by its glyph's advance width; font
+  programs are cached on the document (`doc._ungrave_programs`: an `id()` is reused by later documents).
+  `fonts/shapes.py`: characters recognised by their glyphs' shapes, used by the conversion: a *signature* (ink box in
+  em around the origin + 16x16 grid, not the outline; `same`: boxes within 0.01 em, grids within 6%), a library per
+  family (`data/shapes/<family>.json` shipped, harvested by `scripts/harvest_shapes.py`; `shapes/<family>.json` in
+  the user folder, learned after each conversion by `ungrave.learn_shapes` under `fonts.identify`'s family, only
+  from fonts whose characters are 80% read in the document; a new family taught by the wizard gets its file at its
+  first conversion). When no backend reads a PDF (UnsupportedPDF, not with `-s`), `ungrave.read_by_shapes`:
+  `shapes.recognise` decodes each font whose occurrences the family matches at least half (a notehead among them;
+  a family's shapes include those of the family it `extends`; equally near characters: the role first in table
+  order, `nearest`), composed over the profile's decode (`compose`); first warning `SHAPES_SOURCE`, and its
+  unknown glyphs are not offered for teaching (cli hint, GUI worker). Glyph names no table
   maps (`<name>`): `names.smufl_candidates` (SMuFL names with the same words, common notation first) gives the
   guess, and the wizard records the chosen glyph in `[names]` (`set_name`: emmentaler.toml for LilyPond, else
   the family's file), then asks the role only if the profile doesn't read it. `fonts/names.py`: glyph names in a
@@ -166,8 +178,10 @@ another engraving of the same piece when there is one.
 
 - `Dowland_lachrimae_antiquae_Flow_my_tears_a_5` (Capella 2004, Windows PostScript driver + Ghostscript 7):
   no reference. Its music font is re-encoded (codes 1, 2, ... in order of use; the TrueType subset keeps
-  Capella's glyph numbers and outlines), so nothing is recognised; the test only checks that the conversion
-  stops with `UnsupportedPDF` ("no notes or rests"). Recognising glyphs by outline is a possible later step.
+  Capella's glyph numbers and outlines), so no code is recognised: it is read by its glyphs' shapes
+  (`fonts.shapes`) as capella3regular, 15 of its 18 characters (5 parts, 25 measures, 470 notes; checked on the
+  proof). Expected warnings: the 5 parts' m24 `duration 4 != 8` (half a measure before the repeat, as printed),
+  unknown glyphs U+0002/U+0004 (first system) and U+000A (twice per system).
   Without noteheads, a font counts as the music font only if most of its glyphs are music symbols
   (`vector.music_font`): otherwise Capella's letter clefs and rests are found in the title's text font.
 
@@ -479,7 +493,9 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - capella3Regular (Capella through a Qt printer): "U" is the breve head |=| and "u" the fermata, unlike
   capella.toml; its name is stable, so `music_fonts_by_heads` is off (with "U" a notehead, any text font with a
   capital U would be a music font) and `TEXT_SYMBOL_MAP` is empty. A final note printed as two breves side by side
-  is read as two breves (flagged by the duration check).
+  is read as two breves (flagged by the duration check). Its "U" also inherits capella's fermata through `extends`:
+  a notehead character is never read as an articulation (every breve had a fermata). Not handled: a fermata centred
+  over such a two-breve final note stays unattached.
 - Lyric hyphen convention, measured per page (`vector.lyric_convention`): hyphens drawn as short lines in the
   lyric rows (MuseScore: a '-' typed in a syllable is then text, and spans are split at character gaps,
   `LYRIC_GAP_SPLIT`), or typed as '-' (Finale, Sibelius, Capella: every '-' after a letter ends a syllable,

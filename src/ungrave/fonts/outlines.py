@@ -44,12 +44,14 @@ class _Program:
     """An embedded font program: `ops(gid)` -> its outline in em units (1 = the font size), or None."""
     def __init__(self, buf, ext):
         self.ops_of = None
+        self.advance_of = None
         self.cache = {}
         if ext in ('ttf', 'otf'):
             from fontTools.ttLib import TTFont
             f = TTFont(io.BytesIO(buf), lazy=True)
             upm = f['head'].unitsPerEm
             order = f.getGlyphOrder()
+            self.advance_of = lambda gid: f['hmtx'][order[gid]][0] / upm
             if 'glyf' in f:
                 glyf = f['glyf']  # (read directly: subsets often have a truncated hmtx)
 
@@ -84,6 +86,13 @@ class _Program:
             return
         self.ops_of = ops
 
+    def advance(self, gid):
+        """The glyph's advance width in em units, or None (not known)."""
+        try:
+            return self.advance_of(gid) if self.advance_of else None
+        except Exception:
+            return None
+
     def ops(self, gid):
         if self.ops_of is None:
             return None
@@ -96,13 +105,17 @@ class _Program:
         return self.cache[gid]
 
 
-_PROGRAMS = {}
-
-
 def _program(doc, xref):
+    """The font program of font `xref` in `doc` (cached with the document: an id() would be reused by a later one)."""
     logging.getLogger('fontTools').setLevel(logging.ERROR)  # (subsets' odd timestamps, tables...)
-    key = (id(doc), xref)
-    if key not in _PROGRAMS:
+    progs = getattr(doc, '_ungrave_programs', None)
+    if progs is None:
+        progs = {}
+        try:
+            doc._ungrave_programs = progs  # {xref: _Program or None}
+        except AttributeError:  # (not cached)
+            pass
+    if xref not in progs:
         prog = None
         try:
             _, ext, _, buf = doc.extract_font(xref)
@@ -110,8 +123,8 @@ def _program(doc, xref):
                 prog = _Program(buf, ext)
         except Exception:
             prog = None
-        _PROGRAMS[key] = prog
-    return _PROGRAMS[key]
+        progs[xref] = prog
+    return progs[xref]
 
 
 class Outline:
@@ -124,35 +137,60 @@ class Outline:
                      max(y for _, y in pts)) if pts else None
 
 
+def _traced(doc, page):
+    """(font name without subset prefix, program, gid, origin, size, direction) of each character of the page whose
+    font program is embedded and readable. Two embedded fonts may have one name (subsets of one font): the
+    character's is the one whose glyph is as wide as the character's box (texttrace names fonts, not objects)."""
+    progs = {}
+    for xref, _, _, name, _, _ in page.get_fonts():
+        prog = _program(doc, xref)
+        if prog is not None and prog.ops_of is not None:
+            progs.setdefault(name.split('+')[-1], []).append(prog)
+    for sp in page.get_texttrace():
+        fname = (sp.get('font') or '').split('+')[-1]
+        cands = progs.get(fname)
+        if not cands or sp.get('wmode'):
+            continue
+        size = sp['size']
+        for _, gid, origin, bbox in sp['chars']:
+            prog = cands[0]
+            if len(cands) > 1:
+                w = (bbox[2] - bbox[0]) / size if size else None
+                fit = [p for p in cands if w is not None and p.advance(gid) is not None
+                       and abs(p.advance(gid) - w) < 0.003]
+                if len(fit) != 1:
+                    continue  # (which font's glyph it is can't be told)
+                prog = fit[0]
+            yield fname, prog, gid, origin, size, sp.get('dir', (1, 0))
+
+
 def page_outlines(doc, page):
     """{(font name without subset prefix, x, y of the origin rounded to 0.1 pt): Outline} for the characters of
     the page whose font program is embedded and readable ({} without fontTools)."""
     if BasePen is object:
         return {}
-    xrefs = {}
-    for xref, _, _, name, _, _ in page.get_fonts():
-        xrefs.setdefault(name.split('+')[-1], xref)
     out = {}
-    for sp in page.get_texttrace():
-        fname = (sp.get('font') or '').split('+')[-1]
-        if fname not in xrefs or sp.get('wmode'):
+    for fname, prog, gid, (ox, oy), size, (cos, sin) in _traced(doc, page):
+        ops = prog.ops(gid)
+        if ops is None:
             continue
-        prog = _program(doc, xrefs[fname])
-        if prog is None or prog.ops_of is None:
-            continue
-        size = sp['size']
-        cos, sin = sp.get('dir', (1, 0))
-        for _, gid, (ox, oy), _ in sp['chars']:
-            ops = prog.ops(gid)
-            if ops is None:
-                continue
 
-            def place(p):
-                # glyph space (y up) -> page space (y down), turned by the text direction
-                gx, gy = p[0] * size, p[1] * size
-                return (ox + gx * cos + gy * sin, oy + gx * sin - gy * cos)
-            out[(fname, round(ox, 1), round(oy, 1))] = Outline([(o[0],) + tuple(place(p) for p in o[1:]) for o in ops])
+        def place(p):
+            # glyph space (y up) -> page space (y down), turned by the text direction
+            gx, gy = p[0] * size, p[1] * size
+            return (ox + gx * cos + gy * sin, oy + gx * sin - gy * cos)
+        out[(fname, round(ox, 1), round(oy, 1))] = Outline([(o[0],) + tuple(place(p) for p in o[1:]) for o in ops])
     return out
+
+
+def page_glyphs(doc, page):
+    """{(font name without subset prefix, x, y of the origin rounded to 0.1 pt): (program, gid)} for the characters
+    of the page whose font program is embedded and readable: `program.ops(gid)` is the glyph's outline in em units
+    (y up, origin at the character's origin). Keyed like `page_outlines`, for `find`; upright text only."""
+    if BasePen is object:
+        return {}
+    return {(fname, round(ox, 1), round(oy, 1)): (prog, gid)
+            for fname, prog, gid, (ox, oy), _, d in _traced(doc, page) if tuple(d) == (1, 0)}
 
 
 def find(outs, font, x, y, tol=0.3):

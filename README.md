@@ -115,7 +115,9 @@ programming.
 
 Your answers go to your own glyph data folder, read over ungrave's own tables and kept across upgrades:
 `~/.local/share/ungrave/fonts` on Linux, `~/Library/Application Support/ungrave/fonts` on macOS,
-`%APPDATA%\ungrave\fonts` on Windows (or the folder named by the `UNGRAVE_DATA` environment variable). Each
+`%APPDATA%\ungrave\fonts` on Windows (or the folder named by the `UNGRAVE_DATA` environment variable). The
+`shapes` folder there holds the shapes of the symbols ungrave has read in your PDFs, one file per font family
+(learned at each conversion, to recognise those symbols in a PDF whose font was renumbered). Each
 file there is a small text file: please send it with an [issue](https://github.com/jhenin/ungrave/issues), so
 that everyone's ungrave reads that font. (Without `--user`, `ungrave-glyphs` writes into ungrave's own tables,
 for a development install.)
@@ -158,8 +160,10 @@ for a development install.)
 - Tempo values that aren't printed (playback tempo) can't be recovered. Nor can lyric hyphens that the
   program left out for lack of room (MuseScore 4 does): such syllables come out as separate words.
 - Some PDF printer drivers renumber the music font's characters (seen: an old Capella score printed
-  through the Windows PostScript driver and Ghostscript). Its symbols can't be recognised, and
-  ungrave stops with a message saying so.
+  through the Windows PostScript driver and Ghostscript). ungrave then recognises the symbols by their
+  shapes, but only those of a font family it has seen: the ones it ships with, and every family it has
+  read in your own PDFs (it keeps their shapes in `shapes/` in your glyph data folder, below). Symbols
+  whose shape it hasn't seen are left out, with a warning.
 - Each source program has been tested on a few scores. Symbols and layouts those scores don't
   use may be misread: watch the warnings.
 - Encore: one voice per staff; slurs are not written. Its tolerances scale with the staff size but

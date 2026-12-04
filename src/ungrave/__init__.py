@@ -61,6 +61,44 @@ def profile_for(src, backend=None):
     return BACKENDS[backend].PROFILE
 
 
+# the first warning of a PDF read by its glyphs' shapes (`read_by_shapes`): its unknown glyphs can't be taught by code
+SHAPES_SOURCE = "source: its music font was renumbered by the PDF printer; read by its glyphs' shapes"
+
+
+def read_by_shapes(src, dst, first_page, last_page):
+    """Convert a PDF whose music font no table reads by recognising its glyphs' shapes (`fonts.shapes`):
+    (backend name, the `shapes.Match`, warnings), or None when no family's shapes match."""
+    from . import vector
+    from .fonts import shapes
+    doc = pymupdf.open(src)
+    m = shapes.recognise(doc)
+    if m is None:
+        return None
+    name = FAMILY_BACKENDS.get(m.family, 'generic')
+    base = fonts.generic.profile(m.family, doc) if name == 'generic' else profile_for(src, name)
+    fnt = vector.profile(base, decode=shapes.compose(m, base.decode))
+    return name, m, vector.convert(src, dst, first_page, last_page, fnt=fnt)
+
+
+def learn_shapes(src, name, first_page, last_page):
+    """Record the shapes of the characters just read in the user's library (`fonts.shapes.learn`), under the family
+    the music font is (by its content); never raises."""
+    from .fonts import shapes, tables
+    if tables.USER is None or name in (None, 'encore'):
+        return
+    try:
+        doc = pymupdf.open(src)
+        family = fonts.identify(doc)
+        fnt = profile_for(src, name)
+        if family and fnt is not None:
+            first = (first_page or 1) - 1
+            last = min(last_page or len(doc), len(doc))
+            shapes.learn(doc, fnt, family, range(first, last))
+    except Exception as e:  # (learning is a side job: a conversion never fails for it)
+        import logging
+        logging.getLogger(__name__).warning('shapes not learned from %s: %s', src, e)
+
+
 def detect(src):
     """Name of the backend that recognises this PDF (see `detect_why`), or None."""
     return detect_why(src)[0]
@@ -92,11 +130,24 @@ def convert(src, dst, first_page=None, last_page=None, source=None, breaks=True,
             if path and os.path.exists(path) and not ours(path):
                 raise FileExistsError(f"{path} exists and was not written by ungrave; not replaced")
     name, family = (source, None) if source else detect_why(src)
-    if name is None:
-        raise UnsupportedPDF(f"{src}: no backend recognises this PDF "
-                             f"(supported: {', '.join(BACKENDS)})")
-    warnings = BACKENDS[name].convert(src, dst, first_page, last_page)
-    if family:
+    shaped = None
+    try:
+        if name is None:
+            raise UnsupportedPDF(f"{src}: no backend recognises this PDF "
+                                 f"(supported: {', '.join(BACKENDS)})")
+        warnings = BACKENDS[name].convert(src, dst, first_page, last_page)
+    except UnsupportedPDF:
+        # (a music font whose codes say nothing, renumbered by the PDF printer: its glyphs' shapes may)
+        shaped = None if source else read_by_shapes(src, dst, first_page, last_page)
+        if shaped is None:
+            raise
+        name, family, warnings = shaped
+    if shaped:
+        m = family
+        warnings.insert(0, f"{SHAPES_SOURCE} as {m.family} ({m.matched} of {m.total} characters)")
+    elif not source:
+        learn_shapes(src, name, first_page, last_page)
+    if family and not shaped:
         # (the program's habits are then the backend's, unconfirmed)
         how = name if name != 'generic' else f"its family's data, with {fonts.generic.program(family)} habits"
         warnings.insert(0, f"source: not recognised; read as {how} from its music font ({family} family)")

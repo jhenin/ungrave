@@ -19,6 +19,15 @@ DOWLAND = HERE / "Dowland_lachrimae_antiquae_Flow_my_tears_a_5.pdf"
 R1918 = HERE / "1918wewillrememberthem.pdf"
 
 
+def text_pdf(path):
+    """A PDF with text and no music: one no backend reads."""
+    import pymupdf
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "No music here")
+    doc.save(str(path))
+    return str(path)
+
+
 def has_qt():
     try:
         import PySide6.QtWidgets  # noqa: F401
@@ -71,13 +80,20 @@ class TestWorker(unittest.TestCase):
         self.assertEqual(w["places"][0][0], 2)
         self.assertEqual(res["unknown"], [])
 
-    @unittest.skipUnless(DOWLAND.exists(), "test score not present")
     def test_unsupported(self):
         with tempfile.TemporaryDirectory() as d:
-            res = self.run_worker(pdf=str(DOWLAND), dst=f"{d}/d.musicxml")
+            res = self.run_worker(pdf=text_pdf(f"{d}/t.pdf"), dst=f"{d}/t.musicxml")
         self.assertFalse(res["ok"])
         self.assertTrue(res["unsupported"])
-        self.assertEqual(res["step"], "reencoded")
+
+    @unittest.skipUnless(DOWLAND.exists(), "test score not present")
+    def test_read_by_shapes(self):
+        # a renumbered music font read by its glyphs' shapes: its unmatched characters can't be taught by code
+        with tempfile.TemporaryDirectory() as d:
+            res = self.run_worker(pdf=str(DOWLAND), dst=f"{d}/d.musicxml")
+        self.assertTrue(res["ok"])
+        self.assertIn("read by its glyphs' shapes", res["warnings"][0]["text"])
+        self.assertEqual(res["unknown"], [])
 
 
 @unittest.skipUnless(R1918.exists() and has_qt(), "needs PySide6 and the test score")
@@ -222,7 +238,6 @@ class TestDrop(unittest.TestCase):
                 app.close()
                 tables.USER = old
 
-    @unittest.skipUnless(DOWLAND.exists(), "test score not present")
     def test_unreadable(self):
         # a PDF that can't be read: the info bar says so and the Diagnosis tab appears; nothing to save
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -233,7 +248,7 @@ class TestDrop(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             old = tables.USER
             tables.USER = pathlib.Path(tmp) / "fonts"
-            app = App(str(DOWLAND))
+            app = App(text_pdf(pathlib.Path(tmp) / "t.pdf"))
             try:
                 t0 = time.time()
                 while (app.job is not None or app.result is None) and time.time() - t0 < 120:

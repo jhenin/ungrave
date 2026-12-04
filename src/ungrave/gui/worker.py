@@ -42,7 +42,10 @@ def run(pdf, dst, proof=None, first=None, last=None, source=None, breaks=True):
     for w in warnings:
         places = locate(w, geo) if not w.startswith('header:') else []
         items.append({'text': w, 'places': [[pg, list(box)] for pg, box in places]})
-    return {'ok': True, 'warnings': items, 'unknown': unknown_glyphs(warnings), 'first': first or 1}
+    # (a PDF read by its glyphs' shapes numbers its characters its own way: they can't be taught by code)
+    from .. import SHAPES_SOURCE
+    shaped = bool(warnings) and warnings[0].startswith(SHAPES_SOURCE)
+    return {'ok': True, 'warnings': items, 'unknown': [] if shaped else unknown_glyphs(warnings), 'first': first or 1}
 
 
 def main(argv=None):

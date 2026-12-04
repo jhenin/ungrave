@@ -31,6 +31,11 @@ def hint_warnings(pdf, warnings):
     kinds = {m.group(1) for w in warnings for m in [re.search(r'unknown glyph (\S+)', w)] if m}
     if not kinds:
         return None
+    from . import SHAPES_SOURCE
+    if warnings and warnings[0].startswith(SHAPES_SOURCE):
+        return (f"hint: {len(kinds)} kind(s) of glyph matched no known shape. This PDF numbers its music font's "
+                "characters its own way, so they can't be recorded by code; converting other PDFs of the same "
+                "family teaches ungrave more shapes")
     cmd = f"ungrave-glyphs {shlex.quote(pdf)}"
     return (f"hint: {len(kinds)} kind(s) of unknown glyph were not read; `{cmd}` shows what they may be, "
             f"`{cmd} --wizard` records them")

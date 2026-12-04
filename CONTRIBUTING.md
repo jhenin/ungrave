@@ -32,6 +32,9 @@ pip install --group dev     # pytest
   of a PDF and the characters ungrave doesn't read, with guesses; see "Adding glyphs or a font" below.
 - `python scripts/profile_dump.py score.pdf -o DIR`: the profile a PDF is read with, as behaviour: diff two
   dumps to check that a change of the tables or profiles reads every PDF the same.
+- `python scripts/harvest_shapes.py tests/*.pdf tests/private/*.pdf`: records the shapes of every character the
+  tables read in those PDFs into `src/ungrave/fonts/data/shapes/<family>.json` (shipped: see `fonts/shapes.py`).
+  Run it again after adding a test score or a family; `rm -r` the folder first to rebuild it from scratch.
 
 ## Testing
 

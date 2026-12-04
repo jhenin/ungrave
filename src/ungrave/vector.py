@@ -154,17 +154,10 @@ def read_page(page, fnt):
                     if c.strip():
                         glyphs.append(Glyph(fnt.TEXT_SYMBOL_MAP.get(c, c), x, s["y"], s["size"], fnt.TEXT_SYMBOL_FONT,
                                             (x, s["y"] - s["size"], xe, s["y"])))
-    musfont = music_font(glyphs, fnt)
-    # (font names compared without a subset prefix, 'ABCDEF+OpusSpecialStd')
-    extra = {g.font for g in glyphs if g.font.split('+')[-1] in fnt.extra_fonts}
-    if fnt.music_fonts_by_heads:
-        # every font with noteheads is a music font (Capella: one subset font per staff size)
-        heads = collections.Counter(g.font for g in glyphs if g.c in fnt.NOTEHEADS)
-        extra |= {f for f, n in heads.items() if n >= fnt.music_fonts_by_heads}
-    extra.add(fnt.TEXT_SYMBOL_FONT)
+    musfonts = music_fonts(glyphs, fnt)
     mus, seen = [], set()
     for g in glyphs:
-        if g.font == musfont or g.font in extra:
+        if g.font in musfonts:
             # a symbol drawn twice at one place (Capella: clef, key and time of the piano staves) is one
             # symbol; a notehead or rest drawn twice belongs to two voices (Finale, Capella)
             k = (g.c, round(g.x, 2), round(g.y, 2))
@@ -172,7 +165,7 @@ def read_page(page, fnt):
                 continue
             seen.add(k)
             mus.append(g)
-    texts = [s for s in spans if s["font"] != musfont and s["font"] not in extra and s["text"].strip()
+    texts = [s for s in spans if s["font"] not in musfonts and s["text"].strip()
              and not s.get("symbols")
              and (not fnt.text_filter or fnt.text_filter(s))]
     # a metronome note (and its dot) drawn in the music font, beside the text "= 60" (Capella): a text of its own,
@@ -295,7 +288,7 @@ def read_page(page, fnt):
     hb, hl = hairline_beams(hl, slant)
     beams = merge_beam_pieces(beams + hb)
     hl, vl = merge_hairlines(hl), [(x, y0, y1, w) for y0, y1, x, w in merge_hairlines([(y0, y1, x, w) for x, y0, y1, w in vl])]
-    return dict(mus=mus, glyphs=glyphs, musfonts={musfont} | extra, texts=texts, hl=hl, vl=vl, beams=beams, arcs=arcs, boxes=boxes, hooks=hooks, dashed=dashed, squares=squares, strokes=strokes,
+    return dict(mus=mus, glyphs=glyphs, musfonts=musfonts, texts=texts, hl=hl, vl=vl, beams=beams, arcs=arcs, boxes=boxes, hooks=hooks, dashed=dashed, squares=squares, strokes=strokes,
                 width=page.rect.width, height=page.rect.height)
 
 
@@ -381,6 +374,19 @@ def merge_hairlines(lines):
                 lo, hi = run[0][2], run[-1][2]
                 out.append((min(r[0] for r in run), max(r[1] for r in run), (lo + hi) / 2, hi - lo + run[0][3]))
             run = [l]
+    return out
+
+
+def music_fonts(glyphs, fnt):
+    """The fonts of a page's glyphs that are music fonts: the main one (`music_font`), the profile's `extra_fonts`,
+    with `music_fonts_by_heads` every font with that many noteheads, and the font of symbols set as text."""
+    # (font names compared without a subset prefix, 'ABCDEF+OpusSpecialStd')
+    out = {music_font(glyphs, fnt)} | {g.font for g in glyphs if g.font.split('+')[-1] in fnt.extra_fonts}
+    if fnt.music_fonts_by_heads:
+        # every font with noteheads is a music font (Capella: one subset font per staff size)
+        heads = collections.Counter(g.font for g in glyphs if g.c in fnt.NOTEHEADS)
+        out |= {f for f, n in heads.items() if n >= fnt.music_fonts_by_heads}
+    out.add(fnt.TEXT_SYMBOL_FONT)
     return out
 
 
@@ -1702,8 +1708,9 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
     # articulations: glyph horizontally aligned with a chord; breath marks after the preceding chord
     rest_fermatas = []
     for g in gs:
-        if g.c not in fnt.ARTIC or id(g) in dot_owner:
-            continue  # (an augmentation dot is not a staccato)
+        if g.c not in fnt.ARTIC or id(g) in dot_owner or g.c in fnt.NOTEHEADS:
+            continue  # (an augmentation dot is not a staccato; a notehead is not an articulation: capella3Regular's
+            # "U" is a breve, its family's capella "U" a fermata)
         a = fnt.ARTIC[g.c]
         gx = (g.bbox[0] + g.bbox[2]) / 2
         if a == 'breath':

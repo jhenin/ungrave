@@ -320,12 +320,23 @@ class TestUnreadable(unittest.TestCase):
 
     @unittest.skipUnless(DOWLAND.exists(), "test score not present")
     def test_reencoded_music_font(self):
-        # Capella (2004) through the Windows PostScript driver and Ghostscript: the music font's characters
-        # are renumbered in order of use, so no symbol is recognised (reading them is not attempted)
-        from ungrave import UnsupportedPDF, convert
+        # Capella (2004) through the Windows PostScript driver and Ghostscript: the music font's characters are
+        # renumbered in order of use, so no code is recognised; its glyphs' shapes are (`fonts.shapes`, the packaged
+        # signatures). Left unread: 3 characters of the first system and one per staff end (0x0A). The last measure
+        # before the repeat is half a measure, as printed.
+        import music21
+        from ungrave import SHAPES_SOURCE, convert
         with tempfile.TemporaryDirectory() as d:
-            with self.assertRaisesRegex(UnsupportedPDF, "no notes or rests"):
-                convert(str(DOWLAND), str(pathlib.Path(d) / "out.musicxml"))
+            out = pathlib.Path(d) / "out.musicxml"
+            warnings = convert(str(DOWLAND), str(out))
+            s = music21.converter.parse(str(out))
+        self.assertTrue(warnings[0].startswith(f"{SHAPES_SOURCE} as capella3regular"))
+        self.assertEqual([len(p.getElementsByClass('Measure')) for p in s.parts], [25] * 5)
+        self.assertEqual(len(s.recurse().notes), 470)
+        durations = [w for w in warnings if 'duration' in w]
+        self.assertEqual(len(durations), 5)
+        self.assertTrue(all(' m24: duration 4 != 8' in w for w in durations), durations)
+        self.assertFalse(s.recurse().getElementsByClass('Fermata'))  # (a breve is not a fermata)
 
     def test_unmetered_empty_measure(self):
         # a measure without time signature that is empty in every part (nothing was read in it)

@@ -20,6 +20,8 @@ SCHUTZ = HERE / "Schütz die mit Tränen.pdf"
 DOWLAND = HERE / "Dowland_lachrimae_antiquae_Flow_my_tears_a_5.pdf"
 MAGNUM = HERE / "IMSLP19716-PMLP46230-O_Magnum_Mysterium.pdf"
 DIXIT = HERE / "1.DixitDominus-RV595.pdf"
+ZUM_SCHLUSS = HERE / "Zum_schluss,_op.65_no.15_Brahms.pdf"
+VICTORIA = HERE / "Victoria.pdf"
 
 
 def private_rule(rule):
@@ -776,6 +778,73 @@ for _pdf in sorted(PRIVATE.glob("*.pdf")):
             d = glyphs.diagnose(str(pdf))
             self.assertEqual((d.step, d.family), (exp["step"], exp.get("family")))
         setattr(TestDiagnose, "test_private_" + re.sub(r"\W", "_", _pdf.stem), _test)
+
+
+
+class TestShapes(unittest.TestCase):
+    """Characters recognised by their glyphs' shapes (`fonts.shapes`)."""
+
+    @unittest.skipUnless(ZUM_SCHLUSS.exists(), "test score not present")
+    def test_signature_size_free(self):
+        # one glyph of one font has one signature at every size (Capella: a subset font per staff size)
+        import pymupdf
+        from ungrave.fonts import shapes
+        chars = shapes.font_chars(pymupdf.open(str(ZUM_SCHLUSS)))
+        heads = [sig for (f, c), (n, sig) in chars.items() if c == "Â" and sig]
+        self.assertGreater(len(heads), 1)
+        self.assertTrue(all(shapes.same(heads[0], h) for h in heads))
+        self.assertFalse(shapes.same(heads[0], next(sig for (f, c), (n, sig) in chars.items() if c == "‰" and sig)))
+
+    @unittest.skipUnless(DOWLAND.exists(), "test score not present")
+    def test_recognise_renumbered(self):
+        from ungrave import fonts
+        from ungrave.fonts import shapes, tables
+        m = shapes.recognise(str(DOWLAND))
+        self.assertEqual(m.family, "capella3regular")
+        fnt = fonts.family(m.family).font
+        (decode,) = m.decode.values()
+        self.assertEqual(tables.role_of(fnt, decode["\x07"]), ("notehead", "black"))  # (its 207 black heads)
+        self.assertEqual(tables.role_of(fnt, decode["\x0d"]), ("time_symbol", (2, 2, "cut")))
+
+    def test_nearest_common_reading(self):
+        # two characters drawn alike (SMuFL's dot and repeat dot): the more common reading
+        from ungrave import fonts
+        from ungrave.fonts import shapes
+        sig = [0.0, -0.1, 0.2, 0.1, "f" * 64]
+        table = {"\ue044": [sig], "\ue1e7": [sig]}
+        self.assertEqual(shapes.nearest(sig, table, fonts.family("smufl").font), "\ue1e7")
+        self.assertIsNone(shapes.nearest([0.0, -0.1, 0.5, 0.1, "f" * 64], table, fonts.family("smufl").font))
+
+    @unittest.skipUnless(VICTORIA.exists(), "test score not present")
+    def test_new_family_files(self):
+        # an entirely new family, known only from the user's folder: its tables (<family>.toml, as the wizard
+        # writes them) and its shapes (shapes/<family>.json, learned from a PDF read with it) make a PDF readable
+        # by shapes as that family; learning again adds nothing; without shapes, no match
+        import pymupdf
+        from ungrave import vector
+        from ungrave.fonts import generic, shapes, tables
+        old = tables.USER, shapes.PACKAGED
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                tables.USER = pathlib.Path(tmp) / "fonts"
+                tables.USER.mkdir()
+                shapes.PACKAGED = pathlib.Path(tmp) / "packaged"  # (none: the user's shapes only)
+                text = (tables.DATA / "maestro.toml").read_text(encoding="utf-8")
+                text = re.sub(r"^names = .*$", 'names = ["NoSuchFont"]', text, flags=re.M)
+                (tables.USER / "newfamily.toml").write_text(text, encoding="utf-8")
+                tables.clear()
+                doc = pymupdf.open(str(VICTORIA))
+                self.assertIsNone(shapes.recognise(doc))
+                fnt = vector.profile(generic.profile("newfamily", doc))
+                self.assertGreater(shapes.learn(doc, fnt, "newfamily"), 10)
+                self.assertTrue((tables.USER / "shapes" / "newfamily.json").exists())
+                self.assertEqual(shapes.learn(doc, fnt, "newfamily"), 0)
+                m = shapes.recognise(doc)
+                self.assertEqual(m.family, "newfamily")
+                self.assertGreater(m.matched, 10)
+            finally:
+                tables.USER, shapes.PACKAGED = old
+                tables.clear()
 
 
 if __name__ == "__main__":

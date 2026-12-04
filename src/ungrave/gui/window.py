@@ -704,7 +704,10 @@ class App(QMainWindow):
             'rasterized': 'The music is an image (a scan, or a PDF printed as pictures): ungrave reads only the '
                           'vector drawing a notation program exports, so it cannot read this PDF.',
             'reencoded': 'Its music font was renumbered when the PDF was made (codes in order of use): the same '
-                         'character means another symbol in each PDF, so it cannot be taught once for all.',
+                         'character means another symbol in each PDF, so it cannot be taught once for all. ungrave '
+                         'then recognises its symbols by their shapes, but only for a font family it has seen: '
+                         'converting a PDF of the same family (made another way, with readable codes) teaches it them; '
+                         'then convert this one again.',
         }.get(step, '')
         self.diagtext.setPlainText(res['error'] + '\n\n' + (why + '\n\n' if why else '') + (res.get('diagnosis') or ''))
         self.teach_btn.setVisible(step in TEACHABLE)

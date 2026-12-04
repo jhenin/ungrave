@@ -817,9 +817,10 @@ def diagnose(pdf, pages=None):
         dg.evidence.append(f"codes {codes[0]}..{codes[-1]}: numbered in order of use by the PDF printer, not the "
                            "font's own encoding")
         dg.proposal += [
-            "the codes are this PDF's own: a table for them reads this PDF only. Either a per-score decode "
-            "(code -> a known family's character, as a `decode` hook on that family's profile), or recognising the "
-            "glyphs by their outlines (not implemented)",
+            "the codes are this PDF's own: a table for them reads this PDF only. Its glyphs are recognised by their "
+            "shapes when a PDF of the same font family has been read before (`fonts.shapes`: the signatures ungrave "
+            "ships, and those it learns from each conversion in your data folder); none matched. Converting a PDF of "
+            "this family whose codes are readable teaches them, then convert this one again",
             "check the guesses on the context sheet (`--sheet`, or `--wizard`)"]
     else:
         dg.step = 'new-family'
