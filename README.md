@@ -103,7 +103,7 @@ to the places worth checking in the result.
 If ungrave can't read a PDF, it says why: for example the music is a scanned image, or the PDF uses a
 music font ungrave doesn't know yet. The command `ungrave-glyphs score.pdf` (installed with ungrave) looks
 at the PDF's fonts in detail. It shows the symbols ungrave doesn't know, with a guess for each, and
-`--sheet symbols.pdf` shows each of them in place in the score, drawn in red. The window's Glyphs tab, or
+`--sheet symbols.pdf` shows each of them in place in the score, drawn in red. The window's Unknown characters tab, or
 `ungrave-glyphs score.pdf --wizard --user`, goes through those symbols one by one, proposes what each one
 probably is (from its shape, its place and its name), and records your answers; for a music font ungrave
 doesn't know at all, it first asks a couple of questions about the font, and ungrave then reads it with no

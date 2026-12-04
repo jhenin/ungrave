@@ -97,7 +97,7 @@ Each source program has its own backend, because every program draws slightly di
   (settings, the conversion `Job`, the glyph panel's values: no display needed), `window.py` (the window; its test
   runs on Qt's offscreen platform), `worker.py` (one conversion in a process of its own: profiles are built when
   the backends are imported, so new glyph data is only read by a new process; it also makes Cancel possible).
-  The Check tab shows the proof PDF; warnings are placed with `proof.locate`.
+  The Side-by-side proof tab shows the proof PDF; warnings are placed with `proof.locate`.
 
 ## Adding glyphs or a font
 

@@ -235,7 +235,7 @@ class App(QMainWindow):
         split.setStretchFactor(0, 1)
         split.setStretchFactor(1, 3)
         split.setSizes([360, 940])
-        self.tabs.addTab(split, 'Check')
+        self.tabs.addTab(split, 'Side-by-side proof')
 
     def _glyph_tab(self):
         tab = QWidget()
@@ -353,7 +353,7 @@ class App(QMainWindow):
         split.addWidget(right)
         split.setSizes([400, 900])
         lay.addWidget(split, 1)
-        self.tabs.addTab(tab, 'Glyphs')
+        self.tabs.addTab(tab, 'Unknown characters')
 
     def _diag_tab(self):
         tab = QWidget()
@@ -363,7 +363,7 @@ class App(QMainWindow):
         self.diagtext.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
         self.diagtext.setPlainText('When a PDF cannot be read, why, and what can be done about it, shows here.')
         lay.addWidget(self.diagtext)
-        self.teach_btn = QPushButton('Teach ungrave this font (Glyphs tab)')
+        self.teach_btn = QPushButton('Teach ungrave this font (Unknown characters tab)')
         self.teach_btn.clicked.connect(self.survey)
         self.teach_btn.setVisible(False)
         lay.addWidget(hbox(self.teach_btn))
@@ -527,7 +527,7 @@ class App(QMainWindow):
         self.tabs.setCurrentIndex(0)
         msg = f"Converted: {len(self.proof)} page(s), {n} warning(s)."
         if res['unknown']:
-            msg += f" {len(res['unknown'])} kind(s) of glyph not read: see the Glyphs tab."
+            msg += f" {len(res['unknown'])} kind(s) of glyph not read: see the Unknown characters tab."
             self.survey(show=False)
         self.status(msg)
 

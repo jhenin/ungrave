@@ -79,7 +79,7 @@ project. Output goes through music21. One backend per source program: `encore`, 
   Tk was dropped: uv's python-build-standalone Tk has no Xft, so its text is not anti-aliased on Linux): `app.py` (settings in `gui.json` beside the
   user data, `Job` = `worker.py` run as `python -m ungrave.gui.worker` in a new process: backend profiles are built
   at import, so glyph answers are read only by a fresh process; value menus/parsing of the glyph panel),
-  `window.py` (toolbar; tabs Check = the proof PDF page by page + warnings located by `proof.locate`, Glyphs =
+  `window.py` (toolbar; tabs Side-by-side proof = the proof PDF page by page + warnings located by `proof.locate`, Unknown characters =
   `glyphs.prepare(..., user=True)` Session with crops from `context_sheet`, Diagnosis; pages and crops rendered
   at the screen's device pixel ratio). Background work is polled by a QTimer (Job's queue, the survey thread's
   queue), not Qt signals. `tests/test_gui.py` (the window test runs with QT_QPA_PLATFORM=offscreen).
