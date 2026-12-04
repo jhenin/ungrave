@@ -31,6 +31,7 @@ dependencies = [
     "verovio>=4.0",  # renders the result in the proof PDF (--proof)
     "tomli>=1.1; python_version < '3.11'",  # glyph tables (fonts/data/*.toml)
     "fonttools>=4.0",  # glyph names and outlines of embedded fonts (ungrave-glyphs, the GUI's glyph panel)
+    "pyside6-essentials>=6.6",  # the window (`ungrave`): a dependency, so that `uvx ungrave` opens it
 ]
 
 [project.urls]
@@ -41,21 +42,15 @@ Issues = "https://github.com/jhenin/ungrave/issues"
 [dependency-groups]
 # test runner (installed by `uv sync`; with pip >= 25.1: `pip install --group dev`)
 dev = [
-    "pyside6-essentials>=6.6",
     "pytest>=9.2.0",
 ]
 
 [project.scripts]
-ungrave = "ungrave.cli:main"
+ungrave-cli = "ungrave.cli:main"
 ungrave-glyphs = "ungrave.glyphs:main"
 
 [project.gui-scripts]
-ungrave-gui = "ungrave.gui.app:main"
-
-[project.optional-dependencies]
-gui = [
-    "pyside6-essentials>=6.6",
-]
+ungrave = "ungrave.gui.app:main"  # the window: `uvx ungrave`
 
 [tool.setuptools.dynamic]
 version = { attr = "ungrave.__version__" }

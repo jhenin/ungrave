@@ -15,11 +15,12 @@ pip install -e .
 pip install --group dev     # pytest
 ```
 
-`python -m ungrave score.pdf` runs the converter from the source tree.
+From the source tree, `python -m ungrave` opens the window and `python -m ungrave.cli score.pdf` runs the
+converter (installed: `ungrave`, `ungrave-cli`).
 
 ## Helper scripts
 
-- `ungrave score.pdf --proof` (a user option, but the first thing to look at): `score.proof.pdf` shows each
+- `ungrave-cli score.pdf --proof` (a user option, but the first thing to look at): `score.proof.pdf` shows each
   source page with the warnings marked, next to the result rendered by verovio.
 - `python scripts/render.py out.musicxml`: renders the result to SVG/PNG pages with verovio
   (PNG needs inkscape).
@@ -96,7 +97,8 @@ Each source program has its own backend, because every program draws slightly di
 - `glyphs.py` (`ungrave-glyphs`) and `proof.py` (`--proof`): tools around the conversion, not part of it.
   `glyphs.prepare` gives a `Session` (the survey or diagnosis of a PDF, the characters to define, where the
   answers go, and the actions that write them), shared by the command line and the window.
-- `gui/` (`ungrave-gui`, Qt through PySide6, the `gui` extra; installed by `uv sync` for the tests): `app.py`
+- `gui/` (`ungrave`, the default command; Qt through PySide6, a dependency so that `uvx ungrave` opens the window):
+  `app.py`
   (settings, the conversion `Job`, the glyph panel's values: no display needed), `window.py` (the window; its test
   runs on Qt's offscreen platform), `worker.py` (one conversion in a process of its own: profiles are built when
   the backends are imported, so new glyph data is only read by a new process; it also makes Cancel possible).

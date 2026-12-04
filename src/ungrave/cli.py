@@ -43,7 +43,7 @@ def hint_warnings(pdf, warnings):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        prog="ungrave",
+        prog="ungrave-cli",
         description="Convert a vector PDF score to MusicXML by reading its glyphs and paths (no OCR).")
     ap.add_argument("pdf", type=pathlib.Path, help="input PDF")
     ap.add_argument("-o", "--output", type=pathlib.Path,

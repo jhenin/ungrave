@@ -17,8 +17,15 @@ The PDF must come straight from the notation program (exported, or printed to a 
 
 ## Install
 
-ungrave needs Python 3.10 or later. Install it as a command-line tool with
-[pipx](https://pipx.pypa.io) or [uv](https://docs.astral.sh/uv/):
+With [uv](https://docs.astral.sh/uv/), one command opens ungrave, with nothing else to install (uv brings its own
+Python):
+
+```sh
+uvx ungrave
+```
+
+(the first time, uv downloads ungrave and what it needs, Qt for the window included, into its cache). To install it
+for good, with [pipx](https://pipx.pypa.io) (Python 3.10 or later) or uv:
 
 ```sh
 pipx install ungrave
@@ -26,29 +33,37 @@ pipx install ungrave
 uv tool install ungrave
 ```
 
-Or, into the current Python environment, `pip install ungrave`.
-
-For the window, `ungrave-gui` (below), install the `gui` extra, which adds Qt for Python (PySide6):
-
-```sh
-pipx install "ungrave[gui]"
-# or
-uv tool install "ungrave[gui]"
-```
-
-To try it without installing anything, open the
-[Colab notebook](https://colab.research.google.com/github/jhenin/ungrave/blob/master/examples/ungrave_colab.ipynb)
-(needs a Google account; your PDF is uploaded to a temporary Google machine).
+Or, into the current Python environment, `pip install ungrave`. Then `ungrave` opens the window and `ungrave-cli`
+converts from the command line.
 
 ## Use
 
+### The window
+
+`ungrave` (or `ungrave score.pdf`) opens the window, on Windows, macOS and Linux:
+
+- open a PDF (or drop it on the window): it is converted at once. The second row (pages, source program,
+  "No breaks") is for converting again differently;
+- the **Proof** tab shows each page of the original beside the result as read, with the warnings listed beside it.
+  Selecting a warning shows its place; clicking a place marked in red selects its warning; **Save proof...** keeps
+  the proof PDF;
+- **Save MusicXML...** writes the `.mxl` (it asks before replacing a file ungrave didn't write), **Open in notation
+  program** opens it in yours;
+- when something needs fixing, a bar under the buttons says so. Symbols ungrave didn't read: **Teach them...** opens
+  the **Unknown characters** tab, each shown in place in the score with a guess of what it is; choose what it is,
+  save, and **Convert again**. Your answers are kept in your own glyph data (below). **Glyphs...** opens that tab
+  at any time. A PDF that can't be read at all: the **Diagnosis** tab says why, and whether its music font can be
+  taught.
+
+### The command line
+
 ```sh
-ungrave score.pdf                    # writes score.mxl
-ungrave score.pdf -o out.musicxml    # plain (uncompressed) MusicXML, or another name
-ungrave score.pdf -p 1-2             # only pages 1 to 2
-ungrave score.pdf --source finale    # don't guess the source program
-ungrave score.pdf --proof            # also writes score.proof.pdf, to check the result
-ungrave score.pdf --no-breaks        # let the notation program lay the score out anew
+ungrave-cli score.pdf                    # writes score.mxl
+ungrave-cli score.pdf -o out.musicxml    # plain (uncompressed) MusicXML, or another name
+ungrave-cli score.pdf -p 1-2             # only pages 1 to 2
+ungrave-cli score.pdf --source finale    # don't guess the source program
+ungrave-cli score.pdf --proof            # also writes score.proof.pdf, to check the result
+ungrave-cli score.pdf --no-breaks        # let the notation program lay the score out anew
 ```
 
 Open the resulting `.mxl` file (compressed MusicXML) in MuseScore, Sibelius, Finale, Dorico or any
@@ -69,23 +84,6 @@ for the same measures, and then splits systems and pushes pages.
 `--proof` writes a PDF to check the result with: each page of the original, with the places
 that raised a warning marked in red, next to the same page rendered from the result, and the
 page's warnings listed below.
-
-### The window
-
-`ungrave-gui` (or `ungrave-gui score.pdf`) does the same in a window, on Windows, macOS and Linux:
-
-- open a PDF (or drop it on the window): it is converted at once. The second row (pages, source program,
-  "No breaks") is for converting again differently;
-- the **Proof** tab shows each page of the original beside the result as read, with the warnings listed beside it.
-  Selecting a warning shows its place; clicking a place marked in red selects its warning; **Save proof...** keeps
-  the proof PDF;
-- **Save MusicXML...** writes the `.mxl` (it asks before replacing a file ungrave didn't write), **Open in notation
-  program** opens it in yours;
-- when something needs fixing, a bar under the buttons says so. Symbols ungrave didn't read: **Teach them...** opens
-  the **Unknown characters** tab, each shown in place in the score with a guess of what it is; choose what it is,
-  save, and **Convert again**. Your answers are kept in your own glyph data (below). **Glyphs...** opens that tab
-  at any time. A PDF that can't be read at all: the **Diagnosis** tab says why, and whether its music font can be
-  taught.
 
 ### Warnings
 

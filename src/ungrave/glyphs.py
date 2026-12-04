@@ -715,7 +715,7 @@ def diagnose(pdf, pages=None):
         if encore.detect(doc):
             dg.step = 'staff-glyphs'
             dg.evidence.append("no staff lines drawn as lines; a font draws them as '=' glyphs (Encore)")
-            dg.proposal.append("read with the Encore backend: `ungrave -s encore`")
+            dg.proposal.append("read with the Encore backend: `ungrave-cli -s encore`")
         elif bitmap or sv.images > 0.3:
             dg.step = 'rasterized'
             if bitmap:

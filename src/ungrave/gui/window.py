@@ -1,4 +1,4 @@
-"""The window of `ungrave-gui` (Qt, through PySide6; see `app` for what needs no display).
+"""The window of `ungrave` (Qt, through PySide6; see `app` for what needs no display).
 
 - Header, two rows: the workflow (open a PDF or drop one on the window: it is converted at once, a `Job` in the
   worker process; the file; the two main buttons, Open in notation program and Save MusicXML), then the

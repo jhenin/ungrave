@@ -86,8 +86,11 @@ project. Output goes through music21. One backend per source program: `encore`, 
   family's `FONT` plus the program's habits (`PROFILE`), `detect`, `convert` (= `vector.convert`). The
   habits come from one or two scores each: hypotheses, to be measured on the score where possible.
 - Boundary: `vector` reads PDFs into per-staff dicts; `common` builds measures and writes MusicXML.
-- `src/ungrave/cli.py`: `ungrave score.pdf [-o out] [-p 1-3] [-s <backend>]`; `ungrave-glyphs` (glyphs.py).
-- `src/ungrave/gui/` (`ungrave-gui`, Qt via PySide6-Essentials: the optional extra `gui`, also in the dev group;
+- `src/ungrave/cli.py`: `ungrave-cli score.pdf [-o out] [-p 1-3] [-s <backend>]`; `ungrave-glyphs` (glyphs.py).
+  `ungrave` (no suffix) is the window (`gui.app.main`; `python -m ungrave`): options given to it get a pointer to
+  `ungrave-cli`. PySide6-Essentials is a regular dependency, so that `uvx ungrave` opens the window with nothing
+  installed.
+- `src/ungrave/gui/` (`ungrave`, Qt via PySide6-Essentials, a dependency;
   Tk was dropped: uv's python-build-standalone Tk has no Xft, so its text is not anti-aliased on Linux): `app.py` (settings in `gui.json` beside the
   user data, `Job` = `worker.py` run as `python -m ungrave.gui.worker` in a new process: backend profiles are built
   at import, so glyph answers are read only by a fresh process; value menus/parsing of the glyph panel),
@@ -100,8 +103,6 @@ project. Output goes through music21. One backend per source program: `encore`, 
   queue), not Qt signals. `tests/test_gui.py` (the window test runs with QT_QPA_PLATFORM=offscreen).
 - `README.md` is for users (it is the PyPI page: absolute links only); `CONTRIBUTING.md` for developers
   (setup, scripts, tests, architecture, adding a backend, test-score credits).
-- `examples/ungrave_colab.ipynb`: Colab notebook for users (install, upload, convert via `ungrave.convert`,
-  download); linked from the README. Installs from PyPI.
 - `src/ungrave/proof.py`: `--proof` PDF: each source page with the warnings marked (located through
   `Log.geometry`: system boxes, measure boxes by (part name, measure number); warning texts are parsed for
   `pN sM [NAME mK]:` and `xN`/`arc A-B`), next to verovio's rendering (SVG -> PDF by MuPDF, with two
@@ -144,7 +145,7 @@ project. Output goes through music21. One backend per source program: `encore`, 
   files (this one included); notes about them go in `CLAUDE.local.md`.
 
 Environment: `.venv` made with uv, package installed in editable mode (`uv sync`; verovio is a regular dependency).
-Run things with `.venv/bin/python`, `.venv/bin/ungrave`.
+Run things with `.venv/bin/python`, `.venv/bin/ungrave-cli` (`.venv/bin/ungrave` is the window).
 
 ## Reference scores and verification loop
 

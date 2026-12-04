@@ -2000,18 +2000,13 @@ dependencies = [
     { name = "music21", version = "10.5.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "pymupdf", version = "1.28.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "pymupdf", version = "2.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "pyside6-essentials" },
     { name = "tomli", marker = "python_full_version < '3.11'" },
     { name = "verovio" },
 ]
 
-[package.optional-dependencies]
-gui = [
-    { name = "pyside6-essentials" },
-]
-
 [package.dev-dependencies]
 dev = [
-    { name = "pyside6-essentials" },
     { name = "pytest" },
 ]
 
@@ -2020,17 +2015,13 @@ requires-dist = [
     { name = "fonttools", specifier = ">=4.0" },
     { name = "music21", specifier = ">=9.1" },
     { name = "pymupdf", specifier = ">=1.24" },
-    { name = "pyside6-essentials", marker = "extra == 'gui'", specifier = ">=6.6" },
+    { name = "pyside6-essentials", specifier = ">=6.6" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=1.1" },
     { name = "verovio", specifier = ">=4.0" },
 ]
-provides-extras = ["gui"]
 
 [package.metadata.requires-dev]
-dev = [
-    { name = "pyside6-essentials", specifier = ">=6.6" },
-    { name = "pytest", specifier = ">=9.2.0" },
-]
+dev = [{ name = "pytest", specifier = ">=9.2.0" }]
 
 [[package]]
 name = "urllib3"

@@ -1,4 +1,4 @@
-"""`ungrave-gui`: the window (`window.App`, Qt through PySide6) and what it uses that needs no display: its
+"""`ungrave`: the window (`window.App`, Qt through PySide6) and what it uses that needs no display: its
 settings, the conversion job (`Job`: `worker` in a process of its own), the value menus of the glyph panel, page
 rendering."""
 import json
@@ -10,8 +10,11 @@ import subprocess
 import sys
 import threading
 
-QT_MISSING = ("ungrave-gui needs Qt for Python (PySide6), installed with ungrave's 'gui' extra:\n"
-              "  pipx install 'ungrave[gui]'   (or: uv tool install 'ungrave[gui]', pip install 'ungrave[gui]')")
+QT_MISSING = ("ungrave's window needs Qt for Python (PySide6), a dependency of ungrave that can't be loaded here\n"
+              "(installed without its dependencies?): pip install pyside6-essentials. Without a display, use the\n"
+              "command line: ungrave-cli score.pdf")
+CLI_HINT = ("usage: ungrave [score.pdf]   (opens the window)\n"
+            "The command-line converter, with its options, is ungrave-cli:\n  ungrave-cli {args}")
 
 
 # ---------- settings ----------
@@ -166,8 +169,12 @@ def png_bytes(page, zoom, clip=None):
 
 
 def main(argv=None):
-    """`ungrave-gui [score.pdf]`."""
+    """`ungrave [score.pdf]`. Options (`--help`, `-o`...) are `ungrave-cli`'s: said, not run."""
     argv = sys.argv[1:] if argv is None else argv
+    if len(argv) > 1 or any(a.startswith('-') for a in argv):
+        import shlex
+        print(CLI_HINT.format(args=' '.join(shlex.quote(a) for a in argv)), file=sys.stderr)
+        return 2
     try:
         from PySide6.QtWidgets import QApplication
     except ImportError:
