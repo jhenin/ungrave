@@ -818,7 +818,7 @@ class TestShapes(unittest.TestCase):
     @unittest.skipUnless(VICTORIA.exists(), "test score not present")
     def test_new_family_files(self):
         # an entirely new family, known only from the user's folder: its tables (<family>.toml, as the wizard
-        # writes them) and its shapes (shapes/<family>.json, learned from a PDF read with it) make a PDF readable
+        # writes them) and its shapes (<family>.shapes.json, learned from a PDF read with it) make a PDF readable
         # by shapes as that family; learning again adds nothing; without shapes, no match
         import pymupdf
         from ungrave import vector
@@ -837,7 +837,7 @@ class TestShapes(unittest.TestCase):
                 self.assertIsNone(shapes.recognise(doc))
                 fnt = vector.profile(generic.profile("newfamily", doc))
                 self.assertGreater(shapes.learn(doc, fnt, "newfamily"), 10)
-                self.assertTrue((tables.USER / "shapes" / "newfamily.json").exists())
+                self.assertTrue((tables.USER / "newfamily.shapes.json").exists())
                 self.assertEqual(shapes.learn(doc, fnt, "newfamily"), 0)
                 m = shapes.recognise(doc)
                 self.assertEqual(m.family, "newfamily")

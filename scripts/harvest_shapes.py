@@ -1,4 +1,4 @@
-"""Harvest glyph signatures (`fonts.shapes`) from PDFs into the packaged library, `src/ungrave/fonts/data/shapes/<family>.json`.
+"""Harvest glyph signatures (`fonts.shapes`) from PDFs into the packaged library, `src/ungrave/fonts/data/<family>.shapes.json`.
 
 Usage: python scripts/harvest_shapes.py in.pdf [...] [-o FOLDER]
 Each PDF is read with the profile of its detected backend, under the family its music font is (`fonts.identify`);
@@ -20,7 +20,7 @@ from ungrave.fonts import shapes  # noqa: E402
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('pdf', nargs='+')
-    ap.add_argument('-o', default=str(shapes.PACKAGED), help='the shapes folder (default: the packaged one)')
+    ap.add_argument('-o', default=str(shapes.PACKAGED), help='the folder of the shapes files (default: the packaged data folder)')
     a = ap.parse_args()
     import pymupdf
     for pdf in a.pdf:

@@ -58,8 +58,8 @@ project. Output goes through music21. One backend per source program: `encore`, 
   programs are cached on the document (`doc._ungrave_programs`: an `id()` is reused by later documents).
   `fonts/shapes.py`: characters recognised by their glyphs' shapes, used by the conversion: a *signature* (ink box in
   em around the origin + 16x16 grid, not the outline; `same`: boxes within 0.01 em, grids within 6%), a library per
-  family (`data/shapes/<family>.json` shipped, harvested by `scripts/harvest_shapes.py`; `shapes/<family>.json` in
-  the user folder, learned after each conversion by `ungrave.learn_shapes` under `fonts.identify`'s family, only
+  family (`data/<family>.shapes.json` shipped beside its tables, harvested by `scripts/harvest_shapes.py`;
+  `<family>.shapes.json` in the user folder, learned after each conversion by `ungrave.learn_shapes` under `fonts.identify`'s family, only
   from fonts whose characters are 80% read in the document; a new family taught by the wizard gets its file at its
   first conversion). When no backend reads a PDF (UnsupportedPDF, not with `-s`), `ungrave.read_by_shapes`:
   `shapes.recognise` decodes each font whose occurrences the family matches at least half (a notehead among them;

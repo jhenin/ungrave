@@ -8,8 +8,9 @@ same signature at every size and in every subset.
 
 The library (`library`) holds, for each font family, the signatures of its characters (keyed by the characters the
 family's tables read, so a match decodes straight into them), one file per family like the tables: shipped in
-`data/shapes/<family>.json`, harvested from the test PDFs by `scripts/harvest_shapes.py`, and learned from the user's
-own conversions into `shapes/<family>.json` in their data folder (`learn`, run by `ungrave.convert` after each PDF it
+`data/<family>.shapes.json` (beside the family's tables, `<family>.toml`), harvested from the test PDFs by
+`scripts/harvest_shapes.py`, and learned from the user's own conversions into `<family>.shapes.json` in their data
+folder (`learn`, run by `ungrave.convert` after each PDF it
 read with a family: a family the user made, a new font taught through the wizard, gets its file at its first
 conversion). `recognise` matches the characters of a PDF no table reads against it.
 """
@@ -22,7 +23,8 @@ import pathlib
 GRID = 16                # cells per side of the signature's grid
 BOX_TOL = 0.01           # em: two signatures of one glyph have boxes this close...
 GRID_TOL = 0.06          # ...and differ in at most this fraction of the grid's cells
-PACKAGED = pathlib.Path(__file__).with_name('data') / 'shapes'   # <family>.json
+PACKAGED = pathlib.Path(__file__).with_name('data')   # <family>.shapes.json
+SUFFIX = '.shapes.json'
 INVISIBLE = {' ', '\u00a0', '\u2002', '\u2003', '\u2009', ''}  # (renumbered fonts use codes 9-13 for glyphs)
 
 log = logging.getLogger(__name__)
@@ -102,9 +104,9 @@ def same(a, b):
 # ---------- the library ----------
 
 def user_folder():
-    """The user's shapes folder (`shapes` in their glyph data folder), or None (no user data)."""
+    """The user's glyph data folder (their shapes files go beside their tables), or None (no user data)."""
     from . import tables
-    return tables.USER / 'shapes' if tables.USER is not None else None
+    return tables.USER
 
 
 def _read(path):
@@ -116,10 +118,10 @@ def _read(path):
 
 
 def read_folder(folder):
-    """{family: {character: [signature, ...]}} of a shapes folder's files."""
+    """{family: {character: [signature, ...]}} of a folder's shapes files (`<family>.shapes.json`)."""
     if folder is None or not pathlib.Path(folder).is_dir():
         return {}
-    return {p.stem: _read(p) for p in sorted(pathlib.Path(folder).glob('*.json'))}
+    return {p.name[:-len(SUFFIX)]: _read(p) for p in sorted(pathlib.Path(folder).glob('*' + SUFFIX))}
 
 
 @functools.lru_cache(maxsize=None)
@@ -203,13 +205,13 @@ def font_chars(doc, pages=None, fnt=None):
 
 def learn(doc, fnt, family, pages=None, folder=None):
     """Add the signatures of the characters profile `fnt` reads in PDF `doc` (pymupdf document or path) to
-    `<family>.json` in shapes folder `folder` (default: the user's; none: nothing is learned). Returns the number of
+    `<family>.shapes.json` in `folder` (default: the user's data folder; none: nothing is learned). Returns the number of
     signatures added."""
     from . import tables
     folder = folder or user_folder()
     if folder is None:
         return 0
-    path = pathlib.Path(folder) / f'{family}.json'
+    path = pathlib.Path(folder) / f'{family}{SUFFIX}'
     import pymupdf
     doc = pymupdf.open(doc) if isinstance(doc, (str, pathlib.Path)) else doc
     known = tables.known(fnt)
