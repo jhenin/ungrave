@@ -10,7 +10,7 @@ tests/*.proof.pdf
 *.swp
 *.swo
 *~
-*.local.md
+*.local.*
 /Partitions
 .claude/
 build/
