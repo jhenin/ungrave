@@ -16,7 +16,7 @@ jobs:
         include:
           - os: windows-latest
             asset: ungrave-windows.exe
-          - os: macos-14           # Apple Silicon
+          - os: macos-15           # Apple Silicon (macos-14 retired)
             asset: ungrave-macos-arm64.dmg
           - os: macos-15-intel     # Intel
             asset: ungrave-macos-intel.dmg
