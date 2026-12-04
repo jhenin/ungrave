@@ -127,5 +127,41 @@ class TestWindow(unittest.TestCase):
                 tables.clear()
 
 
+@unittest.skipUnless(VICTORIA.exists() and has_qt(), "needs PySide6 and the test score")
+class TestDrop(unittest.TestCase):
+    def test_drop_pdf(self):
+        # a PDF dropped on the window is opened (and converted); other files are refused
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+        from PySide6.QtGui import QDragEnterEvent, QDropEvent
+        from PySide6.QtWidgets import QApplication
+        from ungrave.fonts import tables
+        from ungrave.gui.window import App
+        qapp = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            old = tables.USER
+            tables.USER = pathlib.Path(tmp) / "fonts"
+            app = App()
+            try:
+                def drag(path):
+                    mime = QMimeData()
+                    mime.setUrls([QUrl.fromLocalFile(str(path))])
+                    enter = QDragEnterEvent(QPointF(50, 50), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier)
+                    qapp.sendEvent(app, enter)
+                    drop = QDropEvent(QPointF(50, 50), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier)
+                    if enter.isAccepted():
+                        qapp.sendEvent(app, drop)
+                    return enter.isAccepted()
+                self.assertFalse(drag(HERE / "test_gui.py"))
+                self.assertIsNone(app.pdf)
+                self.assertTrue(drag(VICTORIA))
+                self.assertEqual(app.pdf, str(VICTORIA.resolve()))
+                self.assertIsNotNone(app.job)  # (the conversion started)
+            finally:
+                app.cancel()
+                app.close()
+                tables.USER = old
+
+
 if __name__ == "__main__":
     unittest.main()

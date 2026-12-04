@@ -1,6 +1,6 @@
 """The window of `ungrave-gui` (Qt, through PySide6; see `app` for what needs no display).
 
-- Toolbar: open a PDF, pages, source program, no breaks; Convert (a `Job`: the worker process), Save, Open.
+- Toolbar: open a PDF (or drop one on the window), pages, source program, no breaks; Convert (a `Job`: the worker process), Save, Open.
 - Check: the proof PDF (each source page beside the rendering of the result, warnings marked) page by page;
   the warnings listed beside it: selecting one shows its place; clicking a marked place selects its warning.
   Ctrl+wheel zooms. Pages are rendered at the screen's pixel density.
@@ -124,7 +124,11 @@ class App(QMainWindow):
         self._check_tab()
         self._glyph_tab()
         self._diag_tab()
-        self.status('Open a PDF score made by a notation program.')
+        self.status('Open a PDF score made by a notation program, or drop one here.')
+        self.setAcceptDrops(True)
+        # (widgets that would take a drop themselves, as text or for their scene, leave it to the window)
+        for w in (self.view, self.view.viewport(), self.first, self.last, self.diagtext, self.diagtext.viewport()):
+            w.setAcceptDrops(False)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
         self.timer.start(100)
@@ -369,6 +373,34 @@ class App(QMainWindow):
         self.statusBar().showMessage(text)
 
     # ---------- files ----------
+
+    @staticmethod
+    def dropped_pdf(mime):
+        """The local PDF file a drag carries (exactly one), or None."""
+        urls = [u for u in mime.urls() if u.isLocalFile()] if mime.hasUrls() else []
+        if len(urls) == 1 and urls[0].toLocalFile().lower().endswith('.pdf'):
+            return urls[0].toLocalFile()
+        return None
+
+    def dragEnterEvent(self, e):
+        if self.dropped_pdf(e.mimeData()):
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dragMoveEvent(self, e):
+        self.dragEnterEvent(e)
+
+    def dropEvent(self, e):
+        pdf = self.dropped_pdf(e.mimeData())
+        if pdf is None:
+            e.ignore()
+            return
+        e.acceptProposedAction()
+        if self.job is not None:
+            self.status('A conversion is running: cancel it before opening another PDF.')
+            return
+        self.open_pdf(pdf)
 
     def open_dialog(self):
         p, _ = QFileDialog.getOpenFileName(self, 'Open a PDF score', self.settings.get('dir', ''),

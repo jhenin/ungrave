@@ -73,7 +73,7 @@ page's warnings listed below.
 
 `ungrave-gui` (or `ungrave-gui score.pdf`) does the same in a window, on Windows, macOS and Linux:
 
-- open a PDF, choose the pages, the source program or "No breaks", and convert;
+- open a PDF (or drop it on the window), choose the pages, the source program or "No breaks", and convert;
 - the **Check** tab shows the proof: each page of the original beside the result as read, with the warnings
   listed beside it. Selecting a warning shows its place; clicking a place marked in red selects its warning;
 - **Save MusicXML...** writes the `.mxl` (it asks before replacing a file ungrave didn't write), **Open result**
