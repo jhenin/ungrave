@@ -15,6 +15,9 @@ keywords = ["musicxml", "pdf", "sheet music", "score", "music21", "notation", "c
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
+    "Environment :: X11 Applications",
+    "Environment :: Win32 (MS Windows)",
+    "Environment :: MacOS X",
     "Intended Audience :: End Users/Desktop",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
@@ -27,6 +30,7 @@ dependencies = [
     "music21>=9.1",
     "verovio>=4.0",  # renders the result in the proof PDF (--proof)
     "tomli>=1.1; python_version < '3.11'",  # glyph tables (fonts/data/*.toml)
+    "fonttools>=4.0",  # glyph names and outlines of embedded fonts (ungrave-glyphs, the GUI's glyph panel)
 ]
 
 [project.urls]
@@ -36,11 +40,14 @@ Issues = "https://github.com/jhenin/ungrave/issues"
 
 [dependency-groups]
 # test runner (installed by `uv sync`; with pip >= 25.1: `pip install --group dev`)
-dev = ["pytest>=9.2.0", "fonttools>=4.0"]  # fontTools: glyph names of embedded fonts (scripts/glyphs.py)
+dev = ["pytest>=9.2.0"]
 
 [project.scripts]
 ungrave = "ungrave.cli:main"
 ungrave-glyphs = "ungrave.glyphs:main"
+
+[project.gui-scripts]
+ungrave-gui = "ungrave.gui.app:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "ungrave.__version__" }

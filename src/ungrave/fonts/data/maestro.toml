@@ -57,6 +57,8 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "R" = 2  # byte 0x52
 "Â" = 3  # byte 0xE5
 "Ù" = 3  # byte 0xF4
+"U+F8FF" = 1  # byte 0xF0: extension flag, stem down (stacked under the 8th flag: 16th, 32nd...; Petrucci)
+"˚" = 1  # byte 0xFB: extension flag, stem up
 
 [tuplet_digit]  # the digit's value
 

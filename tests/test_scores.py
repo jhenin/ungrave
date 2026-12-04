@@ -4,6 +4,10 @@ Run with `python -m unittest discover tests` (or pytest). Skipped when the test 
 Besides the score in this directory, every `X.pdf` + `X.mxl` pair in `tests/private/` (not versioned)
 is tested the same way, with the expected values taken from the reference.
 """
+import os
+
+# (the user's own glyph data, read over the package's, must not change the results)
+os.environ['UNGRAVE_DATA'] = ''
 import html
 import json
 import pathlib

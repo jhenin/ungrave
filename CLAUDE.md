@@ -39,7 +39,15 @@ project. Output goes through music21. One backend per source program: `encore`, 
   `role_of`; `extends` merges a family over another, a one-glyph symbol (dot, met_dot, clef8, time_plus) replacing
   the parent's; `[todo]` entries count only with `ok = true`).
   `[font]` is not merged through `extends` by `raw` (`font_section` inherits it, minus `names`); `tables.clear()`
-  empties every cache built on the files. `fonts/data/smufl_names.json`: every SMuFL name/codepoint/description. `fonts/outlines.py`: what a glyph draws (its
+  empties every cache built on the files. User data: `tables.USER` (`$UNGRAVE_DATA`, '' = none; else the
+  platform's per-user data folder `.../ungrave/fonts`): a file there is merged over the packaged one by `own`
+  (`overlay`: user entries win, a character it defines leaves the packaged file's other sections, one-glyph
+  symbols replaced, [blank] joined), or is a family alone (`exists`, `data_families` see both, `user_path`).
+  Tests set `UNGRAVE_DATA=''`; `$UNGRAVE_TABLES` replaces the packaged folder (`DATA`) in a process (GUI test).
+  `ungrave.profile_for` rebuilds a data-family backend's font attributes from the current tables over its
+  `PROFILE` (built at import): the GUI surveys in its own process after writing answers. `glyphs.prepare` -> `Session` (survey/diagnosis, `todo()`, `record`/`later`/`name`/
+  `write_font`/`write_conventions`): `main` prints around it (`--user` writes to the user folder).
+  `fonts/data/smufl_names.json`: every SMuFL name/codepoint/description. `fonts/outlines.py`: what a glyph draws (its
   ink), from the embedded font program (TrueType glyf, CFF; fontTools) placed by `page.get_texttrace()` (glyph
   ids): text boxes are line-height tall, so a flag's box covers its note. Tool only (`ungrave-glyphs`: `Occ.ink`,
   shape hints `small`/`head-sized`/`tall`/`hollow` (two contours)/`hangs`/`sits` (flat rest on a line), value
@@ -67,6 +75,12 @@ project. Output goes through music21. One backend per source program: `encore`, 
   habits come from one or two scores each: hypotheses, to be measured on the score where possible.
 - Boundary: `vector` reads PDFs into per-staff dicts; `common` builds measures and writes MusicXML.
 - `src/ungrave/cli.py`: `ungrave score.pdf [-o out] [-p 1-3] [-s <backend>]`; `ungrave-glyphs` (glyphs.py).
+- `src/ungrave/gui/` (`ungrave-gui`, Tkinter, no other GUI dependency): `app.py` (settings in `gui.json` beside the
+  user data, `Job` = `worker.py` run as `python -m ungrave.gui.worker` in a new process: backend profiles are built
+  at import, so glyph answers are read only by a fresh process; value menus/parsing of the glyph panel),
+  `window.py` (toolbar; tabs Check = the proof PDF page by page + warnings located by `proof.locate`, Glyphs =
+  `glyphs.prepare(..., user=True)` Session with crops from `context_sheet`, Diagnosis). `tests/test_gui.py`
+  (the window test needs a display). Labels are ASCII (Tk's X11 core fonts garbled "…", "◀").
 - `README.md` is for users (it is the PyPI page: absolute links only); `CONTRIBUTING.md` for developers
   (setup, scripts, tests, architecture, adding a backend, test-score credits).
 - `examples/ungrave_colab.ipynb`: Colab notebook for users (install, upload, convert via `ungrave.convert`,
@@ -503,6 +517,11 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   (`vector.missing_barlines`): NoteWorthy drew one stopping short of the staff below.
 - A flag belongs to a stem when its origin is at the tip or along the stem above the head's space (NoteWorthy's
   stem-up flags have their origin 2 sp below the tip).
+- Flags stacked on one stem add up (distinct glyph positions): Finale (Petrucci) draws a 16th as the 8th flag `J`/`j`
+  plus an extension flag (byte 0xF0 stem down, 0xFB stem up; `flag` = 1 each in maestro.toml), more for 32nds.
+- A metronome note drawn in the music font (Capella's `Ø`, a quarter note with its '='), not a staff role of the
+  tables: made a text in `read_page`, splitting a text span it stands in ("Slowly (    60)": the note sits in the
+  blanks); a metronome run with no '=' at all takes the number right after the note.
 - Time symbols: `TIME_SYMBOL_DY` (origin below the middle line, NoteWorthy 1), as `TIME_DIGIT_DY`.
 - Under a page's bottom staff, lyric rows end at a gap over 1.8 text sizes: a line in the lyric style below it is
   the footer ("This edition ...").

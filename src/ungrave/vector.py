@@ -174,6 +174,32 @@ def read_page(page, fnt):
     texts = [s for s in spans if s["font"] != musfont and s["font"] not in extra and s["text"].strip()
              and not s.get("symbols")
              and (not fnt.text_filter or fnt.text_filter(s))]
+    # a metronome note (and its dot) drawn in the music font, beside the text "= 60" (Capella): a text of its own,
+    # for the metronome marks; not where the tables give the character a role on the staff
+    from .fonts import tables
+    staff_chars = tables.known(fnt, tables.STAFF_ROLES)
+    met = [g for g in mus if (g.c in fnt.MET_NOTES or g.c == fnt.MET_DOT) and g.c not in staff_chars
+           and (not fnt.MET_FONTS or g.font.split('+')[-1] in fnt.MET_FONTS)]
+    if met:
+        mus = [g for g in mus if g not in met]
+        for g in met:
+            # (a text set around it, blanks where it stands, "Slowly (    60)": split there)
+            gx = (g.bbox[0] + g.bbox[2]) / 2
+            inside = [s for s in texts if abs(s["y"] - g.y) < 2 and s["x0"] < gx < s["x1"]]
+            for s in inside:
+                texts.remove(s)
+                for part in (c for c in s["chars"] if (c[1] + c[2]) / 2 < gx), \
+                        (c for c in s["chars"] if (c[1] + c[2]) / 2 >= gx):
+                    part = list(part)
+                    while part and not part[0][0].strip():
+                        part.pop(0)
+                    while part and not part[-1][0].strip():
+                        part.pop()
+                    if part:
+                        texts.append(dict(s, text=''.join(c[0] for c in part), x0=part[0][1], x1=part[-1][2],
+                                          chars=part))
+            texts.append(dict(font=g.font, size=round(g.size, 1), text=g.c, x0=g.bbox[0], x1=g.bbox[2], y=g.y,
+                              flags=0, chars=[(g.c, g.x, g.bbox[2])]))
     hl, vl, beams, arcs, boxes, hooks, dashed, squares = [], [], [], [], [], [], [], []
     slant = []  # slanted hairlines: pieces of a beam drawn as a bundle (see hairline_beams)
     flat, ticks = [], []  # horizontal lines and short vertical ones drawn alone: bracket halves and hooks
@@ -747,6 +773,14 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             if m:
                 num = float(m.group(1))
                 num = int(num) if num == int(num) else num
+        if num is None and notes and not any('=' in u_['text'] for u_ in run):
+            # a note glyph drawing its own '=' (Capella's): the number right after it
+            for u_ in run[1:]:
+                m = re.match(r'\s*\(?\s*(\d+(?:\.\d+)?)', u_['text'])
+                if m:
+                    num = float(m.group(1))
+                    num = int(num) if num == int(num) else num
+                    break
         before = [u_ for u_ in texts if u_ is not t and u_['kind'] is None and abs(u_['y'] - t['y']) < 2
                   and -sp <= t['x0'] - u_['x1'] < 3 * sp]
         label = " ".join(b['text'].strip() for b in before).strip()
@@ -1563,11 +1597,13 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt):
             nbeam = len(ch_beams)
             # a flag on the stem: its origin at the tip, or along the stem above the head's own space
             # (NoteWorthy's stem-up flags have their origin 2 sp below the tip)
+            # Flags stacked on one stem add up: Finale draws a 16th as the 8th flag and an extension flag, a
+            # 32nd with two extensions (each piece is `flag` 1 in its tables).
             toward = 1 if hy > ye else -1
-            for g in gs:
-                if g.c in fnt.FLAGS and abs(g.x - sx) < 1 and (
-                        abs(g.y - ye) < 1.5 * sp or 0 < (g.y - ye) * toward < abs(hy - ye) - 0.75 * sp):
-                    nbeam = max(nbeam, fnt.FLAGS[g.c])
+            flags = {(g.c, round(g.y, 1)): fnt.FLAGS[g.c] for g in gs
+                     if g.c in fnt.FLAGS and abs(g.x - sx) < 1 and (
+                         abs(g.y - ye) < 1.5 * sp or 0 < (g.y - ye) * toward < abs(hy - ye) - 0.75 * sp)}
+            nbeam = max(nbeam, sum(flags.values()))
         for h in ch:
             h.dots = sum(1 for g in gs if g.c == fnt.DOT and dot_owner.get(id(g)) == id(h))
         dots = max(h.dots for h in ch)

@@ -914,6 +914,7 @@ def _with_todo(text, path, header=None, extends=None):
 
 def _save(path, text):
     _toml().loads(text)  # (never write a file that doesn't parse)
+    path.parent.mkdir(parents=True, exist_ok=True)  # (the user's data folder, at the first answer)
     path.write_text(text, encoding='utf-8')
     tables.clear()
 
@@ -1124,7 +1125,7 @@ def font_guess(dg, doc=None):
     prog = next((p for p in PROGRAMS[1:] if p in meta), None)
     if prog is None and extends:
         from .fonts import generic
-        prog = generic.program(extends) if tables.path(extends).exists() else None
+        prog = generic.program(extends) if tables.exists(extends) else None
     settings['program'] = prog or 'generic'
     return settings, extends
 
@@ -1359,9 +1360,7 @@ def wizard(chars, path, ask=input, say=print, sheet_pages=None, extends=None, he
             if got:
                 set_name(names_path, c.decoded[1:-1], got)
                 say(f"  -> {c.decoded[1:-1]} = {tables.key(got)} in {names_path}")
-                sm = names.smufl_name(got)
-                c = chars[i] = dataclasses.replace(c, decoded=got, smufl=sm, role=tables.role_of(fnt, got) if fnt else None)
-                c.guess = guess(c)
+                c = chars[i] = renamed(c, got, fnt)
                 if c.role:
                     say(f"  read as {c.role[0]}{'' if c.role[1] in (None, '') else ' ' + str(c.role[1])}: done")
                     done.add(c.decoded)
@@ -1413,6 +1412,134 @@ def wizard(chars, path, ask=input, say=print, sheet_pages=None, extends=None, he
     return res
 
 
+# ---------- a session: what the command line and the GUI work on ----------
+
+@dataclasses.dataclass
+class Session:
+    """What `ungrave-glyphs` works on for a PDF (`prepare`): the survey `sv` (or the diagnosis `dg` and its
+    survey, for a font no family reads), the characters left to define (`unknown`, most frequent first), the
+    `doubts`, the measured conventions `conv`, and where answers go: the data file `path` (a family's, in the
+    package or with `user` in the user's data folder, `tables.USER`), with `extends`/`header` for a new file,
+    `names_path` for glyph names. `font_new`: the answers make the font a family of its own (`settings`
+    guessed for its [font] section, `spaces` its blank characters)."""
+    pdf: str
+    sv: Survey
+    dg: Diagnosis = None
+    unknown: list = dataclasses.field(default_factory=list)
+    doubts: list = dataclasses.field(default_factory=list)
+    conv: list = dataclasses.field(default_factory=list)
+    path: object = None
+    extends: str = None
+    header: str = None
+    font_new: bool = False
+    settings: dict = None
+    spaces: list = dataclasses.field(default_factory=list)
+    names_path: object = None
+    user: bool = False
+    fell_back: str = None  # the backend detected, when its tables find no music font
+    placed: dict = dataclasses.field(default_factory=dict)  # character -> (role, value) recorded here
+
+    def todo(self):
+        """The characters to ask about, in order: the doubtful ones first (their geometric guess as default),
+        then the unknown ones the data file doesn't define yet."""
+        have = defined(self.path) if self.path is not None else set()
+        first = [c for c, _, _ in self.doubts]
+        return first + [c for c in self.unknown if c not in first and c.decoded not in have]
+
+    def conventions_writable(self):
+        """Whether the measured conventions can go into the data file's [font] section."""
+        if self.path is None:
+            return False
+        if self.path.exists() and 'font' in _toml().loads(self.path.read_text(encoding='utf-8')):
+            return True
+        # (the user's file of a family that has a [font] section: one is made there, merged over it)
+        return self.user and tables.exists(self.path.stem) and bool(tables.own(self.path.stem).get('font'))
+
+    def write_conventions(self):
+        """Write the measured conventions to the data file's [font] section; whether they were written."""
+        if not self.conv or not self.conventions_writable():
+            return False
+        if not (self.path.exists() and 'font' in _toml().loads(self.path.read_text(encoding='utf-8'))):
+            set_font(self.path, {}, header=self.header)
+        for key, v, _, _ in self.conv:
+            set_font_setting(self.path, key, v)
+        return True
+
+    def write_font(self, settings=None):
+        """Give the data file the [font] section that makes the font a family (`settings`, default the guess)."""
+        return set_font(self.path, settings or self.settings, self.extends, self.header, blank=self.spaces)
+
+    def record(self, c, role, value):
+        """Write the meaning of character `c` (replacing an answer given to it in this session)."""
+        set_entry(self.path, c, role, value, extends=self.extends, header=self.header,
+                  replaces=self.placed.pop(c.decoded, None))
+        self.placed[c.decoded] = (role, value)
+
+    def later(self, c, role=None, value=None):
+        """Leave character `c` for later: a [todo] entry with ok = false (the guess, or role and value)."""
+        if c.decoded in self.placed:  # (answered, then left for later: taken out of its section)
+            _unset(self.path, c.decoded, self.placed.pop(c.decoded))
+        g = c.guess
+        if role is None:
+            role, value = ('?', None) if g is None else g[:2]
+        set_todo(self.path, c, role, value, ok=False, extends=self.extends, header=self.header)
+
+    def name(self, c, smufl_char):
+        """Record that the unmapped glyph name of `c` ('<scripts.mordent>') is the SMuFL character
+        `smufl_char`; returns the character as now read (its `role` set if the profile reads it)."""
+        set_name(self.names_path, c.decoded[1:-1], smufl_char)
+        return renamed(c, smufl_char, self.sv.fnt)
+
+
+def renamed(c, got, fnt):
+    """Character `c` once its glyph name is known to be the SMuFL character `got`."""
+    c = dataclasses.replace(c, decoded=got, smufl=names.smufl_name(got), role=tables.role_of(fnt, got) if fnt else None)
+    c.guess = guess(c)
+    return c
+
+
+def prepare(pdf, pages=None, source=None, diagnosis=False, path=None, user=False):
+    """The `Session` for a PDF: surveyed with the backend `source` (default: detected), else diagnosed (with
+    `diagnosis`, or when no backend's tables find a music font). `path`: the data file for the answers (default:
+    the family's, in the user's data folder with `user`)."""
+    import pathlib
+    where = tables.user_path if user else tables.path
+    if user and tables.USER is None:
+        raise ValueError("no user data folder (UNGRAVE_DATA is empty)")
+    sv = dg = None
+    fell_back = None
+    if not diagnosis:
+        sv = survey(pdf, pages, backend=source)
+    if diagnosis or sv.backend is None or not any(f.usage == 'music' for f in sv.fonts.values()):
+        fell_back = sv.backend if sv is not None else None
+        dg = diagnose(pdf, pages)
+        sv = dg.survey
+        unknown = dg.unread
+        target = where(slug(dg.font)) if dg.font else None
+    else:
+        unknown = sv.unknown()
+        target = where(pathlib.Path(sv.file).stem) if sv.file and sv.file.endswith('.toml') else None
+    s = Session(str(pdf), sv, dg, unknown, user=user, fell_back=fell_back)
+    s.doubts = doubts(sv) if not dg else []
+    s.path = pathlib.Path(path) if path is not None else target
+    s.conv = conventions(sv) if not dg else []
+    s.extends = dg.family if dg and dg.step == 'near' else None
+    # (no PDF name: data files are versioned, the scores often aren't)
+    s.header = f"glyph tables for the font {dg.font}: see fonts/tables.py" if dg else \
+        (f"your glyph answers for the {s.path.stem} family, merged over ungrave's: see fonts/tables.py"
+         if user and s.path is not None else None)
+    s.font_new = bool(dg and dg.step in ('near', 'new-family', 'names') and s.path is not None
+                      and not (s.path.exists() and 'font' in _toml().loads(s.path.read_text('utf-8'))))
+    if s.font_new:
+        doc = pymupdf.open(pdf)
+        s.settings, s.extends = font_guess(dg, doc)
+        s.spaces = _spaces(doc, dg.font, sv.pages)
+    # (glyph names no table maps are recorded where the PDF's names are read: Emmentaler's, or the family's)
+    s.names_path = where('emmentaler') if sv.backend == 'lilypond' else \
+        s.path if (dg and dg.step == 'names') or (sv.fnt is not None and sv.backend == 'generic') else None
+    return s
+
+
 # ---------- command line ----------
 
 def main(argv=None):
@@ -1435,58 +1562,46 @@ def main(argv=None):
                     help="append [todo] entries, pre-filled with the guesses, to the tables' data file (or FILE)")
     ap.add_argument('--wizard', action='store_true',
                     help='go through the unknown characters one by one and record the answers in the data file')
+    ap.add_argument('--user', action='store_true',
+                    help=f"write the answers to your own data folder ({tables.USER}), read over ungrave's, "
+                         "instead of the package's data files")
     ap.add_argument('--diagnose', action='store_true', help='strategy for the music font, ignoring the backend')
     a = ap.parse_args(argv)
     pages = None
     if a.pages:
         x, _, y = a.pages.partition('-')
         pages = range(int(x), int(y or x) + 1)
-    sv = dg = None
-    if not a.diagnose:
-        sv = survey(a.pdf, pages, backend=a.source)
-    if a.diagnose or sv.backend is None or not any(f.usage == 'music' for f in sv.fonts.values()):
-        if sv is not None and sv.backend:
-            print(f"{a.pdf}: backend {sv.backend}, but its tables find no music font: diagnosing\n")
-        dg = diagnose(a.pdf, pages)
+    s = prepare(a.pdf, pages, a.source, diagnosis=a.diagnose, path=a.write if isinstance(a.write, str) else None,
+                user=a.user)
+    sv, dg, path = s.sv, s.dg, s.path
+    if dg:
+        if s.fell_back:
+            print(f"{a.pdf}: backend {s.fell_back}, but its tables find no music font: diagnosing\n")
         print(dg.text())
-        sv = dg.survey
         if a.all:
             print('\n' + report(sv, all_fonts=True))
-        unknown = dg.unread
-        target = tables.path(slug(dg.font)) if dg.font else None
-    else:
-        if not a.wizard or a.all:
-            print(report(sv, all_fonts=a.all))
-            print('\n' + (snippet(sv) or '# nothing unknown in the music fonts'))
-        unknown = sv.unknown()
-        target = tables.path(pathlib.Path(sv.file).stem) if sv.file and sv.file.endswith('.toml') else None
-    dbt = doubts(sv) if not dg else []
+    elif not a.wizard or a.all:
+        print(report(sv, all_fonts=a.all))
+        print('\n' + (snippet(sv) or '# nothing unknown in the music fonts'))
+    unknown = s.unknown
+    dbt = s.doubts
     if dbt:
         print("\ndoubts: read one way by the tables, their shape and place say another:")
         for c, role, g in dbt:
             print(f"  {c.label}  x{c.count}: tables {role[0]} {role[1]}, looks like {g[0]}"
                   f"{'' if g[1] is None else ' ' + str(g[1])} ({g[2]})")
-    path = pathlib.Path(a.write) if isinstance(a.write, str) else target
-    conv = conventions(sv) if not dg else []
+    conv = s.conv
     if conv:
         print("\nconventions measured on the glyphs (font settings, see vector.BASE):")
         for key, v, cur, ev in conv:
             print(f"  {key} = {v}  (now {cur}; {ev})")
-        if (a.write or a.wizard) and path is not None and path.exists() \
-                and 'font' in _toml().loads(path.read_text(encoding='utf-8')):
-            for key, v, _, _ in conv:
-                set_font_setting(path, key, v)
+        if (a.write or a.wizard) and s.write_conventions():
             print(f"  -> written to the [font] section of {path}")
         elif a.write or a.wizard:
             print("  (to set by hand: the family's data file has no [font] section, or its module sets them)")
-    extends = dg.family if dg and dg.step == 'near' else None
-    # (no PDF name: data files are versioned, the scores often aren't)
-    header = f"glyph tables for the font {dg.font}: see fonts/tables.py" if dg else None
-    font_new = bool(dg and dg.step in ('near', 'new-family', 'names') and path is not None
-                    and (a.write or a.wizard) and not (path.exists() and 'font' in _toml().loads(path.read_text('utf-8'))))
-    if font_new:
-        settings, extends = font_guess(dg, pymupdf.open(a.pdf))
-        spaces = _spaces(pymupdf.open(a.pdf), dg.font, sv.pages)
+    extends, header = s.extends, s.header
+    font_new = s.font_new and bool(a.write or a.wizard)
+    settings = s.settings
     if a.wizard and path is not None:
         # (characters the file already defines: answered in an earlier run)
         have = defined(path) & {c.decoded for c in unknown}
@@ -1507,7 +1622,7 @@ def main(argv=None):
         if path is None:
             sys.exit("--write: no data file for these tables (Encore's are in encore.py): give a FILE")
         if font_new:
-            set_font(path, settings, extends, header, comment="guessed by ungrave-glyphs: check", blank=spaces)
+            set_font(path, settings, extends, header, comment="guessed by ungrave-glyphs: check", blank=s.spaces)
             print(f"\n{path}: [font] " + ', '.join(f"{k} = {v}" for k, v in settings.items()))
         n, skipped = write_todo(unknown, path, extends=extends, header=header)
         print(f"\n{path}: {n} [todo] entries written" + (f"; not writable as [todo] (add by hand, see the lines "
@@ -1532,11 +1647,8 @@ def main(argv=None):
                 settings = ask_font(settings, input, print)
                 if settings is None:
                     return 1
-                set_font(path, settings, extends, header, blank=spaces)
-            # (glyph names no table maps are recorded where the PDF's names are read: Emmentaler's, or the family's)
-            names_path = tables.path('emmentaler') if sv.backend == 'lilypond' else \
-                path if (dg and dg.step == 'names') or (sv.fnt is not None and sv.backend == 'generic') else None
-            res = wizard(unknown, path, sheet_pages=pages_of, extends=extends, header=header, names_path=names_path,
+                s.write_font(settings)
+            res = wizard(unknown, path, sheet_pages=pages_of, extends=extends, header=header, names_path=s.names_path,
                          fnt=sv.fnt, backend=sv.backend)
         except (EOFError, KeyboardInterrupt):
             print("\nstopped (answers given so far are saved)")

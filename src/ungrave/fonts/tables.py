@@ -11,6 +11,11 @@ Keys are the character *after* the family's `decode` (Maestro/Opus: the Mac Roma
 byte, written as is: "œ"; SMuFL: the codepoint, "U+E0A4"). A key "U+XXXX" always means that codepoint.
 A file may say `extends = "<family>"`: its sections are merged over that family's (entry by entry).
 
+User data: a file of the same name in the user's data folder (`USER`: `$UNGRAVE_DATA`, else the platform's
+per-user data folder; written by the GUI and `ungrave-glyphs --user`) is merged over the packaged one (`own`):
+its entries win, and a character it defines leaves every other section of the packaged file. A family may
+exist there alone.
+
 Sections and the profile attribute (`vector.BASE`) each one fills:
 """
 import functools
@@ -23,7 +28,29 @@ try:
 except ModuleNotFoundError:  # Python 3.10
     import tomli as tomllib
 
-DATA = pathlib.Path(__file__).with_name('data')
+# the packaged tables; `$UNGRAVE_TABLES`: a copy of them to read instead (tests: a process run with tables changed)
+DATA = pathlib.Path(__import__('os').environ.get('UNGRAVE_TABLES') or pathlib.Path(__file__).with_name('data'))
+
+
+def user_dir():
+    """The user's glyph data folder: `$UNGRAVE_DATA` (empty: none), else the platform's per-user data folder
+    (%APPDATA%\\ungrave\\fonts, ~/Library/Application Support/ungrave/fonts, $XDG_DATA_HOME/ungrave/fonts)."""
+    import os
+    import sys
+    env = os.environ.get('UNGRAVE_DATA')
+    if env is not None:
+        return pathlib.Path(env) if env else None
+    home = pathlib.Path.home()
+    if sys.platform == 'win32':
+        base = pathlib.Path(os.environ.get('APPDATA') or home / 'AppData' / 'Roaming')
+    elif sys.platform == 'darwin':
+        base = home / 'Library' / 'Application Support'
+    else:
+        base = pathlib.Path(os.environ.get('XDG_DATA_HOME') or home / '.local' / 'share')
+    return base / 'ungrave' / 'fonts'
+
+
+USER = user_dir()  # (None: no user data; tests set it)
 
 
 def _frac(v):
@@ -102,14 +129,76 @@ def key(c):
 
 
 def path(family):
+    """The packaged data file of a family."""
     return DATA / f"{family}.toml"
+
+
+def user_path(family):
+    """The family's file in the user's data folder (it may not exist), or None (no user data)."""
+    return USER / f"{family}.toml" if USER is not None else None
+
+
+def exists(family):
+    """Whether a data file defines the family (packaged or the user's)."""
+    u = user_path(family)
+    return path(family).exists() or (u is not None and u.exists())
+
+
+def _keys(d):
+    """The characters (keys) the role, symbol and blank sections of a file's dict give a meaning."""
+    out = set()
+    for sec, v in d.items():
+        if (sec in ROLES or sec == 'symbol') and isinstance(v, dict):
+            out |= set(v)
+        elif sec == 'blank' and isinstance(v, dict):
+            out |= set(v.get('chars', []))
+        elif sec == 'todo' and isinstance(v, dict):
+            out |= {k for k, e in v.items() if isinstance(e, dict) and e.get('ok')}
+    return out
+
+
+def overlay(base, user):
+    """A packaged file's dict with the user's merged over it: sections entry by entry, the user's entries
+    winning; a character the user's file defines is taken out of the packaged file's other sections, and a
+    one-glyph symbol (dot, clef8...) it defines replaces the packaged one; [blank] characters are joined."""
+    mine = _keys(user)
+    out = {}
+    for sec, v in base.items():
+        if not isinstance(v, dict):
+            out[sec] = v
+        elif sec in ROLES or sec == 'symbol':
+            out[sec] = {k: w for k, w in v.items() if k not in mine
+                        and not (sec == 'symbol' and w in ONE_CHAR and w in user.get('symbol', {}).values())}
+        elif sec == 'blank':
+            out[sec] = dict(v, chars=[k for k in v.get('chars', []) if k not in mine])
+        elif sec == 'todo':
+            out[sec] = {k: e for k, e in v.items() if k not in mine}
+        else:
+            out[sec] = dict(v)
+    for sec, v in user.items():
+        if sec == 'blank' and isinstance(out.get(sec), dict):
+            chars_ = out[sec].get('chars', [])
+            out[sec] = {**out[sec], **v, 'chars': chars_ + [k for k in v.get('chars', []) if k not in chars_]}
+        elif isinstance(v, dict) and isinstance(out.get(sec), dict):
+            out[sec].update(v)
+        else:
+            out[sec] = v
+    return out
+
+
+def _load_file(p):
+    with open(p, 'rb') as f:
+        return tomllib.load(f)
 
 
 @functools.lru_cache(maxsize=None)
 def own(family):
-    """The family's file as written (no `extends` merge)."""
-    with open(path(family), 'rb') as f:
-        return tomllib.load(f)
+    """The family's file as written (no `extends` merge), with the user's file of that name merged over it
+    (`overlay`)."""
+    p, u = path(family), user_path(family)
+    if u is None or not u.exists():
+        return _load_file(p)
+    return overlay(_load_file(p), _load_file(u)) if p.exists() else _load_file(u)
 
 
 CACHES = []  # cached functions built on the files (fonts.generic adds its own)
@@ -217,7 +306,7 @@ def font_section(family):
 def ancestors(family):
     """The families `family` extends, nearest first."""
     out = []
-    while family and path(family).exists():
+    while family and exists(family):
         family = own(family).get('extends')
         if family:
             out.append(family)
@@ -226,7 +315,8 @@ def ancestors(family):
 
 def data_families():
     """The families defined by a data file with its own [font] section, by name."""
-    return sorted(p.stem for p in DATA.glob('*.toml') if 'font' in own(p.stem))
+    files = set(DATA.glob('*.toml')) | (set(USER.glob('*.toml')) if USER is not None and USER.is_dir() else set())
+    return sorted({p.stem for p in files if 'font' in own(p.stem)})
 
 
 # the role sets callers use (see `known`)

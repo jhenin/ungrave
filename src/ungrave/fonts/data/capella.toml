@@ -67,6 +67,7 @@ DOT_IN_BOX = [0.12, 0.035]  # the dot glyph's origin is at its note, the dot at 
 "r" = "r"
 
 [metronome_note]  # note value of a metronome mark: 'quarter', 'half', 'eighth'...
+"Ø" = "quarter"  # drawn with its "=" (a quarter note and an equals sign)
 
 [symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra', 'repeat_dot'
 "." = "dot"

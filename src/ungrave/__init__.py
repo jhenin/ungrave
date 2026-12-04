@@ -23,6 +23,10 @@ FAMILY_BACKENDS = {"maestro": "finale", "opus": "sibelius", "smufl": "musescore"
                    "capella": "capella"}
 
 
+# the backends whose music font is a family defined by its data file alone (fonts/data/<family>.toml)
+DATA_FAMILIES = {"musescore": "smufl", "finale": "maestro", "capella": "capella"}
+
+
 def detect_why(src):
     """(backend name or None, font family or None): the backend that recognises this PDF; if none does,
     the one built on its music font family, found from the fonts' content alone (then the family is
@@ -46,6 +50,14 @@ def profile_for(src, backend=None):
         return vector.profile(lilypond.LILYPOND, decode=lilypond.make_decode(pymupdf.open(src)))
     if backend == 'generic':
         return generic.profile_for(pymupdf.open(src))
+    fam = DATA_FAMILIES.get(backend)
+    if fam:
+        # (the font's attributes from the tables as they are now, over the program's habits: a backend's PROFILE
+        # is built when it is imported, before glyphs taught since, e.g. in the GUI's process)
+        from . import vector
+        from .fonts import generic as data_family
+        font = data_family.family_font(fam)
+        return vector.profile(BACKENDS[backend].PROFILE, **{a: getattr(font, a) for a in data_family.FONT_ATTRS})
     return BACKENDS[backend].PROFILE
 
 

@@ -4,6 +4,10 @@ Besides the scores in this directory, every PDF in `tests/private/` with a `X.js
 `"DIAGNOSIS": {"step": ..., "family": ...}` is diagnosed and checked (such a PDF needs no reference: some are
 there because they can't be converted).
 """
+import os
+
+# (the user's own glyph data, read over the package's, must not change the results)
+os.environ['UNGRAVE_DATA'] = ''
 import json
 import pathlib
 import re
@@ -119,6 +123,73 @@ class DataDir:
         tables.DATA = self.old
         tables.clear()
         self.tmp.cleanup()
+
+
+class UserDir:
+    """A temporary user data folder, as `tables.USER`."""
+    def __enter__(self):
+        from ungrave.fonts import tables
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = tables.USER
+        tables.USER = pathlib.Path(self.tmp.name)
+        tables.clear()
+        return tables.USER
+
+    def __exit__(self, *exc):
+        from ungrave.fonts import tables
+        tables.USER = self.old
+        tables.clear()
+        self.tmp.cleanup()
+
+
+class TestUserData(unittest.TestCase):
+    """The user's glyph data, merged over the package's (`tables.overlay`)."""
+
+    def test_overlay(self):
+        from ungrave.fonts import tables
+        base = {"extends": "p", "notehead": {"a": "black", "b": "half"}, "rest": {"c": 1},
+                "symbol": {".": "dot", "{": "brace"}, "blank": {"chars": ["x", "y"]}, "names": {"n1": "U+E050"}}
+        user = {"rest": {"b": 2}, "symbol": {"z": "dot"}, "blank": {"chars": ["a"]}, "names": {"n2": "U+E062"}}
+        got = tables.overlay(base, user)
+        # a character the user defines leaves the package's other sections; one-glyph symbols are replaced
+        self.assertEqual(got["notehead"], {})
+        self.assertEqual(got["rest"], {"c": 1, "b": 2})
+        self.assertEqual(got["symbol"], {"{": "brace", "z": "dot"})
+        self.assertEqual(got["blank"], {"chars": ["x", "y", "a"]})
+        self.assertEqual(got["names"], {"n1": "U+E050", "n2": "U+E062"})
+        self.assertEqual(got["extends"], "p")
+
+    def test_family_read_with_user_data(self):
+        from ungrave.fonts import tables
+        with DataDir(base='[font]\nnames = ["B"]\n[notehead]\n"a" = "black"\n[rest]\n"r" = 1\n'), UserDir() as u:
+            (u / "base.toml").write_text('[rest]\n"a" = 2\n', encoding="utf-8")
+            (u / "mine.toml").write_text('extends = "base"\n[font]\nnames = ["M"]\n', encoding="utf-8")
+            t = tables.load("base")
+            self.assertEqual((t["NOTEHEADS"], t["RESTS"]), ({}, {"r": 1, "a": 2}))
+            self.assertIn("mine", tables.data_families())
+            self.assertEqual(tables.load("mine")["RESTS"], {"r": 1, "a": 2})
+            self.assertTrue(tables.exists("mine") and not tables.path("mine").exists())
+
+    @unittest.skipUnless(SCHUTZ.exists(), "test score not present")
+    def test_session(self):
+        # answers go to the user's file, read over the package's at the next survey; the package is untouched
+        from ungrave import glyphs
+        from ungrave.fonts import tables
+        with DataDir() as d, UserDir() as u:
+            before = (d / "smufl.toml").read_text(encoding="utf-8")
+            s = glyphs.prepare(str(SCHUTZ), [1], user=True)
+            self.assertEqual((s.path, s.todo()), (u / "smufl.toml", []))
+            c = s.sv.fonts[next(f for f in s.sv.fonts if s.sv.fonts[f].usage == "music")].chars["\ue0a4"]
+            s.record(c, "notehead", "half")
+            self.assertEqual(tables.load("smufl")["NOTEHEADS"]["\ue0a4"], "half")
+            s.record(c, "rest", 1)  # (an answer changed: the earlier one goes)
+            self.assertNotIn("\ue0a4", tables.load("smufl")["NOTEHEADS"])
+            s.later(c)
+            text = (u / "smufl.toml").read_text(encoding="utf-8")
+            self.assertNotIn("[rest]\n\"U+E0A4\"", text)
+            self.assertIn('"U+E0A4" = { role = "notehead", value = "black", ok = false', text)
+            self.assertIn("merged over ungrave's", text)
+            self.assertEqual((d / "smufl.toml").read_text(encoding="utf-8"), before)
 
 
 class TestDataFamily(unittest.TestCase):
@@ -392,6 +463,19 @@ class TestWizard(unittest.TestCase):
 
 class TestVectorRules(unittest.TestCase):
     """General reading rules found with the wizard's scores."""
+
+    @unittest.skipUnless((HERE / "1918wewillrememberthem.pdf").exists(), "test score not present")
+    def test_metronome_glyph(self):
+        # Capella's metronome note is a music-font glyph drawing "q=", set in the blanks of the text "Slowly (    60)"
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            out = pathlib.Path(d) / "r.musicxml"
+            warnings = ungrave.convert(str(HERE / "1918wewillrememberthem.pdf"), str(out))
+            xml = out.read_text(encoding="utf-8")
+        self.assertFalse([w for w in warnings if "unknown glyph" in w])
+        self.assertIn("<beat-unit>quarter</beat-unit>", xml)
+        self.assertIn("<per-minute>60</per-minute>", xml)
+        self.assertIn('<words font-weight="bold">Slowly</words>', xml)
 
     def test_beam_pieces(self):
         # a beam drawn as one polygon per pair of stems is one beam; a secondary beam stays apart

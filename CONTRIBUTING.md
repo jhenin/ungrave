@@ -91,6 +91,12 @@ Each source program has its own backend, because every program draws slightly di
   a PDF's family from its fonts' content. A PDF no backend claims by its metadata is read with the backend of
   its font family, or by the `generic` backend (`generic.py`) for a family defined by its data file alone.
 - `glyphs.py` (`ungrave-glyphs`) and `proof.py` (`--proof`): tools around the conversion, not part of it.
+  `glyphs.prepare` gives a `Session` (the survey or diagnosis of a PDF, the characters to define, where the
+  answers go, and the actions that write them), shared by the command line and the window.
+- `gui/` (`ungrave-gui`, Tkinter): `app.py` (settings, the conversion `Job`, the glyph panel's values: no display
+  needed), `window.py` (the window), `worker.py` (one conversion in a process of its own: profiles are built when
+  the backends are imported, so new glyph data is only read by a new process; it also makes Cancel possible).
+  The Check tab shows the proof PDF; warnings are placed with `proof.locate`.
 
 ## Adding glyphs or a font
 
@@ -109,6 +115,11 @@ chars = ["U+0020"]
 ```
 
 A glyph in no section is unknown, and reported. Encore keeps its own tables at the top of `encore.py`.
+
+A file of the same name in the user's data folder (`tables.USER`: `$UNGRAVE_DATA`, else the platform's per-user
+data folder) is merged over the packaged one: its entries win, and a character it defines leaves the packaged
+file's other sections. A family may live there alone. The window and `ungrave-glyphs --user` write there; the
+tests set `UNGRAVE_DATA` empty (no user data), so that a contributor's own answers can't change their results.
 
 A font family can be its data file alone: a `[font]` section says which fonts it is (`names`, or recognised
 by content), how the PDF encodes their characters (`encoding`: `unicode`, `symbol` for Maestro-like symbol

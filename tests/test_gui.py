@@ -1,0 +1,129 @@
+"""The graphical interface (`ungrave.gui`): its worker process, the glyph panel's values, and the window itself
+(skipped without a display or Tkinter)."""
+import os
+
+# (the user's own glyph data, read over the package's, must not change the results)
+os.environ['UNGRAVE_DATA'] = ''
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = pathlib.Path(__file__).parent
+VICTORIA = HERE / "Victoria.pdf"
+DOWLAND = HERE / "Dowland_lachrimae_antiquae_Flow_my_tears_a_5.pdf"
+R1918 = HERE / "1918wewillrememberthem.pdf"
+
+
+def has_display():
+    try:
+        import tkinter
+        tkinter.Tk().destroy()
+        return True
+    except Exception:
+        return False
+
+
+class TestValues(unittest.TestCase):
+    def test_parse(self):
+        from ungrave.gui import app
+        self.assertEqual(app.parse_value("rest", "whole"), 4)
+        self.assertEqual(app.parse_value("rest", "3/2"), "3/2")
+        self.assertEqual(app.parse_value("time_symbol", "common time (C)"), (4, 4, "common"))
+        self.assertEqual(app.parse_value("time_digit", "7"), 7)
+        self.assertEqual(app.parse_value("dynamic", "sfz"), "sfz")
+        self.assertEqual(app.parse_value("blank", "anything"), "")
+        self.assertEqual(app.parse_value("symbol", app.value_options("symbol")[0]), "dot")
+        for role, text in (("time_digit", "12"), ("dynamic", "loud"), ("notehead", "square"), ("symbol", "x")):
+            with self.assertRaises(ValueError):
+                app.parse_value(role, text)
+
+    def test_labels(self):
+        from ungrave.gui import app
+        self.assertEqual(app.value_label("rest", "1/2"), "eighth")
+        self.assertEqual(app.value_label("rest", 4), "whole")
+        self.assertEqual(app.value_label("rest", "3/2"), "3/2")
+        self.assertEqual(app.value_label("notehead", None), "")
+        for role in ("rest", "dynamic", "blank", "symbol", "time_digit"):
+            self.assertTrue(app.value_help(role))
+
+
+class TestWorker(unittest.TestCase):
+    def run_worker(self, **args):
+        out = subprocess.run([sys.executable, "-m", "ungrave.gui.worker", json.dumps(args)], capture_output=True,
+                             text=True, check=True).stdout
+        return json.loads(out.splitlines()[-1])
+
+    @unittest.skipUnless(VICTORIA.exists(), "test score not present")
+    def test_convert(self):
+        # warnings located on their page (the proof shows the source page at its own size)
+        with tempfile.TemporaryDirectory() as d:
+            res = self.run_worker(pdf=str(VICTORIA), dst=f"{d}/v.musicxml", proof=f"{d}/v.pdf")
+            self.assertTrue(res["ok"] and os.path.exists(f"{d}/v.pdf"))
+        w = next(w for w in res["warnings"] if "m33" in w["text"])
+        self.assertEqual(w["places"][0][0], 2)
+        self.assertEqual(res["unknown"], [])
+
+    @unittest.skipUnless(DOWLAND.exists(), "test score not present")
+    def test_unsupported(self):
+        with tempfile.TemporaryDirectory() as d:
+            res = self.run_worker(pdf=str(DOWLAND), dst=f"{d}/d.musicxml")
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["unsupported"])
+        self.assertEqual(res["step"], "reencoded")
+
+
+@unittest.skipUnless(R1918.exists() and has_display(), "needs a display, Tkinter and the test score")
+class TestWindow(unittest.TestCase):
+    def test_teach_and_convert_again(self):
+        # convert, see the unknown glyph in the glyph panel, answer it, convert again: the glyph is read
+        import shutil
+        from ungrave.fonts import tables
+        from ungrave.gui.window import App
+        with tempfile.TemporaryDirectory() as tmp:
+            d = str(pathlib.Path(tmp) / "fonts")  # (the window's settings go beside it, in tmp)
+            # (the packaged tables without Capella's metronome glyph: one glyph to teach)
+            data = pathlib.Path(tmp) / "data"
+            shutil.copytree(tables.DATA, data)
+            cap = data / "capella.toml"
+            cap.write_text(re.sub(r'^"Ø" = .*\n', '', cap.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
+            old, old_data, env = tables.USER, tables.DATA, os.environ.get("UNGRAVE_DATA")
+            tables.USER, tables.DATA = pathlib.Path(d), data
+            tables.clear()
+            os.environ["UNGRAVE_DATA"] = d  # (for the worker process)
+            os.environ["UNGRAVE_TABLES"] = str(data)
+            app = App(str(R1918))
+            try:
+                def pump(cond, t=120):
+                    t0 = time.time()
+                    while not cond() and time.time() - t0 < t:
+                        app.update()
+                        time.sleep(0.05)
+                pump(lambda: app.job is None and app.result is not None and app.session is not None)
+                self.assertEqual(app.result["unknown"], ["U+00D8"])
+                self.assertEqual(len(app.chars), 1)
+                app.wtree.selection_set(app.wtree.get_children()[0])
+                app.update()
+                app.role.set("blank")
+                app.role_changed()
+                app.save_char()
+                self.assertEqual(app.state, {0: "blank"})
+                self.assertIn('chars = ["Ø"]', (pathlib.Path(d) / "capella.toml").read_text(encoding="utf-8"))
+                app.result = None
+                app.convert()
+                pump(lambda: app.job is None and app.result is not None)
+                self.assertEqual(app.result["unknown"], [])
+            finally:
+                app.close()
+                tables.USER, tables.DATA = old, old_data
+                os.environ["UNGRAVE_DATA"] = env if env is not None else ""
+                del os.environ["UNGRAVE_TABLES"]
+                tables.clear()
+
+
+if __name__ == "__main__":
+    unittest.main()

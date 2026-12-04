@@ -27,6 +27,10 @@ uv tool install ungrave
 
 Or, into the current Python environment, `pip install ungrave`.
 
+This installs the `ungrave` command and its window, `ungrave-gui` (below). The window uses Tkinter, which comes
+with Python on Windows and macOS (python.org installers) and with the Pythons of uv and pipx; a Linux
+distribution's own Python may need it installed (`python3-tk` on Debian/Ubuntu, `python3-tkinter` on Fedora).
+
 To try it without installing anything, open the
 [Colab notebook](https://colab.research.google.com/github/jhenin/ungrave/blob/master/examples/ungrave_colab.ipynb)
 (needs a Google account; your PDF is uploaded to a temporary Google machine).
@@ -61,6 +65,19 @@ for the same measures, and then splits systems and pushes pages.
 that raised a warning marked in red, next to the same page rendered from the result, and the
 page's warnings listed below.
 
+### The window
+
+`ungrave-gui` (or `ungrave-gui score.pdf`) does the same in a window, on Windows, macOS and Linux:
+
+- open a PDF, choose the pages, the source program or "No breaks", and convert;
+- the **Check** tab shows the proof: each page of the original beside the result as read, with the warnings
+  listed beside it. Selecting a warning shows its place; clicking a place marked in red selects its warning;
+- **Save MusicXML...** writes the `.mxl` (it asks before replacing a file ungrave didn't write), **Open result**
+  opens it in your notation program, **Save proof...** keeps the proof PDF;
+- the **Glyphs** tab lists the symbols ungrave didn't read, each shown in place in the score with a guess of what
+  it is; choose what it is, save, and **Convert again**. Your answers are kept in your own glyph data (below);
+- the **Diagnosis** tab says why a PDF couldn't be read at all, and whether its music font can be taught.
+
 ### Warnings
 
 Warnings are printed while converting. Read them: they are the converter's self-checks, and point
@@ -82,11 +99,18 @@ to the places worth checking in the result.
 If ungrave can't read a PDF, it says why: for example the music is a scanned image, or the PDF uses a
 music font ungrave doesn't know yet. The command `ungrave-glyphs score.pdf` (installed with ungrave) looks
 at the PDF's fonts in detail. It shows the symbols ungrave doesn't know, with a guess for each, and
-`--sheet symbols.pdf` shows each of them in place in the score, drawn in red. With a development install,
-`ungrave-glyphs score.pdf --wizard` goes through those symbols one by one, proposes what each one probably is
-(from its shape, its place and its name), and records your answers in ungrave's glyph tables; for a music font
-ungrave doesn't know at all, it first asks a couple of questions about the font, and ungrave then reads it with
-no programming.
+`--sheet symbols.pdf` shows each of them in place in the score, drawn in red. The window's Glyphs tab, or
+`ungrave-glyphs score.pdf --wizard --user`, goes through those symbols one by one, proposes what each one
+probably is (from its shape, its place and its name), and records your answers; for a music font ungrave
+doesn't know at all, it first asks a couple of questions about the font, and ungrave then reads it with no
+programming.
+
+Your answers go to your own glyph data folder, read over ungrave's own tables and kept across upgrades:
+`~/.local/share/ungrave/fonts` on Linux, `~/Library/Application Support/ungrave/fonts` on macOS,
+`%APPDATA%\ungrave\fonts` on Windows (or the folder named by the `UNGRAVE_DATA` environment variable). Each
+file there is a small text file: please send it with an [issue](https://github.com/jhenin/ungrave/issues), so
+that everyone's ungrave reads that font. (Without `--user`, `ungrave-glyphs` writes into ungrave's own tables,
+for a development install.)
 
 ## What is converted
 
