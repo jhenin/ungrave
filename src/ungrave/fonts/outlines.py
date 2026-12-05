@@ -141,14 +141,16 @@ def _traced(doc, page):
     """(font name without subset prefix, program, gid, origin, size, direction) of each character of the page whose
     font program is embedded and readable. Two embedded fonts may have one name (subsets of one font): the
     character's is the one whose glyph is as wide as the character's box (texttrace names fonts, not objects)."""
-    progs = {}
+    progs, full = {}, {}
     for xref, _, _, name, _, _ in page.get_fonts():
         prog = _program(doc, xref)
         if prog is not None and prog.ops_of is not None:
             progs.setdefault(name.split('+')[-1], []).append(prog)
+            full.setdefault(name, []).append(prog)
     for sp in page.get_texttrace():
         fname = (sp.get('font') or '').split('+')[-1]
-        cands = progs.get(fname)
+        # (the subset's own name first: a PDF may embed many subsets of one font, each under its own prefix)
+        cands = full.get(sp.get('font') or '') or progs.get(fname)
         if not cands or sp.get('wmode'):
             continue
         size = sp['size']
@@ -158,8 +160,8 @@ def _traced(doc, page):
                 w = (bbox[2] - bbox[0]) / size if size else None
                 fit = [p for p in cands if w is not None and p.advance(gid) is not None
                        and abs(p.advance(gid) - w) < 0.003]
-                if len(fit) != 1:
-                    continue  # (which font's glyph it is can't be told)
+                if not fit or (len(fit) > 1 and any(p.ops(gid) != fit[0].ops(gid) for p in fit[1:])):
+                    continue  # (which font's glyph it is can't be told: they draw it differently)
                 prog = fit[0]
             yield fname, prog, gid, origin, size, sp.get('dir', (1, 0))
 

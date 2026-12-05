@@ -132,7 +132,10 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - Hidden staves: a part left out of a system (filler measures, `box` None) gets `<staff-details
   print-object="no">` there and `"yes"` when it returns (music21 `StaffLayout(hidden=...)`; `staff_details`
   adds the staff number in braced parts). MuseScore honours it; verovio doesn't (see proof.py). Page margins
-  come from the first page with music (a title page's are those of its text).
+  come from what the reading keeps of the pages with music, all of them (`vector.kept_extent`, per page in
+  `parse_page`'s info, joined in `convert`): staves, music glyphs, written texts (`KEPT_TEXTS`), arcs and the
+  verticals at the staves; not footers, page numbers, measure numbers, images or a printer's crop and registration
+  marks (they had made zero side margins). Encore: everything drawn on its first page, less what crosses the edge.
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
 - `scripts/inspect_staff.py`: dumps chords (with voices), rests, leftover glyphs and beams for one staff
   (any backend).
@@ -623,6 +626,48 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   the other: a flag doesn't reach past its origin) make the wizard guess it; SMuFL `noteQuarterUp`... too. The
   wizard's and the GUI's role menus have it (`ROLE_KEYS`, `CHOICES`). Not handled: flagged notes as one glyph.
 
+## Percussion and notehead shapes (learned with a Finale score with percussion)
+
+- One-line staves (`vector.one_line_staves`, from `find_staves(hl, vl)`): a long line, not one of a five-line staff,
+  as long as a five-line staff of the page and starting where it starts, crossed by a vertical line at its end (the
+  closing barline; a thick final one's centre stands inside the staff's end). Read as an `MStaff(lines=1)`: a
+  five-line staff whose middle line is its line (positions, centre and area as usual), its staff space the page's.
+  Its barlines need only cross the line (`MStaff.bar0`/`bar1`, the drawn extent, used by `staff_barlines`,
+  `same_width_verticals` and `left_shapes`: a bracket's hooks reach past a one-line staff's line, not past the
+  virtual five lines; it had made the percussion staves one braced part). Finale draws a one-line staff's barlines a
+  space beyond its line.
+- Clef `percussion` (Maestro `ã`, SMuFL unpitchedPercussionClef1/2); on a one-line staff it is `percussion1` (also
+  the default there: no warning), written with `<staff-lines>1` (a `StaffLayout` in the measure where it starts;
+  a hidden staff's layout shares it). Positions as the treble clef's; a one-line staff's line is E4 (MusicXML counts
+  lines from the bottom; MuseScore round-trips it so). `common.unpitched` rewrites notes under a percussion clef as
+  `<unpitched>` (display step/octave), each position a part uses an instrument of its own (`<score-instrument>`,
+  `<instrument id>`), named after the part and the position ("Shaker F4"). Checked in MuseScore 4
+  (`mscore4portable -o x.pdf x.musicxml`, QT_QPA_PLATFORM=offscreen): without instruments it places unpitched notes
+  by its default drum set, not as written (they came out above/below the line, on ledger lines); an instrument
+  named like one of MuseScore's own ("Shaker", "Bongos", also "Shaker 1") gets that instrument's drum set, whose
+  normal heads and down stems override the printed ones. Percussion notes carry their stem direction as printed
+  (`<stem>`; pitched staves still leave it to the readers). Filler measures of a part not seen yet take the
+  clef of its first system (they were treble: Bongos came out on a treble staff; Te Deum's solo staves now start in
+  treble 8), and a percussion part has no key (fillers had the system's).
+- Notehead shapes: a `[notehead]` value is the kind then the shape, as MusicXML names it ("black x", "half diamond",
+  "black inverted triangle"; `tables.HEAD_SHAPES`, `head_value`); `tables.load` splits it (`split_heads`) into
+  `NOTEHEADS` (kinds, as before) and the profile's `HEAD_SHAPES`; `Note.shape` -> music21 `notehead`
+  (`common.set_noteheads`). smufl.toml gives the SMuFL shapes theirs (moon, triangle right: none in MusicXML). The
+  glyph tool: `smufl_role` gives SMuFL names' shapes, the wizard's/GUI's notehead menu offers the common shapes and
+  takes any typed one (`=whole slash`), and the survey's `x-shaped` hint (`glyphs.x_shaped`: on the outline's grid,
+  the corners and centre inked, the middles of the sides not) guesses "black x".
+- An articulation value may name several drawn as one glyph ("accent staccato": Petrucci 0xDF), split when attached.
+- Staff names printed above a staff at the system's start (Finale's percussion, "Tenor" over a staff entering
+  mid-score): bold upright words starting at the staff's start before its first note or rest, within 4.5 sp above
+  it, for a staff without a left label; not a text printed again at its x over another staff (Sibelius repeats a
+  tempo word, "Ruhig", over a staff group).
+- Measure numbers may also stand below a system's last staff at its start (Finale: small upright digits about 3 sp
+  under it, before the clef ends): they had been read as figured bass ("4 5") or words.
+- Metronome numbers may be approximate: "= ca. 100" (also c., circa, approx.).
+- Font programs: a PDF may embed hundreds of subsets of one font under one name (Finale through iText); a character
+  whose glyph several of them fit by advance width is taken when they all draw it alike (`outlines._traced`): the
+  survey had no outlines for them.
+
 ## Figured bass (learned with Capella continuo parts)
 
 - Figures (`vector.figured_bass`, in `parse_page` before lyrics and expressions): small upright digits in a text font
@@ -734,6 +779,8 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
 - Encore: one voice per staff; only one score seen, so its tolerances (now scaled by u) were fitted to
   a 16pt staff and its lyric/text rules to that score. Slurs are deliberately not output
   (`to_music21(slurs=False)`, the development score has none).
+- Percussion: the instrument of each line of a multi-line percussion staff (drum set) is not named (positions are
+  written as display steps). Notehead shapes are read only where the tables give them.
 - All: segno/coda, D.C./D.S., grace notes, ottava lines and chord
   symbols are not handled. Nor are beams from one staff to the other (cross-staff). MuseScore: voices are read with `layer_voices` like the others, but no MuseScore score with voices has been
   tested; SMuFL brace glyphs

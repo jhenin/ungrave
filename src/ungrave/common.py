@@ -18,7 +18,12 @@ DIATONIC = 'CDEFGAB'
 # bottom staff line of each clef
 CLEF_BOTTOM = {'treble': ('E', 4), 'treble8': ('E', 3), 'treble8va': ('E', 5), 'bass': ('G', 2),
                'bass8': ('G', 1), 'alto': ('F', 3), 'tenor': ('D', 3), 'soprano': ('C', 4),
-               'mezzo': ('A', 3), 'baritone': ('B', 2)}
+               'mezzo': ('A', 3), 'baritone': ('B', 2),
+               # percussion: positions as in the treble clef; a one-line staff (`percussion1`, written with
+               # <staff-lines>1) is read as a five-line staff whose middle line is its line, written as the bottom line
+               # (E4: MusicXML counts a staff's lines from the bottom; MuseScore reads it so, see `unpitched`)
+               'percussion': ('E', 4), 'percussion1': ('A', 3)}
+PERCUSSION = ('percussion', 'percussion1')
 
 
 def note_name(clef, steps):
@@ -33,7 +38,8 @@ def m21_clef(name):
     return {'treble': clef.TrebleClef, 'treble8': clef.Treble8vbClef, 'treble8va': clef.Treble8vaClef,
             'bass': clef.BassClef, 'bass8': clef.Bass8vbClef, 'alto': clef.AltoClef,
             'tenor': clef.TenorClef, 'soprano': clef.SopranoClef, 'mezzo': clef.MezzoSopranoClef,
-            'baritone': clef.CBaritoneClef}[name]()
+            'baritone': clef.CBaritoneClef, 'percussion': clef.PercussionClef,
+            'percussion1': clef.PercussionClef}[name]()
 
 
 class UnsupportedPDF(Exception):
@@ -115,6 +121,7 @@ class Note:
         self.beam_rects = []
         self.beam_types = []
         self.grace = False  # a small notehead (grace note, or cue note)
+        self.shape = None  # notehead shape other than the usual one (MusicXML <notehead>: 'x', 'diamond'...)
         self.graces = []  # the grace chords just before this chord (on its first head), in order
         self.tremolo = 0  # strokes of a measured tremolo across its stem
         self.figures = []  # figured bass (on the chord's first head): [(fraction of the note, figures)]
@@ -182,11 +189,20 @@ def grace_note(pitches, ch):
         for pp, (_, _, al, _) in zip(n.pitches, pitches):
             if al:
                 pp.accidental = pitch.Accidental(al)
+    set_noteheads(n, pitches)
     g = n.getGrace()
     g.duration.slash = False
     for typ, direction in ch[0].beam_types:
         g.beams.append(typ, direction)
     return g
+
+
+def set_noteheads(n, pitches):
+    """Notehead shapes other than the usual one (`Note.shape`) on the music21 note or chord `n`, spelled
+    `pitches` [(step, octave, alter, Note)]."""
+    for sub, (_, _, _, h) in zip(getattr(n, 'notes', None) or [n], pitches):
+        if h.shape:
+            sub.notehead = h.shape
 
 
 def tuplet_duration(dur, tup):
@@ -702,8 +718,13 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             if m.get('senza') and mn == 1:
                 ts_ = meter.SenzaMisuraTimeSignature()  # (written hidden: see write_musicxml)
                 M.append(ts_)
+            lines_ = None
             if m['clef'] != prevclef:
                 M.append(m21_clef(m['clef']))
+                if 'percussion1' in (m['clef'], prevclef):
+                    # (a one-line staff: written in the measure's <staff-details>)
+                    lines_ = layout.StaffLayout(staffLines=1 if m['clef'] == 'percussion1' else 5)
+                    M.insert(0, lines_)
                 prevclef = m['clef']
             if m['key'] != prevkey:
                 M.append(key.KeySignature(m['key']))
@@ -816,6 +837,11 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                                     pp.accidental = pitch.Accidental(al)
                         if obj[0].tuplet:
                             n.duration = tuplet_duration(dur, obj[0].tuplet)
+                        set_noteheads(n, pitches)
+                        if (obj[0].clef or m['clef']) in PERCUSSION and obj[0].stem:
+                            # (stems as printed: a reader's default for a percussion staff is its drum set's, or
+                            # down on a one-line staff, MuseScore; pitched staves are left to the readers' rules)
+                            n.stemDirection = 'up' if obj[0].stem[2] < 0 else 'down'
 
                         def tie_of(h):
                             if h.tie_start and h.tie_stop:
@@ -954,7 +980,10 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             # a staff left out of its system in the source (only rests there): not printed from here on
             hidden = 'box' in m and m['box'] is None
             if hidden != was_hidden:
-                M.insert(0, layout.StaffLayout(hidden=hidden))
+                if lines_ is not None:
+                    lines_.hidden = hidden
+                else:
+                    M.insert(0, layout.StaffLayout(hidden=hidden))
                 was_hidden = hidden
             p.append(M)
         # endings: consecutive measures under one bracket (a bracket without a number continues the one
@@ -1100,15 +1129,22 @@ def _dynamic(d, dynamics):
     return dy
 
 
-def page_layout(page, sp):
+def page_layout(page, sp, extent=None):
     """Page geometry of a PyMuPDF `page` for write_musicxml: size, staff space `sp` (all in pt) and
-    margins (left, top, right, bottom) from the extent of everything drawn on the page. Give it a page
-    with music: a title page's margins are those of its few lines of text."""
+    margins (left, top, right, bottom) from `extent`, the box of what the conversion keeps of the page
+    (`vector.kept_extent`: not footers, printer's marks...), else from the extent of everything drawn on the page
+    (Encore). Give it a page with music: a title page's margins are those of its few lines of text."""
     import pymupdf
     W, H = page.rect.width, page.rect.height
+    if extent is not None:
+        x0, y0, x1, y1 = extent
+        return dict(width=W, height=H, sp=sp, margins=(max(0, x0), max(0, y0), max(0, W - x1), max(0, H - y1)))
     box = pymupdf.Rect()
     for _, bb in page.get_bboxlog():
-        b = pymupdf.Rect(bb) & page.rect
+        r = pymupdf.Rect(bb)
+        if r not in page.rect + (-0.1, -0.1, 0.1, 0.1):
+            continue  # (crossing the page's edge: a printer's crop or registration mark, drawn outside the trimmed page)
+        b = r & page.rect
         if not b.is_empty and b.width < 0.99 * W:  # skip page-sized backgrounds
             box |= b
     if box.is_empty:
@@ -1205,6 +1241,7 @@ def write_musicxml(sc, dst, info, log, page=None):
     xml = re.sub(r'<bracket\b([^>]*)/>', dashes, xml)
     xml = figured_bass(xml, getattr(sc, 'figured_bass', ()))
     xml = staff_details(xml)
+    xml = unpitched(xml)
     xml = tempo_directions(xml)
     xml = open_endings(xml, getattr(sc, 'open_endings', ()))
     xml = barline_fermatas(xml, getattr(sc, 'bar_fermatas', ()))
@@ -1213,6 +1250,66 @@ def write_musicxml(sc, dst, info, log, page=None):
     from . import __version__
     xml = xml.replace('<software>music21', f'<software>ungrave {__version__}</software>\n      <software>music21', 1)
     save_musicxml(dst, xml)
+
+
+def unpitched(xml):
+    """Notes under a percussion clef are unpitched: their <pitch> becomes <unpitched> with the same display
+    step and octave (the position on the staff; no alteration). music21 writes every Note with a <pitch>.
+    Each position a part uses is an instrument of its own (<score-instrument>, <instrument> in the note; bongos:
+    high and low): MuseScore places an unpitched note without one by its default drum set, not where it is
+    written, and with one it reads a one-line staff's line as E4 (`percussion1`). Instruments are named after
+    the part and the position ("Shaker F4"): MuseScore takes an instrument named like one of its own ("Shaker",
+    also "Shaker 1") with that instrument's drum set, whose noteheads and stems override the printed ones. The MIDI
+    key is the position's pitch (MusicXML <midi-unpitched> counts from 1)."""
+    if '<sign>percussion</sign>' not in xml:
+        return xml
+    instruments = {}  # part id -> [(step, octave)]
+
+    def part(po):
+        perc = False
+        pid = re.match(r'<part id="([^"]*)"', po.group(0)).group(1)
+        used = instruments.setdefault(pid, [])
+
+        def item(mo):
+            nonlocal perc
+            if mo.group(0).startswith('<clef'):
+                perc = '<sign>percussion</sign>' in mo.group(0)
+                return mo.group(0)
+            if not perc:
+                return mo.group(0)
+            n = re.sub(r'<pitch>\s*<step>(\w)</step>\s*(?:<alter>[^<]*</alter>\s*)?<octave>(\d+)</octave>\s*</pitch>',
+                       r'<unpitched><display-step>\1</display-step><display-octave>\2</display-octave></unpitched>',
+                       mo.group(0))
+            pos = re.search(r'<display-step>(\w)</display-step><display-octave>(\d+)</display-octave>', n)
+            if pos is None:
+                return n  # (a rest)
+            pos = (pos.group(1), int(pos.group(2)))
+            if pos not in used:
+                used.append(pos)
+            # (after the duration and ties, as MusicXML orders a note's elements)
+            return re.sub(r'(</unpitched>(?:\s*<duration>[^<]*</duration>)?(?:\s*<tie\b[^>]*/>)*)',
+                          lambda m: f'{m.group(1)}\n        <instrument id="{pid}-I{used.index(pos) + 1}" />', n,
+                          count=1)
+        return re.sub(r'<clef\b.*?</clef>|<note\b.*?</note>', item, po.group(0), flags=re.S)
+    xml = re.sub(r'<part id=.*?</part>', part, xml, flags=re.S)
+
+    def score_part(mo):
+        pid = re.match(r'<score-part id="([^"]*)"', mo.group(0)).group(1)
+        used = instruments.get(pid)
+        if not used:
+            return mo.group(0)
+        name = re.search(r'<part-name>([^<]*)</part-name>', mo.group(0))
+        name = name.group(1) if name else pid
+        sc_, midi = '', ''
+        for k, (step, octv) in enumerate(used, 1):
+            label = f'{name} {step}{octv}'
+            key_ = 12 * (octv + 1) + {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}[step]
+            sc_ += (f'\n      <score-instrument id="{pid}-I{k}">\n        <instrument-name>{label}</instrument-name>'
+                    f'\n      </score-instrument>')
+            midi += (f'\n      <midi-instrument id="{pid}-I{k}">\n        <midi-channel>10</midi-channel>'
+                     f'\n        <midi-unpitched>{key_ + 1}</midi-unpitched>\n      </midi-instrument>')
+        return mo.group(0).replace('</score-part>', sc_ + midi + '\n    </score-part>')
+    return re.sub(r'<score-part id=.*?</score-part>', score_part, xml, flags=re.S)
 
 
 def open_endings(xml, opened):

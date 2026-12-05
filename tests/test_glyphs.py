@@ -566,6 +566,121 @@ class TestVectorRules(unittest.TestCase):
             warnings = ungrave.convert(str(private_rule("one_glyph_notes")), f"{d}/r.musicxml")
         self.assertFalse([w for w in warnings if not w.startswith(("header:", "source:"))])
 
+    @unittest.skipUnless(private_rule("percussion"), "private score not present")
+    def test_percussion(self):
+        # one-line percussion staves (Finale, Maestro): x heads, percussion clef, staff names printed above the staves,
+        # each staff its own part (a bracket's hooks reach past the line: not a brace), no key; written unpitched
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("percussion")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertFalse([w for w in warnings if not w.startswith(("header:", "source:"))])
+        self.assertEqual(re.findall(r"<part-name>([^<]*)", xml)[-3:], ["Shaker", "Djembe", "Bongos"])
+        perc = re.findall(r"<part id=.*?</part>", xml, re.S)[-3:]
+        for p_ in perc:
+            self.assertIn("<staff-lines>1</staff-lines>", p_)
+            self.assertNotIn("<pitch>", p_)
+            self.assertEqual(set(re.findall(r"<fifths>(-?\d+)", p_)), {"0"})
+        self.assertIn('<notehead parentheses="no">x</notehead>', perc[0])
+        # x heads printed in the space above the line (E4 on a one-line staff), stems up as printed
+        self.assertEqual(set(re.findall(r"<display-step>(\w)</display-step><display-octave>(\d)", perc[0])), {("F", "4")})
+        self.assertNotIn("<stem>down</stem>", perc[0])
+        self.assertIn("<per-minute>100</per-minute>", xml)  # "(q = ca. 100)"
+        # page margins from what is kept, not the printer's crop marks at the page edges or the purchase footer
+        margins = {k: int(v) for k, v in re.findall(r"<(\w+)-margin>(\d+)<", xml)}
+        self.assertGreater(min(margins['left'], margins['right']), 40)
+        self.assertGreater(margins['bottom'], 100)
+        # measure numbers below a system's last staff, at its start: neither figures nor texts
+        self.assertNotIn("<figured-bass>", xml)
+        self.assertFalse(re.findall(r"<(?:words|text)[^>]*>[^<]*\d", xml))
+
+    def test_one_line_staves(self):
+        # a long line as long as a five-line staff of the page, crossed by its closing barline (a thick one: its
+        # centre inside the staff's end), is a one-line staff; one without a barline at its end is not
+        from ungrave import vector
+        hl = [(0, 200, y, 0.5) for y in (0, 4, 8, 12, 16)] + [(0, 200, 50, 0.5), (0, 200, 80, 0.5), (0, 200, 110, 0.5)]
+        vl = [(199, 46, 54, 0.5), (198.9, 76, 84, 2.2)]
+        staves = vector.find_staves(hl, vl)
+        self.assertEqual([(s.lines, round(s.center)) for s in staves], [(5, 8), (1, 50), (1, 80)])
+        st = staves[1]
+        self.assertEqual((st.bar0, st.bar1), (48, 52))
+        self.assertEqual(len(vector.staff_barlines(st, [(100, 46, 54, 0.5), (150, 49, 51, 0.5)], 4)), 1)
+
+    def test_notehead_values(self):
+        # a [notehead] value is the kind, then the shape if another (MusicXML's names); SMuFL names give both
+        from ungrave import glyphs
+        from ungrave.fonts import tables
+        self.assertEqual(tables.head_value("black"), ("black", None))
+        self.assertEqual(tables.head_value("half inverted triangle"), ("half", "inverted triangle"))
+        with self.assertRaises(ValueError):
+            tables.head_value("black blob")
+        out = tables.split_heads({'NOTEHEADS': {'a': 'black x', 'b': 'half'}})
+        self.assertEqual((out['NOTEHEADS'], out['HEAD_SHAPES']), ({'a': 'black', 'b': 'half'}, {'a': 'x'}))
+        smufl = tables.load('smufl')
+        self.assertEqual((smufl['NOTEHEADS']['\ue0a9'], smufl['HEAD_SHAPES']['\ue0a9']), ('black', 'x'))
+        self.assertEqual(glyphs.smufl_role('noteheadDiamondHalfWide'), ('notehead', 'half diamond'))
+        self.assertEqual(glyphs.smufl_role('noteheadSlashHorizontalEnds'), ('notehead', 'black slash'))
+        self.assertEqual(glyphs.smufl_role('noteheadMoonBlack'), ('notehead', 'black'))
+        self.assertEqual(glyphs.smufl_role('unpitchedPercussionClef1'), ('clef', 'percussion'))
+        self.assertEqual(glyphs._typed_value('notehead', 'whole  slash'), 'whole slash')
+        self.assertIsNone(glyphs._typed_value('notehead', 'black blob'))
+        self.assertEqual(glyphs._typed_value('articulation', 'accent staccato'), 'accent staccato')
+        self.assertIsNone(glyphs._typed_value('articulation', 'accent blob'))
+
+    def test_x_shaped(self):
+        # two crossing diagonal strokes: an x notehead; a filled square or a diamond is not
+        from ungrave import glyphs
+
+        def stroke(a, b, w=0.08):
+            (x0, y0), (x1, y1) = a, b
+            dx, dy = y1 - y0, x0 - x1
+            n = (dx * dx + dy * dy) ** 0.5
+            dx, dy = dx / n * w, dy / n * w
+            return [('m', (x0 + dx, y0 + dy)), ('l', (x1 + dx, y1 + dy)), ('l', (x1 - dx, y1 - dy)),
+                    ('l', (x0 - dx, y0 - dy)), ('z',)]
+        self.assertTrue(glyphs.x_shaped(stroke((0, 0), (1, 1)) + stroke((0, 1), (1, 0))))
+        self.assertFalse(glyphs.x_shaped([('m', (0, 0)), ('l', (1, 0)), ('l', (1, 1)), ('l', (0, 1)), ('z',)]))
+        self.assertFalse(glyphs.x_shaped([('m', (0.5, 0)), ('l', (1, 0.5)), ('l', (0.5, 1)), ('l', (0, 0.5)), ('z',)]))
+
+    def test_page_margins(self):
+        # margins from the kept extent when given (crossing marks and footers left out), else from the drawing
+        import types
+        import pymupdf
+        from ungrave import common, vector
+        doc = pymupdf.open()
+        page = doc.new_page(width=200, height=300)
+        page.draw_line((-10, 5), (5, 5))  # a crop mark crossing the page's edge
+        page.draw_rect(pymupdf.Rect(30, 40, 170, 250))
+        self.assertEqual(common.page_layout(page, 2)['margins'], (29.5, 39.5, 29.5, 49.5))
+        self.assertEqual(common.page_layout(page, 2, (20, 30, 180, 200))['margins'], (20, 30, 20, 100))
+        st = vector.MStaff(116, 20, 180, 4)
+        g = types.SimpleNamespace(bbox=(10, 0, 18, 200), y=110)
+        texts = [dict(kind='lyric', x0=25, x1=60, y=130, size=10, top=121, text='la'),
+                 dict(kind='footer', x0=0, x1=200, y=290, size=8, text='Copyright'),
+                 dict(kind='header', x0=90, x1=95, y=10, size=8, text='3')]
+        self.assertEqual(vector.kept_extent([st], [g], texts, 4), (10, 100, 180, 130))
+
+    def test_unpitched(self):
+        # notes under a percussion clef are written unpitched, at their place on the staff, each place an instrument
+        # named after the part and the place (MuseScore places a note without one by its default drum set, and
+        # applies its own drum set to an instrument named like one of its own)
+        from ungrave import common
+        xml = ('<part-list><score-part id="P1"><part-name>Bongos</part-name></score-part>'
+               '<score-part id="P2"><part-name>Alto</part-name></score-part></part-list>'
+               '<part id="P1"><measure><attributes><clef><sign>percussion</sign></clef></attributes>'
+               '<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration>'
+               '<tie type="start"/><type>quarter</type></note>'
+               '<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration></note>'
+               '<note><rest/><duration>1</duration></note></measure></part>'
+               '<part id="P2"><note><pitch><step>C</step><octave>5</octave></pitch></note></part>')
+        out = common.unpitched(xml)
+        self.assertIn('<unpitched><display-step>F</display-step><display-octave>4</display-octave></unpitched>'
+                      '<duration>1</duration><tie type="start"/>\n        <instrument id="P1-I1" /><type>', out)
+        self.assertIn('<instrument id="P1-I2" />', out)
+        self.assertEqual(out.count('<pitch>'), 1)
+        self.assertEqual(re.findall(r'<instrument-name>([^<]*)', out), ['Bongos F4', 'Bongos D4'])
+        self.assertEqual(re.findall(r'<midi-unpitched>(\d+)', out), ['66', '63'])
+
     def test_note_shape(self):
         # a one-glyph note: the ink half a head beyond the origin on one side, a stem's length on the other; a flag
         # whose origin is at its end is not one
@@ -622,7 +737,7 @@ class TestVectorRules(unittest.TestCase):
         # a barline every other staff of a system has is added to the one lacking it (2 others at least)
         import types
         from ungrave import vector
-        staves = [types.SimpleNamespace(top=t, yb=t + 16, x0=0, x1=200) for t in (0, 40, 80)]
+        staves = [vector.MStaff(t + 16, 0, 200, 4) for t in (0, 40, 80)]
         barls = [(100, 0, 56, 0.6), (150, 0, 96, 0.6), (200, 0, 96, 0.6)]
         self.assertEqual(vector.missing_barlines(staves, barls, 4), [(100, 80, 96, 0.6)])
         self.assertEqual(vector.missing_barlines(staves[:2], barls[:1], 4), [])
@@ -645,11 +760,11 @@ class TestVectorRules(unittest.TestCase):
         # a short stroke of barline width inside each staff, at one x in every staff: a barline of each staff
         import types
         from ungrave import vector
-        staves = [types.SimpleNamespace(top=t, yb=t + 16, x0=0, x1=200) for t in (0, 40)]
+        staves = [vector.MStaff(t + 16, 0, 200, 4) for t in (0, 40)]
         ticks = [(100, 4, 12, 0.65), (100, 44, 52, 0.65), (150, 4, 12, 0.65)]  # (x 150: one staff only)
         self.assertEqual(vector.tick_barlines(staves, ticks, 4), [(100, 0, 16, 0.65), (100, 40, 56, 0.65)])
         # between the staves (Mensurstrich): across every gap, without entering the staves
-        staves3 = staves + [types.SimpleNamespace(top=80, yb=96, x0=0, x1=200)]
+        staves3 = staves + [vector.MStaff(96, 0, 200, 4)]
         strokes = [(120, 16, 40, 0.65), (120, 56, 80, 0.65), (170, 16, 40, 0.65)]  # (x 170: one gap only)
         self.assertEqual(vector.tick_barlines(staves3, strokes, 4),
                          [(120, 0, 16, 0.65), (120, 40, 56, 0.65), (120, 80, 96, 0.65)])

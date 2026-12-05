@@ -26,13 +26,13 @@ import re
 import pymupdf
 
 from . import vector
-from .fonts import names, outlines, tables
+from .fonts import names, outlines, shapes, tables
 
 # the data file holding each backend's glyph tables
 BACKEND_FILE = {'musescore': 'smufl', 'finale': 'maestro', 'sibelius': 'opus', 'capella': 'capella',
                 'lilypond': 'smufl'}
 HINTS = ('in staff', 'above', 'below', 'on grid', 'staff start', 'stem end', 'left of head', 'right of head',
-         'small', 'head-sized', 'tall', 'hollow', 'hangs', 'sits', 'stem up', 'stem down')
+         'small', 'head-sized', 'tall', 'hollow', 'hangs', 'sits', 'stem up', 'stem down', 'x-shaped')
 
 
 @dataclasses.dataclass
@@ -140,6 +140,17 @@ _FLAG = {'8th': 1, '16th': 2, '32nd': 3, '64th': 4, '128th': 5}
 _SMUFL_ROLES = [
     (r'^notehead(Black|Half|Whole|DoubleWhole)$', 'notehead',
      lambda m: {'Black': 'black', 'Half': 'half', 'Whole': 'whole', 'DoubleWhole': 'breve'}[m[1]]),
+    # other shapes: the kind, then the shape as MusicXML names it (one it lacks: the kind alone)
+    (r'^notehead(X|Plus|CircleX|Square|TriangleUp|TriangleDown|TriangleRoundDown|TriangleLeft|Diamond|Slash\w*?|'
+     r'TriangleRight|Moon)(Black|Half|White|Whole|DoubleWhole)(?:Wide|Old)?$', 'notehead',
+     lambda m: ' '.join(filter(None, (
+         {'Black': 'black', 'Half': 'half', 'White': 'half', 'Whole': 'whole', 'DoubleWhole': 'breve'}[m[2]],
+         {'X': 'x', 'Plus': 'cross', 'CircleX': 'circle-x', 'Square': 'square', 'TriangleUp': 'triangle',
+          'TriangleDown': 'inverted triangle', 'TriangleRoundDown': 'inverted triangle',
+          'TriangleLeft': 'left triangle', 'Diamond': 'diamond'}.get(m[1], 'slash' if m[1].startswith('Slash')
+                                                                       else None))))),
+    (r'^noteheadSlash(Horizontal|Vertical)Ends$', 'notehead', lambda m: 'black slash'),
+    (r'^unpitchedPercussionClef\d$', 'clef', lambda m: 'percussion'),
     (r'^rest(DoubleWhole|Whole|Half|Quarter|8th|16th|32nd|64th|128th)$', 'rest', lambda m: _DUR[m[1]]),
     (r'^accidental(Flat|Natural|Sharp|DoubleSharp|DoubleFlat)$', 'accidental',
      lambda m: {'Flat': -1, 'Natural': 0, 'Sharp': 1, 'DoubleSharp': 2, 'DoubleFlat': -2}[m[1]]),
@@ -224,8 +235,29 @@ def _nearest_staff(staves, y):
     return best and best[1]
 
 
-def _hints(x, y, bbox, staves, stems, ink=None, contours=0):
-    """Where a glyph is drawn, and its shape when its ink is known (`ink`: the outline's box)."""
+def x_shaped(ops):
+    """Whether an outline is a cross of two diagonal strokes (an x notehead): ink in the four corners and the
+    centre of its box, none at the middle of its four sides (a round or diamond head is the reverse)."""
+    sig = shapes.signature(ops) if ops else None
+    if sig is None:
+        return False
+    n = shapes.GRID
+    bits = bin(int(sig[4], 16))[2:].zfill(n * n)
+
+    def ink(r, c):
+        # (a 3x3 patch of cells: strokes are thin)
+        r, c = round(r * (n - 1)), round(c * (n - 1))
+        return any(bits[i * n + j] == '1' for i in range(max(0, r - 1), min(n, r + 2))
+                   for j in range(max(0, c - 1), min(n, c + 2)))
+    corners = all(ink(r, c) for r in (0, 1) for c in (0, 1))
+    sides = any(bits[round(r * (n - 1)) * n + round(c * (n - 1))] == '1'
+                for r, c in ((0, 0.5), (1, 0.5), (0.5, 0), (0.5, 1)))
+    return corners and ink(0.5, 0.5) and not sides
+
+
+def _hints(x, y, bbox, staves, stems, ink=None, contours=0, crossed=False):
+    """Where a glyph is drawn, and its shape when its ink is known (`ink`: the outline's box; `crossed`: drawn
+    as an x, `x_shaped`)."""
     st = _nearest_staff(staves, y)
     if st is None:
         return frozenset()
@@ -259,6 +291,8 @@ def _hints(x, y, bbox, staves, stems, ink=None, contours=0):
                 h.add('stem down')
         if contours >= 2 and ('head-sized' in h or 'stem up' in h or 'stem down' in h):
             h.add('hollow')  # (an open notehead: an outer contour and a hole)
+        if crossed and 0.6 <= w <= 1.7 and 0.6 <= ht <= 1.7:
+            h.add('x-shaped')  # (an x notehead: percussion)
         if w >= 1.0 and ht <= 0.7:
             # a flat sign: hanging from a staff line (whole rest) or sitting on one (half rest)
             lines = [st.yb - k * sp for k in range(5)]
@@ -306,7 +340,7 @@ def survey(pdf, pages=None, backend=None, fnt=None):
     for pn in pages:
         page = doc[pn - 1]
         r = vector.read_page(page, base)
-        staves = vector.find_staves(r['hl'])
+        staves = vector.find_staves(r['hl'], r['vl'])
         sv.staves += len(staves)
         stems = [v for v in r['vl'] if v[2] - v[1] > 1]
         area = page.rect.width * page.rect.height
@@ -350,7 +384,8 @@ def survey(pdf, pages=None, backend=None, fnt=None):
                         ink = ol.bbox if ol is not None else None
                         st = _nearest_staff(staves, y)
                         nc = sum(op[0] == 'm' for op in ol.ops) if ol is not None else 0
-                        o = Occ(pn, x, y, tuple(c["bbox"]), s["size"], _hints(x, y, c["bbox"], staves, stems, ink, nc),
+                        hs = _hints(x, y, c["bbox"], staves, stems, ink, nc, ol is not None and x_shaped(ol.ops))
+                        o = Occ(pn, x, y, tuple(c["bbox"]), s["size"], hs,
                                 ink, ol, st.sp if st else None)
                         ch.occ.append(o)
                         if dec in base.NOTEHEADS:
@@ -405,6 +440,8 @@ def guess(ch):
             why + ' (a note drawn as one glyph: head and stem)'
     if s('stem end') >= 0.4 and s('tall') >= 0.5:
         return 'flag', None, why
+    if s('stem end') >= 0.4 and s('x-shaped') >= 0.7:
+        return 'notehead', 'black x', why + ' (an x notehead: percussion)'
     if s('stem end') >= 0.4 and s('on grid') >= 0.7 and (not inked or s('head-sized') >= 0.5):
         return 'notehead', (None if not inked else 'half' if s('hollow') >= 0.5 else 'black'), why
     if s('stem end') >= 0.4:
@@ -1262,20 +1299,29 @@ ROLE_KEYS = [('n', 'notehead'), ('N', 'note'), ('r', 'rest'), ('a', 'accidental'
              ('t', 'time_digit'), ('T', 'time_symbol'), ('u', 'tuplet_digit'), ('x', 'articulation'),
              ('d', 'dynamic'), ('m', 'metronome_note'), ('s', 'symbol'), ('k', 'blank')]
 CHOICES = {
-    'notehead': [('black', 'black (filled)'), ('half', 'half (open)'), ('whole', 'whole'), ('breve', 'breve'), ('longa', 'longa')],
+    'notehead': [('black', 'black (filled)'), ('half', 'half (open)'), ('whole', 'whole'), ('breve', 'breve'), ('longa', 'longa'),
+                 ('black x', 'x, black (percussion)'), ('half x', 'x, half (open x)'),
+                 ('black diamond', 'diamond, black'), ('half diamond', 'diamond, open (harmonic)'),
+                 ('black triangle', 'triangle, black'), ('black inverted triangle', 'triangle down, black'),
+                 ('black square', 'square, black'), ('black slash', 'slash (rhythm)'),
+                 ('black circle-x', 'circled x'), ('black cross', 'cross (+)')],
     'note': [((h, w), f'{h}, stem {w}') for h in ('black', 'half') for w in ('up', 'down')],
     'rest': [(16, 'longa'), (8, 'breve'), (4, 'whole'), (2, 'half'), (1, 'quarter'), ('1/2', 'eighth'), ('1/4', '16th'),
              ('1/8', '32nd'), ('1/16', '64th')],
     'accidental': [(-1, 'flat'), (0, 'natural'), (1, 'sharp'), (2, 'double sharp'), (-2, 'double flat')],
     'clef': [('treble', 'treble (G)'), ('treble8', 'treble, octave below'), ('treble8va', 'treble, octave above'),
-             ('bass', 'bass (F)'), ('bass8', 'bass, octave below'), ('c', 'C clef (its line gives alto, tenor...)')],
+             ('bass', 'bass (F)'), ('bass8', 'bass, octave below'), ('c', 'C clef (its line gives alto, tenor...)'),
+             ('percussion', 'percussion (||)')],
     'time_symbol': [((4, 4, 'common'), 'common time (C)'), ((2, 2, 'cut'), 'cut time')],
     'flag': [(1, 'eighth'), (2, '16th'), (3, '32nd'), (4, '64th')],
     'articulation': [('accent', 'accent >'), ('staccato', 'staccato'), ('tenuto', 'tenuto'),
                      ('staccatissimo', 'staccatissimo'), ('marcato', 'marcato ^'), ('fermata', 'fermata (above)'),
                      ('fermata-below', 'fermata below (inverted)'), ('breath', 'breath mark'), ('trill', 'trill (tr)'),
                      ('mordent', 'mordent (with a stroke)'), ('inverted-mordent', 'inverted mordent (short trill)'),
-                     ('turn', 'turn'), ('inverted-turn', 'inverted turn')],
+                     ('turn', 'turn'), ('inverted-turn', 'inverted turn'),
+                     ('accent staccato', 'accent and staccato (one glyph)'),
+                     ('tenuto staccato', 'tenuto and staccato (louré, one glyph)'),
+                     ('marcato staccato', 'marcato and staccato (one glyph)')],
     'metronome_note': [(v, v) for v in ('breve', 'whole', 'half', 'quarter', 'eighth', '16th')],
     'symbol': [(k, d) for k, (_, d) in tables.SYMBOLS.items()],
 }
@@ -1292,6 +1338,13 @@ def _typed_value(role, text):
         if len(words) == 2 and words[0] in ('black', 'half', 'whole', 'breve') and words[1] in ('up', 'down'):
             return tuple(words)
         return None
+    if role == 'notehead':
+        # (the kind, then any shape MusicXML names: '=whole slash', '=half arrow up')
+        try:
+            kind, shape = tables.head_value(' '.join(words))
+        except ValueError:
+            return None
+        return f"{kind} {shape}" if shape else kind
     if role == 'time_symbol':
         if len(words) < 2 or not words[0].isdigit() or not words[1].isdigit():
             return None
@@ -1302,6 +1355,10 @@ def _typed_value(role, text):
         parse(v)
     except (ValueError, ZeroDivisionError, TypeError):
         return None
+    if role == 'articulation' and len(words) > 1:
+        # (several drawn as one glyph: each one the reader knows)
+        known_ = [x for x, _ in CHOICES['articulation'] if ' ' not in x]
+        return ' '.join(words) if all(w in known_ for w in words) else None
     if parse is str and role in ('notehead', 'clef', 'articulation', 'metronome_note') \
             and v not in [x for x, _ in CHOICES.get(role, ())]:
         return None  # (names the reader knows: the menu's)

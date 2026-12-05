@@ -59,17 +59,19 @@ def _frac(v):
 
 # role (section) -> (profile attribute, value parser, what the value is)
 ROLES = {
-    'notehead': ('NOTEHEADS', str, "'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it)"),
+    'notehead': ('NOTEHEADS', str, "'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it); "
+                                   "another shape after it: 'black x', 'half diamond' (`HEAD_SHAPES`)"),
     'rest': ('RESTS', _frac, "duration in quarters: 1, \"1/2\", 4 (whole), 8 (breve), 16 (longa)"),
     'accidental': ('ACCID', int, "alteration in semitones: -1 flat, 0 natural, 1 sharp, 2, -2"),
-    'clef': ('CLEFS', str, "'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position)"),
+    'clef': ('CLEFS', str, "'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position), "
+                           "'percussion'"),
     'time_digit': ('TIME_DIGITS', int, "the digit's value"),
     'time_symbol': ('TIME_SYMBOLS', tuple, "[beats, beat type, symbol]: [4, 4, \"common\"]"),
     'flag': ('FLAGS', int, "number of beams it stands for: 1 eighth, 2 sixteenth..."),
     'tuplet_digit': ('TUPLET_DIGITS', int, "the digit's value"),
     'articulation': ('ARTIC', str, "'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', "
                                    "'fermata-below', 'breath'; ornaments: 'trill', 'mordent', 'inverted-mordent', "
-                                   "'turn', 'inverted-turn'"),
+                                   "'turn', 'inverted-turn'; several drawn as one glyph: 'accent staccato'"),
     'dynamic': ('DYN', str, "the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)"),
     'metronome_note': ('MET_NOTES', str, "note value of a metronome mark: 'quarter', 'half', 'eighth'..."),
     'note': ('NOTES', tuple, "a note drawn as one glyph, head and stem: [head, stem], e.g. [\"black\", \"up\"]"),
@@ -231,9 +233,37 @@ def raw(family):
     return out
 
 
+# notehead shapes other than the usual one, as MusicXML names them (<notehead>): a [notehead] value is the
+# head's kind, then its shape if another ("black x", "half diamond", "black inverted triangle")
+HEAD_SHAPES = ('x', 'circle-x', 'cross', 'diamond', 'triangle', 'inverted triangle', 'left triangle', 'square',
+               'rectangle', 'slash', 'back slashed', 'slashed', 'circled', 'circle dot', 'arrow up', 'arrow down',
+               'cluster', 'none')
+HEAD_KINDS = ('black', 'half', 'whole', 'breve', 'longa')
+
+
+def head_value(v):
+    """(kind, shape or None) of a [notehead] value; ValueError if it isn't one."""
+    kind, _, shape = str(v).strip().partition(' ')
+    shape = ' '.join(shape.split()) or None
+    if kind not in HEAD_KINDS or (shape is not None and shape not in HEAD_SHAPES):
+        raise ValueError(f"notehead {v!r}: one of {', '.join(HEAD_KINDS)}, then optionally a shape: "
+                         f"{', '.join(HEAD_SHAPES)}")
+    return kind, shape
+
+
+def split_heads(out):
+    """NOTEHEADS values as kinds, their shapes in HEAD_SHAPES (only when NOTEHEADS is set)."""
+    if 'NOTEHEADS' in out:
+        heads = {c: head_value(v) for c, v in out['NOTEHEADS'].items()}
+        out['NOTEHEADS'] = {c: k for c, (k, _) in heads.items()}
+        out['HEAD_SHAPES'] = {c: s for c, (_, s) in heads.items() if s}
+    return out
+
+
 def load(family):
     """Profile attributes (`vector.profile(**load('smufl'))`) from the family's data file. Only the roles
-    present in the file are set (an empty section sets an empty table)."""
+    present in the file are set (an empty section sets an empty table). A [notehead] value's shape goes to
+    HEAD_SHAPES (`split_heads`)."""
     d = raw(family)
     out = {}
     for role, (attr, parse, _) in ROLES.items():
@@ -264,7 +294,7 @@ def load(family):
             out['IGNORED'] = out.get('IGNORED', set()) | {c}
         else:
             raise ValueError(f"{path(family)}: [todo] {k}: role {role!r} / value {v!r} not understood")
-    return out
+    return split_heads(out)
 
 
 def section(family, name):

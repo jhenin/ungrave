@@ -3,7 +3,7 @@
 
 extends = "maestro"
 
-[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it)
+[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it); another shape after it: 'black x', 'half diamond'
 "›" = "breve"  # byte 0xDD
 
 [rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)

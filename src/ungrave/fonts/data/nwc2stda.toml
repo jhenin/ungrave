@@ -6,7 +6,7 @@ encoding = "unicode"
 program = "generic"
 TIME_SYMBOL_DY = 1.0  # measured by ungrave-glyphs
 
-[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it)
+[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it); another shape after it: 'black x', 'half diamond'
 "k" = "black"
 "j" = "half"
 "i" = "whole"
@@ -20,7 +20,7 @@ TIME_SYMBOL_DY = 1.0  # measured by ungrave-glyphs
 "d" = 1
 "e" = 0
 
-[clef]  # 'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position)
+[clef]  # 'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position), 'percussion'
 "a" = "treble"
 "b" = "bass"
 

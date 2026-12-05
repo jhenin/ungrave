@@ -37,6 +37,7 @@ BASE = types.SimpleNamespace(
     NOTES={},            # notes drawn as one glyph: char -> (head, 'up' | 'down'), read as a notehead and a stem
     BRACE_GLYPHS='',     # brace/bracket glyphs joining the staves of a system
     REPEAT_DOTS='',      # dots of a repeat barline, when not the augmentation dot (SMuFL repeatDot)
+    HEAD_SHAPES={},      # notehead char -> its shape when not the usual one (MusicXML <notehead>: 'x', 'diamond'...)
     BRACKET_ENDS='',     # the hooks at the ends of a bracket: known glyphs, joining nothing (their box may be a
                          # line-height text box reaching the next system)
     CLEF8='',            # glyph of a separate '8' under a clef (octave clef)
@@ -74,10 +75,24 @@ def profile(base=BASE, **kw):
 
 
 class MStaff(common.Staff):
-    def __init__(self, yb, x0, x1, sp):
+    """A staff: bottom line `yb`, staff space `sp`. A one-line staff (`lines` 1: percussion) is a five-line
+    staff whose middle line is its line, so that positions, the centre and the area of the staff read as
+    usual; its barlines need only cross its line (`bar0`/`bar1`)."""
+    def __init__(self, yb, x0, x1, sp, lines=5):
         super().__init__(yb, x0, x1)
         self.sp = sp
         self.top = yb - 4 * sp
+        self.lines = lines
+
+    @property
+    def bar0(self):
+        """Highest point a barline of the staff must reach (its top line)."""
+        return self.top if self.lines == 5 else self.center - 0.5 * self.sp
+
+    @property
+    def bar1(self):
+        """Lowest point a barline of the staff must reach (its bottom line)."""
+        return self.yb if self.lines == 5 else self.center + 0.5 * self.sp
 
     @property
     def center(self):
@@ -114,7 +129,8 @@ def left_shapes(arcs, system, sp):
     out = []
     for r in shapes:
         cover = [st for st in system if r.y0 - sp <= st.top and st.yb <= r.y1 + sp]
-        hooks = bool(cover) and cover[0].top - r.y0 > 0.5 * sp and r.y1 - cover[-1].yb > 0.5 * sp
+        # (a one-line staff's drawn extent is its line: `bar0`/`bar1`)
+        hooks = bool(cover) and cover[0].bar0 - r.y0 > 0.5 * sp and r.y1 - cover[-1].bar1 > 0.5 * sp
         out.append((r, not hooks))
     return out
 
@@ -131,7 +147,7 @@ def read_page(page, fnt):
                 txt = "".join(c["c"] for c in s["chars"])
                 spans.append(dict(font=s["font"], size=round(s["size"], 1), text=txt,
                                   x0=s["bbox"][0], x1=s["bbox"][2], y=s["chars"][0]["origin"][1],
-                                  flags=s["flags"],
+                                  top=s["bbox"][1], flags=s["flags"],
                                   chars=[(c["c"], c["origin"][0], c["bbox"][2]) for c in s["chars"]]))
                 for c in s["chars"]:
                     ch = fnt.decode(c["c"], s["font"]) if fnt.decode else c["c"]
@@ -420,9 +436,10 @@ def music_font(glyphs, fnt):
     return cnt.most_common(1)[0][0]
 
 
-def find_staves(hl):
+def find_staves(hl, vl=()):
     """Staves = 5 equally spaced horizontal lines with the same extent. MuseScore draws staff lines
-    in one segment per measure; collinear touching segments are merged first."""
+    in one segment per measure; collinear touching segments are merged first. With the page's vertical
+    lines `vl`, also one-line staves (percussion, `one_line_staves`)."""
     rows = collections.defaultdict(list)
     for x0, x1, y, w in hl:
         if x1 - x0 < 5:
@@ -466,11 +483,53 @@ def find_staves(hl):
                 # the staff space over the four gaps (one gap alone carries the rounding of the lines)
                 staves.append(MStaff(lines[run[-1]][2], x0, x1, (lines[run[-1]][2] - lines[run[0]][2]) / 4))
                 break
+    if vl:
+        staves += one_line_staves([l for i, l in enumerate(lines) if i not in used], staves, vl)
     staves.sort(key=lambda s: s.yb)
     return staves
 
 
+def one_line_staves(lines, staves, vl):
+    """One-line staves (percussion): a long horizontal line, not one of a five-line staff, as long as a
+    five-line staff of the page and starting where it starts, crossed by a vertical line at its end (its closing
+    barline, a thick one included). The staff space is the five-line staves' (Finale draws the barlines of a one-line staff a space
+    beyond its line)."""
+    if not staves:
+        return []
+    sp = sorted(s_.sp for s_ in staves)[len(staves) // 2]
+    out = []
+    for x0, x1, y in lines:
+        if not any(abs(s_.x0 - x0) < 1 and abs(s_.x1 - x1) < 1 for s_ in staves):
+            continue
+        if any(s_.top - sp < y < s_.yb + sp for s_ in staves):
+            continue  # a ledger-like line at a staff (e.g. a volta or a line over it)
+        if not any(abs(vx - x1) < 1 + w / 2 and vy0 < y - 0.4 * sp and vy1 > y + 0.4 * sp for vx, vy0, vy1, w in vl):
+            continue
+        out.append(MStaff(y + 2 * sp, x0, x1, sp, lines=1))
+    return out
+
+
 VOLTA_NUMBER = re.compile(r'^\s*\d+\s*\.?(?:\s*[,.]\s*\d+\s*\.?)*\s*$')
+
+
+KEPT_TEXTS = ('used', 'lyric', 'label', 'header', 'tempo', 'tempo-part', 'volta', 'figure')
+
+
+def kept_extent(staves, mus, texts, sp, P=None):
+    """Box (x0, y0, x1, y1) of what the reading of a page keeps, for the page margins (`common.page_layout`):
+    the staves' lines, the music glyphs (their x extent; a glyph's box may be line-height tall, so a space around
+    its origin vertically), the texts of kinds that are written (`KEPT_TEXTS`; not page numbers, their span's box
+    to its baseline) and, from the page's drawing `P`, arcs (ties, slurs, braces) and the vertical lines at the
+    staves (barlines, stems, a system's bracket). Left out: printer's marks, footers, measure numbers, images."""
+    boxes = [(st.x0, st.bar0, st.x1, st.bar1) for st in staves]
+    boxes += [(g.bbox[0], g.y - sp, g.bbox[2], g.y + sp) for g in mus]
+    boxes += [(t['x0'], t.get('top', t['y'] - t['size']), t['x1'], t['y']) for t in texts if t['kind'] in KEPT_TEXTS
+              and not (t['kind'] == 'header' and t['text'].strip().isdigit())]
+    if P is not None:
+        boxes += [tuple(a.rect) for a in P['arcs']]
+        boxes += [(x - w / 2, y0, x + w / 2, y1) for x, y0, y1, w in P['vl']
+                  if any(st.x0 - 3 * st.sp <= x <= st.x1 + st.sp and y0 < st.bar1 and y1 > st.bar0 for st in staves)]
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
 
 
 def read_voltas(system, P, texts, sp):
@@ -554,7 +613,7 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
     habits = {} if habits is None else habits
     P = read_page(page, fnt)
     mus, texts, hl, vl, beams, arcs = P['mus'], P['texts'], P['hl'], P['vl'], P['beams'], P['arcs']
-    staves = find_staves(hl)
+    staves = find_staves(hl, vl)
     if not staves:
         return [], None, {}
     staves, incipits = split_incipits(staves)
@@ -726,6 +785,10 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 and any(sys_[0] is near_st for sys_ in systems):
             # upright digits at the start of a system, above its top staff: a measure number (LilyPond)
             t['kind'] = 'measure-number'
+        elif t['text'].strip().isdigit() and t['x0'] < near_st.x0 + 2 * sp and 0 < t['y'] - near_st.bar1 < 6 * sp \
+                and any(sys_[-1] is near_st for sys_ in systems):
+            # or below its last staff (Finale): before the clef ends, where no lyric or figure starts
+            t['kind'] = 'measure-number'
     # figured bass (before lyrics and expressions: its digits are neither)
     figures = figured_bass(texts, by_staff, P.get('strokes', ()), systems, sp, hsize, fnt, habits)
     # a line right under a header line, aligned with it, continues it ("(1833-97)" under the composer)
@@ -857,7 +920,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                     notes.append([fnt.MET_NOTES[c], 0])
                 elif notes and (c == fnt.MET_DOT or (c == '.' and not txt[:k].strip('.'))):
                     notes[-1][1] += 1  # a dot after a note ("h." or "h" then ".")
-            m = re.search(r'=\s*(\d+(?:\.\d+)?)', txt)
+            # ("= ca. 100": an approximate tempo)
+            m = re.search(r'=\s*(?:(?:ca|c|circa|approx)\.?\s*)?(\d+(?:\.\d+)?)', txt)
             if m:
                 num = float(m.group(1))
                 num = int(num) if num == int(num) else num
@@ -893,6 +957,32 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         if t['kind'] is None:
             t['boxed'] = any(b.x0 - 1 <= t['x0'] and t['x1'] <= b.x1 + 1 and b.y0 - 1 <= t['y'] <= b.y1 + 1
                              and b.width < 6 * sp for b in P['boxes'])
+    # a staff's name printed above it at the system's start (Finale's percussion staves, "Tenor" over a staff
+    # entering mid-score): bold upright words starting at the staff's start, before its first note or rest, within
+    # 4.5 sp above it, for a staff without a label at its left (lyrics are not bold). Not a text printed again at
+    # its x over another staff (a tempo mark repeated over a staff group, Sibelius's "Ruhig")
+    left_named = {id(t['label_staff']) for t in texts if t['kind'] == 'label'}
+    first_event = {}
+    for g in mus:
+        if g.c in fnt.NOTEHEADS or g.c in fnt.RESTS:
+            s_ = staff_of(g.y)
+            if s_.dist(g.y) < 2 * s_.sp and g.x > s_.x0:
+                first_event[id(s_)] = min(first_event.get(id(s_), g.x), g.x)
+    for t in texts:
+        if t['kind'] is not None or not re.search(r'[^\W\d_]', t['text']) or not t.get('flags', 0) & 16 \
+                or t.get('flags', 0) & 2:
+            continue
+        below = [s_ for s_ in staves if 0 < s_.bar0 - t['y'] <= 4.5 * s_.sp]
+        if not below:
+            continue
+        s_ = min(below, key=lambda s_: s_.bar0 - t['y'])
+        if any(u is not t and u['text'].strip() == t['text'].strip() and abs(u['x0'] - t['x0']) < 3 * s_.sp
+               and abs(u['y'] - t['y']) > 2 * s_.sp for u in texts):
+            continue
+        if id(s_) not in left_named and s_.x0 - 0.5 * s_.sp <= t['x0'] \
+                and t['x0'] < first_event.get(id(s_), s_.x0):
+            t['kind'] = 'label'
+            t['label_staff'] = s_
     labels = {}
     for t in texts:
         if t['kind'] == 'label':
@@ -1222,7 +1312,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             sysdata[0]['assessment'] = dict(error=f"{type(e).__name__}: {e}", total=None)
         out.append(sysdata)
     header = [t for t in texts if t['kind'] == 'header']
-    return out, (groups[0] if groups else None), dict(header=header, width=P['width'])
+    return out, (groups[0] if groups else None), dict(header=header, width=P['width'],
+                                                      extent=kept_extent(staves, mus, texts, sp, P))
 
 
 def _meter_len(t):
@@ -1325,7 +1416,7 @@ def apply_tuplet_items(items, n):
 
 def staff_barlines(st, barls, sp):
     """The verticals crossing the whole staff (its barlines, as `parse_staff` takes them)."""
-    return [v for v in barls if v[1] <= st.top + 0.2 * sp and v[2] >= st.yb - 0.2 * sp and st.x0 + 0.5 < v[0] <= st.x1 + 0.5]
+    return [v for v in barls if v[1] <= st.bar0 + 0.2 * sp and v[2] >= st.bar1 - 0.2 * sp and st.x0 + 0.5 < v[0] <= st.x1 + 0.5]
 
 
 def tick_barlines(system, barls, sp, thin=()):
@@ -1463,6 +1554,8 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         name = fnt.CLEFS[g.c]
         if name == 'c':
             name = fnt.C_CLEF_BY_LINE.get(round((st.yb - g.y) / sp) + 1, 'alto')
+        if name == 'percussion' and st.lines == 1:
+            name = 'percussion1'  # (written with <staff-lines>1)
         # a separate small '8' under the clef (Sibelius): octave clef
         if name in ('treble', 'bass') and any(c.c in fnt.CLEF8 and abs(c.x - g.x) < 2 * sp and c.y > st.yb
                                                for c in gs):
@@ -1472,6 +1565,9 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         g = clefg[0]
         st.clef = clef_name(g)
         cx1 = g.bbox[2]
+    elif st.lines == 1:
+        st.clef = 'percussion1'  # (a one-line staff is a percussion staff)
+        cx1 = st.x0
     else:
         st.clef = 'treble'
         cx1 = st.x0
@@ -1490,6 +1586,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         if g.c in fnt.NOTEHEADS:
             heads.append(common.Note(g, fnt.NOTEHEADS[g.c], round((st.yb - g.y) / (sp / 2))))
             heads[-1].grace = bool(hsize and g.size < 0.85 * hsize)
+            heads[-1].shape = fnt.HEAD_SHAPES.get(g.c)
     for h in heads:
         h.w = h.g.bbox[2] - h.g.bbox[0]
         h.clef = st.clef_at(h.x)
@@ -1781,7 +1878,8 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
             continue
         cand = [ch for ch in chords if abs(ch[0].x + ch[0].w / 2 - gx) < 1.2 * sp]
         if cand:
-            min(cand, key=lambda ch: abs(ch[0].x + ch[0].w / 2 - gx))[0].artic.append(a)
+            # (one glyph may draw several: "accent staccato")
+            min(cand, key=lambda ch: abs(ch[0].x + ch[0].w / 2 - gx))[0].artic.extend(a.split())
         elif a.startswith('fermata'):
             rest_fermatas.append((gx, a))  # over a rest (below, once rests are read), or a barline
     # rests
@@ -2483,8 +2581,11 @@ def part_groups(allsys, nparts):
 
 def fill_hidden(allsys, nparts):
     """Systems where some staves are hidden (empty): give the missing parts whole-measure rests,
-    with the barlines of a visible staff."""
-    prev = {}
+    with the barlines of a visible staff. A part not seen yet takes the clef of its first system."""
+    prev, first = {}, {}
+    for sysdata in allsys:
+        for sd in sysdata:
+            first.setdefault(sd['part'], sd['staff'])
     for sysdata in allsys:
         have = {sd['part'] for sd in sysdata}
         for sd in sysdata:
@@ -2493,10 +2594,10 @@ def fill_hidden(allsys, nparts):
         for p in range(nparts):
             if p in have:
                 continue
-            old = prev.get(p)
+            old = prev.get(p, first.get(p))
             st = MStaff(ref['staff'].yb, ref['staff'].x0, ref['staff'].x1, ref['staff'].sp)
             st.clef = old.clef if old else 'treble'
-            st.key = ref['staff'].key
+            st.key = 0 if st.clef in common.PERCUSSION else ref['staff'].key  # (no key on a percussion staff)
             starts = [st.x0] + ref['bars'][:-1]
             # (no rest after the last barline when the visible staves have nothing there: the space
             # holding a courtesy key or time signature, which build skips)
@@ -2583,7 +2684,13 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     logs.assessment = [(f"p{sy[0]['page']} s{sy[0]['sysno']}", sy[0]['assessment']) for sy in allsys
                        if 'assessment' in sy[0]]
     sps = sorted(sd['staff'].sp for sy in allsys for sd in sy)
-    write_musicxml(sc, dst, info, logs.append, page=page_layout(doc[allsys[0][0]['page'] - 1], sps[len(sps) // 2]))
+    # page margins from what is kept of the pages with music, all of them (MusicXML's margins hold for every page:
+    # the first one may end high, over footnotes; a title page's margins would be those of its text)
+    ext = [pages[pn][1]['extent'] for pn in pages if pages[pn][0] and pages[pn][1].get('extent')]
+    ext = (min(e[0] for e in ext), min(e[1] for e in ext), max(e[2] for e in ext), max(e[3] for e in ext)) \
+        if ext else None
+    write_musicxml(sc, dst, info, logs.append, page=page_layout(doc[allsys[0][0]['page'] - 1], sps[len(sps) // 2],
+                                                                 ext))
     return logs
 
 
@@ -2688,7 +2795,7 @@ def same_width_verticals(vl, staves, sp, mus, fnt):
     stems, barls = [], []
     for v in vl:
         x, y0, y1, w = v
-        bar = any(st.x0 - 0.5 <= x <= st.x1 + 0.5 and y0 <= st.top + 0.2 * st.sp and y1 >= st.yb - 0.2 * st.sp
+        bar = any(st.x0 - 0.5 <= x <= st.x1 + 0.5 and y0 <= st.bar0 + 0.2 * st.sp and y1 >= st.bar1 - 0.2 * st.sp
                   for st in staves)
         if bar and any(g.x - 0.8 < x < g.bbox[2] + 0.8  # (at either edge of the head, or inside it: Sibelius)
                        and (abs(g.y - y0) < 0.6 * sp or abs(g.y - y1) < 0.6 * sp) for g in heads):

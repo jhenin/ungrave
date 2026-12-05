@@ -5,48 +5,49 @@
 encoding = "unicode"
 program = "musescore"
 
-[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it)
+[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it); another shape after it: 'black x', 'half diamond'
 "U+E0A0" = "breve"  # noteheadDoubleWhole
 "U+E0A1" = "breve"  # noteheadDoubleWholeSquare
 "U+E0A2" = "whole"  # noteheadWhole
 "U+E0A3" = "half"  # noteheadHalf
 "U+E0A4" = "black"  # noteheadBlack
 "U+E95D" = "longa"  # mensuralWhiteLonga (LilyPond's neomensural longa, a final note)
-# other notehead shapes (x, diamond, triangle...: harmonics, whistled or spoken notes), read by their value
-"U+E0A6" = "breve"  # noteheadXDoubleWhole
-"U+E0A7" = "whole"  # noteheadXWhole
-"U+E0A8" = "half"  # noteheadXHalf
-"U+E0A9" = "black"  # noteheadXBlack
-"U+E0AC" = "breve"  # noteheadPlusDoubleWhole
-"U+E0AD" = "whole"  # noteheadPlusWhole
-"U+E0AE" = "half"  # noteheadPlusHalf
-"U+E0AF" = "black"  # noteheadPlusBlack
-"U+E0B0" = "breve"  # noteheadCircleXDoubleWhole
-"U+E0B1" = "whole"  # noteheadCircleXWhole
-"U+E0B2" = "half"  # noteheadCircleXHalf
-"U+E0B9" = "black"  # noteheadSquareBlack
-"U+E0BA" = "breve"  # noteheadTriangleUpDoubleWhole
-"U+E0BB" = "whole"  # noteheadTriangleUpWhole
-"U+E0BC" = "half"  # noteheadTriangleUpHalf
-"U+E0BE" = "black"  # noteheadTriangleUpBlack
-"U+E0C0" = "black"  # noteheadTriangleLeftBlack
+# other notehead shapes (x, diamond, triangle...: percussion, harmonics, whistled or spoken notes); a shape
+# MusicXML lacks (moon, triangle right) is written as a usual head
+"U+E0A6" = "breve x"  # noteheadXDoubleWhole
+"U+E0A7" = "whole x"  # noteheadXWhole
+"U+E0A8" = "half x"  # noteheadXHalf
+"U+E0A9" = "black x"  # noteheadXBlack
+"U+E0AC" = "breve cross"  # noteheadPlusDoubleWhole
+"U+E0AD" = "whole cross"  # noteheadPlusWhole
+"U+E0AE" = "half cross"  # noteheadPlusHalf
+"U+E0AF" = "black cross"  # noteheadPlusBlack
+"U+E0B0" = "breve circle-x"  # noteheadCircleXDoubleWhole
+"U+E0B1" = "whole circle-x"  # noteheadCircleXWhole
+"U+E0B2" = "half circle-x"  # noteheadCircleXHalf
+"U+E0B9" = "black square"  # noteheadSquareBlack
+"U+E0BA" = "breve triangle"  # noteheadTriangleUpDoubleWhole
+"U+E0BB" = "whole triangle"  # noteheadTriangleUpWhole
+"U+E0BC" = "half triangle"  # noteheadTriangleUpHalf
+"U+E0BE" = "black triangle"  # noteheadTriangleUpBlack
+"U+E0C0" = "black left triangle"  # noteheadTriangleLeftBlack
 "U+E0C2" = "black"  # noteheadTriangleRightBlack
-"U+E0C3" = "breve"  # noteheadTriangleDownDoubleWhole
-"U+E0C4" = "whole"  # noteheadTriangleDownWhole
-"U+E0C5" = "half"  # noteheadTriangleDownHalf
-"U+E0C7" = "black"  # noteheadTriangleDownBlack
+"U+E0C3" = "breve inverted triangle"  # noteheadTriangleDownDoubleWhole
+"U+E0C4" = "whole inverted triangle"  # noteheadTriangleDownWhole
+"U+E0C5" = "half inverted triangle"  # noteheadTriangleDownHalf
+"U+E0C7" = "black inverted triangle"  # noteheadTriangleDownBlack
 "U+E0CB" = "black"  # noteheadMoonBlack
-"U+E0CD" = "black"  # noteheadTriangleRoundDownBlack
-"U+E0D7" = "breve"  # noteheadDiamondDoubleWhole
-"U+E0D8" = "whole"  # noteheadDiamondWhole
-"U+E0D9" = "half"  # noteheadDiamondHalf
-"U+E0DA" = "half"  # noteheadDiamondHalfWide
-"U+E0DB" = "black"  # noteheadDiamondBlack
-"U+E0DC" = "black"  # noteheadDiamondBlackWide
-"U+E0DF" = "breve"  # noteheadDiamondDoubleWholeOld
-"U+E0E0" = "whole"  # noteheadDiamondWholeOld
-"U+E0E1" = "half"  # noteheadDiamondHalfOld
-"U+E0E2" = "black"  # noteheadDiamondBlackOld
+"U+E0CD" = "black inverted triangle"  # noteheadTriangleRoundDownBlack
+"U+E0D7" = "breve diamond"  # noteheadDiamondDoubleWhole
+"U+E0D8" = "whole diamond"  # noteheadDiamondWhole
+"U+E0D9" = "half diamond"  # noteheadDiamondHalf
+"U+E0DA" = "half diamond"  # noteheadDiamondHalfWide
+"U+E0DB" = "black diamond"  # noteheadDiamondBlack
+"U+E0DC" = "black diamond"  # noteheadDiamondBlackWide
+"U+E0DF" = "breve diamond"  # noteheadDiamondDoubleWholeOld
+"U+E0E0" = "whole diamond"  # noteheadDiamondWholeOld
+"U+E0E1" = "half diamond"  # noteheadDiamondHalfOld
+"U+E0E2" = "black diamond"  # noteheadDiamondBlackOld
 
 [rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
 "U+E4E2" = 8  # restDoubleWhole
@@ -65,13 +66,15 @@ program = "musescore"
 "U+E263" = 2  # accidentalDoubleSharp
 "U+E264" = -2  # accidentalDoubleFlat
 
-[clef]  # 'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position)
+[clef]  # 'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position), 'percussion'
 "U+E050" = "treble"  # gClef
 "U+E052" = "treble8"  # gClef8vb
 "U+E053" = "treble8va"  # gClef8va
 "U+E062" = "bass"  # fClef
 "U+E064" = "bass8"  # fClef8vb
 "U+E05C" = "c"  # cClef
+"U+E069" = "percussion"  # unpitchedPercussionClef1
+"U+E06A" = "percussion"  # unpitchedPercussionClef2
 
 [time_digit]  # the digit's value
 "U+E080" = 0  # timeSig0

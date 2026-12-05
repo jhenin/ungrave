@@ -134,18 +134,20 @@ for a development install.)
   the parts by their labels, or else by clef and pitch range
 - Staff groups: brackets and square brackets become part groups; braced staves (piano) become one
   part with several staves
-- Clefs (treble, treble-8, bass, bass-8, C clefs; changes inside a staff too), key signatures (including changes after a
+- Clefs (treble, treble-8, bass, bass-8, C clefs, percussion; changes inside a staff too), key signatures (including changes after a
   barline), time signatures (numbers, common and cut time, additive numerators such as 2+3+2/8)
 - Notes and chords, accidentals (double ones too), dots, rests (whole-measure rests too); rhythm
   from beams, flags and tuplet numbers; beaming is written as printed; other notehead shapes (x, diamond,
-  triangle: spoken, whistled notes, harmonics) by their value
+  triangle, slash...: percussion, spoken, whistled notes, harmonics) by their value, written with their shape
+- Percussion: one-line staves, unpitched notes
 - Measured tremolos (strokes across a stem)
 - Notes drawn as one symbol, head and stem together (Capella 3's font)
 - Several voices on a staff (Finale layers, Sibelius and Capella voices), including voices that
   enter or leave mid-measure
 - Ties (per note within chords, across system breaks, between voices) and slurs
 - Lyrics with hyphenation and several verses
-- Dynamics, hairpins, articulations (accent, staccato, staccatissimo, tenuto, marcato), ornaments
+- Dynamics, hairpins, articulations (accent, staccato, staccatissimo, tenuto, marcato, and several drawn as one
+  symbol), ornaments
   (trills, mordents, turns), fermatas (over notes, rests or barlines), breath marks, with their placement above or
   below the staff
 - Text expressions, dashed text lines ("rit. - - -"), rehearsal marks, metronome marks

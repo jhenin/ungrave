@@ -6,11 +6,12 @@ encoding = "symbol"  # U+F000 + byte (or Mac Roman text): the keys below are Mac
 program = "finale"
 extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this layout: a score may mix them
 
-[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it)
+[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it); another shape after it: 'black x', 'half diamond'
 "œ" = "black"  # byte 0xCF
 "˙" = "half"  # byte 0xFA
 "w" = "whole"  # byte 0x77
 "W" = "breve"  # byte 0x57
+"¿" = "black x"  # byte 0xC0
 
 [rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
 "∑" = 4  # byte 0xB7
@@ -28,11 +29,12 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "Ü" = 2  # byte 0x86
 "º" = -2  # byte 0xBC
 
-[clef]  # 'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position)
+[clef]  # 'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position), 'percussion'
 "&" = "treble"  # byte 0x26
 "V" = "treble8"  # byte 0x56
 "?" = "bass"  # byte 0x3F
 "B" = "c"  # byte 0x42
+"ã" = "percussion"  # byte 0x8B
 
 [time_digit]  # the digit's value
 "0" = 0  # byte 0x30
@@ -70,6 +72,7 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "U" = "fermata"  # byte 0x55
 "u" = "fermata-below"  # byte 0x75
 "," = "breath"  # byte 0x2C
+"ﬂ" = "accent staccato"  # byte 0xDF (Petrucci: below the note)
 
 [dynamic]  # the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)
 "p" = "p"  # byte 0x70
@@ -85,6 +88,7 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "s" = "s"  # byte 0x73
 
 [metronome_note]  # note value of a metronome mark: 'quarter', 'half', 'eighth'...
+"q" = "quarter"  # byte 0x71
 
 [symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra', 'repeat_dot'
 "." = "dot"
