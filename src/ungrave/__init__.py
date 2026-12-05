@@ -10,7 +10,7 @@ import pymupdf
 from . import capella, common, encore, finale, fonts, generic, lilypond, musescore, sibelius
 from .common import UnsupportedPDF
 
-__version__ = "0.3.0"
+__version__ = "0.4.1"
 
 BACKENDS = {"encore": encore, "musescore": musescore, "finale": finale, "sibelius": sibelius,
             "capella": capella, "lilypond": lilypond, "generic": generic}
