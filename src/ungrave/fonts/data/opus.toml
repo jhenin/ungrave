@@ -40,12 +40,21 @@ extends = "maestro"
 # not Opus characters. A byte missing here is read as the unknown glyph '§' + its Mac Roman character.
 [special]
 "0xAA" = "."
+"0x99" = "."  # (0x99, 0x00, 0x24: other dots, from copyist (fm-vector, MIT/Apache), not yet seen in a test score)
+"0x00" = "."
+"0x24" = "."
 "0xDC" = "⁸"
 "0x7B" = "{"
 "0xA1" = ""
 "0xA2" = ""
+"0x21" = ""  # (0x21, 0xB0, 0x22: small flags like 0xA1/0xA2: grace notes are not read; from copyist (fm-vector, MIT/Apache), not yet seen in a test score)
+"0xB0" = ""
+"0x22" = ""
 "0xF2" = "▬"
 "0x65" = ""  # the small notehead of a voice's range (Sibelius, early music: before the first barline), not read
 "0x20" = ""
 "0x3C" = ""
 "0x3E" = ""
+
+[dynamic]  # the letters it spells
+"U+E521" = "m"  # OpusText's letter m (TEXT_SYMBOL_MAP, fonts/opus.py)

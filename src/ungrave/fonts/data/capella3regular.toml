@@ -2,6 +2,9 @@
 
 extends = "capella"
 
+# (no [unset] for capella's Mac Roman keys: they are the same glyphs, and a re-encoded capella3 font read by its
+# shapes, which include capella's, is decoded through them: Dowland's half notes are capella's "‰")
+
 [font]
 names = ["capella3Regular"]
 program = "capella"
@@ -27,6 +30,10 @@ TEXT_SYMBOL_MAP = {}  # (capella.toml maps a text "u" to its fermata "U": here "
 [flag]  # number of beams it stands for: 1 eighth, 2 sixteenth...
 "æ" = 1
 "ê" = 1
+"ç" = 2  # byte 0xE7: 16th flag, stem up (keys: the Latin-1 reading of capella's bytes); from copyist (fm-vector, MIT/Apache), not yet seen in a test score
+"è" = 3  # byte 0xE8: 32nd, stem up
+"ë" = 2  # byte 0xEB: 16th, stem down
+"ì" = 3  # byte 0xEC: 32nd, stem down
 
 [symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra', 'repeat_dot'
 "þ" = "clef8"

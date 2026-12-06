@@ -11,6 +11,11 @@ program = "musescore"
 "U+E0A2" = "whole"  # noteheadWhole
 "U+E0A3" = "half"  # noteheadHalf
 "U+E0A4" = "black"  # noteheadBlack
+"U+F4BA" = "breve"  # noteheadDoubleWholeOversized: Bravura's and Petaluma's optional glyphs (not SMuFL's range), as
+"U+F4BB" = "breve"  # noteheadDoubleWholeSquareOversized: MuseScore 4.7 sets every notehead in these fonts (seen)
+"U+F4BC" = "whole"  # noteheadWholeOversized
+"U+F4BD" = "half"  # noteheadHalfOversized
+"U+F4BE" = "black"  # noteheadBlackOversized
 "U+E95D" = "longa"  # mensuralWhiteLonga (LilyPond's neomensural longa, a final note)
 # other notehead shapes (x, diamond, triangle...: percussion, harmonics, whistled or spoken notes); a shape
 # MusicXML lacks (moon, triangle right) is written as a usual head

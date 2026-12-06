@@ -16,4 +16,5 @@ tests/*.proof.pdf
 build/
 dist/
 tests/private/
+tests/generated/out/
 /out.mxl

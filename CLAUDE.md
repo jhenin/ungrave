@@ -7,7 +7,10 @@ project. Output goes through music21. One backend per source program: `encore`, 
 
 ## Layout
 
-- `src/ungrave/__init__.py`: `BACKENDS` registry, `detect()`, `convert()` dispatch. A PDF no backend claims
+- `src/ungrave/__init__.py`: `BACKENDS` registry, `detect()`, `convert()` dispatch. A PDF a backend claims by its metadata whose
+  music font is another family than the backend's own (`OWN_FAMILY`; MuseScore 2's MScore) is read with that family's
+  font attributes over the backend's habits (`font_family`, `profile_for`; first warning `source: X, its music font
+  read as the F family`). A PDF no backend claims
   (e.g. its printer driver replaced the program's name in the metadata) goes to the backend built on its music
   font family (`fonts.identify`, `FAMILY_BACKENDS`); the first warning then says so (`source: ...`).
 - `src/ungrave/common.py`: program-independent parts: `Note`/`Staff`/`Beam`, `build` (measure
@@ -38,6 +41,25 @@ project. Output goes through music21. One backend per source program: `encore`, 
   says which, e.g. `"." = "dot"`), loaded by `fonts/tables.py` (`ROLES`/`SYMBOLS` registry, `load`, `known`,
   `role_of`; `extends` merges a family over another, a one-glyph symbol (dot, met_dot, clef8, time_plus) replacing
   the parent's; `[todo]` entries count only with `ok = true`).
+  Entries not seen in a test score come from other projects' font data (MIT; `fonts/data/NOTICE.md`, marked in
+  the files): Finale 27's legacy-font conversion data as published by openmusx/smufl-mapping (`maestro.toml`'s (F),
+  authoritative for the Maestro layout: it showed the old double sharp/flat 0x86/0xBC and the 0xE5/0xF4 "flags"
+  wrong) and copyist's tables (capella's WIMA layout = ungrave's keys read as Mac Roman; `mscore.toml`: MuseScore 1/
+  MuseScore 2's MScore at U+E100..., feta order; LilyPond names). `scripts/import_legacy_map.py` makes a family from
+  such a mapping (`engraver.toml`: Maestro with [unset] for the codes Engraver draws otherwise); `scripts/coverage.py`
+  lists the entries no test PDF uses and `--probe X.pdf` what a candidate PDF adds (gaps: `tests/private/GAPS.md`).
+  A family `extends`-ing another may list the parent's characters it doesn't read in `[unset] chars`.
+  `scripts/check_legacy.py` checks a legacy font's mapping against the fonts (MakeMusic's installer MMFonts.msi,
+  extracted with 7z in `~/Projects/ungrave_related_software/fonts/`, never committed): each mapped byte's glyph beside
+  its SMuFL successor's (Finale Maestro/Engraver/Jazz/Broadway/Legacy redraw the legacy designs: the verdicts flag,
+  `--sheet` draws them for the eye), and `--entries-sheet --beside` draws every entry of a family in its font and in
+  its parent's: an inherited entry holds only where both draw the same symbol (it found 13 in engraver.toml, and
+  Maestro's 0x6D, a short trill, not the letter m: OpusText's m is mapped to SMuFL's dynamic m). Families from Finale's
+  data: engraver, jazz, broadwaycopyist (extend maestro; Petrucci draws Maestro's symbols and is read as maestro).
+  `scripts/harvest_shapes.py --font F.ttf --family X` makes shape signatures from a font file (identical to those
+  harvested from a PDF embedding it). `shapes.recognise` tries parent families first: a family extending another must
+  match more than it, and inherits only the shapes of characters it reads. `extends` keeps a parent's character in its other sections: a child
+  family can't take a meaning away (capella3regular reads capella's bytes as Latin-1, capella as Mac Roman).
   `[font]` is not merged through `extends` by `raw` (`font_section` inherits it, minus `names`); `tables.clear()`
   empties every cache built on the files. User data: `tables.USER` (`$UNGRAVE_DATA`, '' = none; else the
   platform's per-user data folder `.../ungrave/fonts`): a file there is merged over the packaged one by `own`
@@ -158,6 +180,15 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `tests/private/`: the owner's private test scores (gitignored); `rules.json` there names the scores checking one
   reading rule each (`test_glyphs.private_rule`). Don't name or describe them in versioned
   files (this one included); notes about them go in `CLAUDE.local.md`.
+- `tests/generated/`: scores engraved here with a known answer. `gaps.py` writes the gap score (symbols the test
+  scores lacked: double accidentals, x/diamond heads, fff/ppp/sfz/fp, mordent/turn/trill, 8va/8vb clefs, 16th-64th,
+  grace note, segno/coda); `generate.py` engraves it and the Schütz reference with MuseScore 2.0.3/2.3.2/3.6.2
+  (AppImages from MuseScore's mirror, in `~/Projects/ungrave_related_software/tools`; they need an X display) and
+  MuseScore 4 with each bundled music font (a style file), into `tests/generated/out/` (gitignored): each PDF beside
+  that program's own MusicXML export and an `X.json`. `test_scores.py` makes a `TestGenerated_*` class of each pair
+  (none when `out/` is absent). Segno and coda are expected unknown glyphs (not read yet). LilyPond 2.12 (the tarball
+  in lilypond.org's installer script, extracted) engraves `gaps.ly`; no MusicXML export: `TestGeneratedLilyPond`
+  checks what it prints. LilyPond 2.12 sets dynamics as letters of `feta-alphabet<size>` (`emmentaler.ALPHABET`).
 
 Environment: `.venv` made with uv, package installed in editable mode (`uv sync`; verovio is a regular dependency).
 Run things with `.venv/bin/python`, `.venv/bin/ungrave-cli` (`.venv/bin/ungrave` is the window).
@@ -346,7 +377,17 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
   bracket (it made the SATB bracket groups of two scores).
 - A font holding nothing but staff symbols of the profile in Unicode's private use area is a music font too
   (`music_fonts`): MuseScore 3.6 sets breath marks and dynamics in Bravura, the rest in Leland (its dynamics had
-  been written as empty `<words>`). A text font never uses that area; LelandText mixes in '=' and digits.
+  been written as empty `<words>`). A text font never uses that area; LelandText mixes in '=' and digits. Metronome
+  notes count as staff symbols there (MuseScore 3.6.2 sets its dynamics in LelandText beside the metronome notes:
+  `read_page` makes those texts again); MuseScore 2's MScoreText (dynamics, segno, coda) is mscore's `extra_fonts`.
+- Bravura and Petaluma under MuseScore 4.7: every notehead is the font's optional "oversized" glyph (U+F4BA-F4BE,
+  smufl.toml); Petaluma's time digits stand at center ∓ 2 sp (origins on the outer lines): a time signature is a
+  numerator above the centre and a denominator as far below it (0.6-2.3 sp), not a fixed ∓ 1 sp (a small capella
+  "3 over 1" proportion at 0.66 sp is read now too).
+- A dynamic's letters may be kerned into each other's advance boxes (MuseScore 2's "fp"): a run continues with any
+  glyph whose origin is right of the previous one's, ending under half a space after its box.
+- MuseScore 3.6 draws a vocal score's barlines staff by staff, as short as stems and more of them: the page's
+  `stem_w` (the commonest short vertical) is then the barlines' width; a thick bracket line is one over 2 `stem_w`.
 - Measured tremolos: strokes are short filled parallelograms centred on the stem (a beam, even a partial one,
   starts at its stem): counted as `Note.tremolo`, not beams, written as music21 `Tremolo` marks. A tuplet number
   at a single tremolo chord applies to it (six 16ths of tremolo in a beat: a dotted quarter in a 6:4 tuplet).

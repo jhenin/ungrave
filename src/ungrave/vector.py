@@ -404,10 +404,11 @@ def music_fonts(glyphs, fnt):
         heads = collections.Counter(g.font for g in glyphs if g.c in fnt.NOTEHEADS)
         out |= {f for f, n in heads.items() if n >= fnt.music_fonts_by_heads}
     # a font holding nothing but staff symbols of the profile in Unicode's private use area (SMuFL): a music font too
-    # (MuseScore 3.6 sets its breath marks in Bravura, the rest in Leland); a text font never draws from that area,
-    # and LelandText's metronome notes come with their '=' and number
+    # (MuseScore 3.6 sets its breath marks in Bravura, the rest in Leland, and its dynamics in LelandText, with the
+    # metronome notes: those are made texts again by `read_page`); a text font never draws from that area, and
+    # LelandText's metronome notes otherwise come with their '=' and number
     from .fonts import tables  # (here: the font modules import this one)
-    staff_chars = tables.known(fnt, tables.STAFF_ROLES)
+    staff_chars = tables.known(fnt, tables.STAFF_ROLES) | set(fnt.MET_NOTES)
     by_font = collections.defaultdict(set)
     for g in glyphs:
         by_font[g.font].add(g.c)
@@ -1016,10 +1017,12 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             return all(any(b[1] <= system[i].yb + 0.5 and b[2] >= system[i + 1].top - 0.5 for b in barls)
                        for i in cover[:-1])
         # brackets over some of the staves (MuseScore: thick vertical lines just left of the system, from the
-        # top line of the group's first staff to the bottom line of its last one, wherever it starts)
+        # top line of the group's first staff to the bottom line of its last one, wherever it starts); over twice the
+        # width of the stems (stem_w may be the barlines' width: MuseScore 3.6 draws a vocal score's barlines staff by
+        # staff, as short as stems and more of them on a page; its bracket is 2.4 times as wide as they are)
         thick_brackets = []
         for x, y0, y1, w in vl:
-            if w > 3 * stem_w and system[0].x0 - 3 * sp < x < system[0].x0 and y0 < system[-1].yb and y1 > system[0].top:
+            if w > 2 * stem_w and system[0].x0 - 3 * sp < x < system[0].x0 and y0 < system[-1].yb and y1 > system[0].top:
                 cover = [i for i, s_ in enumerate(system) if s_.top >= y0 - sp and s_.yb <= y1 + sp]
                 if cover:
                     thick_brackets.append(dict(symbol='bracket', staves=cover, barthrough=through_(cover)))
@@ -1103,9 +1106,11 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                     key=lambda g: (round(g.y), g.x))
         runs = []
         for g in dg:
-            # (the next glyph of a run starts right after the previous one: one far to its left, met next
-            # because heights are rounded, is another dynamic)
-            if runs and abs(runs[-1][-1].y - g.y) < 0.5 and -0.5 * sp < g.x - runs[-1][-1].bbox[2] < 0.5 * sp:
+            # (the next glyph of a run starts right after the previous one, or inside its box when kerned (MuseScore 2's
+            # "fp": the p 0.7 sp into the f's advance): one to its left, met next because heights are rounded, is
+            # another dynamic)
+            if runs and abs(runs[-1][-1].y - g.y) < 0.5 and runs[-1][-1].x < g.x \
+                    and g.x - runs[-1][-1].bbox[2] < 0.5 * sp:
                 runs[-1].append(g)
             else:
                 runs.append([g])
@@ -1641,22 +1646,25 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         if ch and key_order(ch):
             keychanges.append((bx, fifths(ch)))
             keyset.update(id(g) for g in ch)
-    # time signatures: digits at center -/+ 1 sp (several digits side by side), or symbols
+    # time signatures: digits above and below the centre, the pair centred on it (several digits side by side), or
+    # symbols. Usually at centre -/+ 1 sp; MuseScore 4 sets Petaluma's at -/+ 2 sp (origins on the outer lines)
     times = []
     # (an additive numerator, 2+3+2+3: digits and '+' glyphs; the measure lasts their sum)
     dy = fnt.TIME_DIGIT_DY * sp
-    tops = [g for g in gs if (g.c in fnt.TIME_DIGITS or g.c in fnt.TIME_PLUS) and near(g.y - dy, st.center - sp, 0.3 * sp)]
-    bots = [g for g in gs if g.c in fnt.TIME_DIGITS and near(g.y - dy, st.center + sp, 0.3 * sp)]
-    # numerators: glyphs touching each other (a gap under half a space between one box and the next)
+    tops = [g for g in gs if (g.c in fnt.TIME_DIGITS or g.c in fnt.TIME_PLUS) and 0.6 * sp < st.center - (g.y - dy) < 2.3 * sp]
+    bots = [g for g in gs if g.c in fnt.TIME_DIGITS and 0.6 * sp < (g.y - dy) - st.center < 2.3 * sp]
+    # numerators: glyphs touching each other (a gap under half a space between one box and the next), on one line
     runs_t = []
     for g in sorted(tops, key=lambda g: g.x):
-        if runs_t and g.x - runs_t[-1][-1].bbox[2] < 0.5 * sp:
+        if runs_t and g.x - runs_t[-1][-1].bbox[2] < 0.5 * sp and abs(g.y - runs_t[-1][-1].y) < 0.3 * sp:
             runs_t[-1].append(g)
         else:
             runs_t.append([g])
     for tg in runs_t:
         c = [tg[0].x, tg[-1].x]
-        bg = sorted((g for g in bots if c[0] - 2 * sp < g.x < c[-1] + 2 * sp), key=lambda g: g.x)
+        # (the denominator as far below the centre as the numerator above it)
+        bg = sorted((g for g in bots if c[0] - 2 * sp < g.x < c[-1] + 2 * sp
+                     and abs((tg[0].y + g.y) / 2 - dy - st.center) < 0.4 * sp), key=lambda g: g.x)
         if bg and any(g.c in fnt.TIME_DIGITS for g in tg):
             beats = "".join('+' if g.c in fnt.TIME_PLUS else str(fnt.TIME_DIGITS[g.c]) for g in tg).strip('+')
             den = int("".join(str(fnt.TIME_DIGITS[g.c]) for g in bg))

@@ -1,0 +1,141 @@
+# glyph tables for MScore, MuseScore's own music font before SMuFL (MuseScore 1, and 2 before it took SMuFL code
+# points): LilyPond's feta set in a row from U+E100, in feta's order. See fonts/tables.py for the sections.
+# From copyist (fm-vector's mscore.rs, MIT/Apache: entries seen in a library's PDFs, or in a run of feta's order
+# between two that were). Seen in PDFs MuseScore 2.0.3 and 2.3.2 made (Linux AppImages, 2026-12-06): this layout is
+# MuseScore 2's; an "MScore" font with SMuFL code points (MuseScore 3 on macOS, e.g. Zum_Schluss-Wagner) is read as
+# smufl: its noteheads are not this family's. scripts/coverage.py says which entries a test score uses.
+# Not handled: MuseScore 1's time digits stand on their origin (MScore-20; MuseScore 2's are centred, as here), its
+# dynamics are letters of MScore1-20; a PDF that draws the font's em at another scale than its size.
+# A MuseScore PDF in this font is claimed by the musescore backend (its metadata) and read with this family's tables
+# over MuseScore's habits (`ungrave.font_family`). MuseScore 2 sets its system brackets' ends as U+E1AD/U+E1AE.
+
+[font]
+names = ["MScore", "MScore-20"]
+encoding = "unicode"
+program = "musescore"
+extra_fonts = ["MScoreText"]  # (MuseScore 2: its dynamics, with segno and coda, SMuFL code points)
+
+[notehead]  # 'black', 'half', 'whole', 'breve', 'longa' (its stem drawn with it); another shape after it: 'black x', 'half diamond'
+"U+E12A" = "breve"
+"U+E12B" = "whole"
+"U+E12C" = "half"
+"U+E12D" = "black"
+"U+E12E" = "whole diamond"  # (inferred: feta's s0/s1/s2diamond in a row)
+"U+E12F" = "half diamond"  # (inferred)
+"U+E130" = "black diamond"  # (seen: MuseScore 2.3.2)
+"U+E139" = "whole x"  # (inferred: feta's s0/s1/s2cross in a row)
+"U+E13A" = "half x"  # (inferred)
+"U+E13B" = "black x"  # (seen: MuseScore 2.3.2)
+
+[rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
+"U+E100" = 4
+"U+E102" = 4  # (with its ledger line)
+"U+E101" = 2
+"U+E103" = 2  # (with its ledger line)
+"U+E106" = 8
+"U+E107" = 1
+"U+E108" = 1  # (the old form)
+"U+E109" = "1/2"
+"U+E10A" = "1/4"
+"U+E10B" = "1/8"
+"U+E10C" = "1/16"
+
+[accidental]  # alteration in semitones: -1 flat, 0 natural, 1 sharp, 2, -2
+"U+E10E" = 1
+"U+E113" = 0
+"U+E114" = -1
+"U+E11A" = -2
+"U+E11C" = 2
+
+[clef]  # 'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position), 'percussion'
+"U+E19A" = "c"
+"U+E19B" = "c"  # (the smaller one of a change)
+"U+E19C" = "bass"
+"U+E19D" = "bass"
+"U+E19E" = "treble"
+"U+E19F" = "treble"
+"U+E1A0" = "percussion"
+"U+E1D7" = "treble8"  # (MuseScore 2)
+"U+E1D8" = "treble8va"  # (MuseScore 2)
+"U+E1DB" = "bass8"  # (seen: MuseScore 2.3.2)
+
+[time_digit]  # the digit's value
+"0" = 0
+"1" = 1
+"2" = 2
+"3" = 3
+"4" = 4
+"5" = 5
+"6" = 6
+"7" = 7
+"8" = 8
+"9" = 9
+
+[time_symbol]  # [beats, beat type, symbol]: [4, 4, "common"]
+"U+E09A" = [4, 4, "common"]  # (MuseScore 2)
+"U+E09B" = [2, 2, "cut"]  # (MuseScore 2)
+
+[flag]  # number of beams it stands for: 1 eighth, 2 sixteenth...
+"U+E190" = 1  # stem up
+"U+E191" = 2
+"U+E192" = 3
+"U+E193" = 4
+"U+E194" = 1  # stem down
+"U+E197" = 2
+"U+E198" = 3
+"U+E199" = 4
+
+[articulation]  # 'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', 'fermata-below', 'breath'; ornaments: 'trill', 'mordent', 'inverted-mordent', 'turn', 'inverted-turn'
+"U+E158" = "fermata"
+"U+E159" = "fermata-below"
+"U+E161" = "accent"
+"U+E163" = "staccato"
+"U+E164" = "staccatissimo"
+"U+E165" = "staccatissimo"
+"U+E166" = "tenuto"
+"U+E169" = "marcato"
+"U+E16A" = "marcato"
+"U+E170" = "turn"
+"U+E171" = "trill"
+"U+E183" = "inverted-mordent"  # (feta's prall)
+"U+E184" = "mordent"  # (seen: MuseScore 2.3.2)
+"U+E17A" = "breath"
+"U+E4A0" = "accent"  # (MuseScore 2: SMuFL's)
+"U+E4A1" = "accent"  # (SMuFL's below/above forms, as MuseScore 2 sets accent, staccato and tenuto)
+"U+E4A2" = "staccato"
+"U+E4A3" = "staccato"  # (MuseScore 2: SMuFL's)
+"U+E4A4" = "tenuto"  # (seen: MuseScore 2.3.2)
+"U+E4A5" = "tenuto"
+
+[dynamic]  # the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)
+"U+E520" = "p"  # (MuseScore 2 sets its dynamics in MScoreText, SMuFL's)
+"U+E521" = "m"
+"U+E522" = "f"
+"U+E523" = "r"
+"U+E524" = "s"
+"U+E525" = "z"
+
+[metronome_note]  # note value of a metronome mark: 'quarter', 'half', 'eighth'... (MuseScore 2: SMuFL's, in BravuraText)
+"U+ECA0" = "breve"  # metNoteDoubleWhole
+"U+ECA1" = "breve"  # metNoteDoubleWholeSquare
+"U+ECA2" = "whole"  # metNoteWhole
+"U+ECA3" = "half"  # metNoteHalfUp
+"U+ECA4" = "half"  # metNoteHalfDown
+"U+ECA5" = "quarter"  # metNoteQuarterUp
+"U+ECA6" = "quarter"  # metNoteQuarterDown
+"U+ECA7" = "eighth"  # metNote8thUp
+"U+ECA8" = "eighth"  # metNote8thDown
+"U+ECA9" = "16th"  # metNote16thUp
+"U+ECAA" = "16th"  # metNote16thDown
+
+[symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra', 'repeat_dot'
+"U+E127" = "dot"
+"U+E11D" = "acc_paren"
+"U+E11E" = "acc_paren"
+"U+E26A" = "acc_paren"  # (SMuFL's, MuseScore 2)
+"U+E26B" = "acc_paren"
+"U+E1AD" = "bracket_ends"  # (seen: MuseScore 2, the top of a system's bracket)
+"U+E1AE" = "bracket_ends"  # (its bottom)
+
+[blank]  # known glyphs with nothing to read
+chars = ["U+E11D", "U+E11E", "U+E26A", "U+E26B", "U+E1AD", "U+E1AE"]

@@ -9,7 +9,9 @@ family's file under the section of its role (`ungrave-glyphs score.pdf` prints t
 
 Keys are the character *after* the family's `decode` (Maestro/Opus: the Mac Roman character of the font
 byte, written as is: "œ"; SMuFL: the codepoint, "U+E0A4"). A key "U+XXXX" always means that codepoint.
-A file may say `extends = "<family>"`: its sections are merged over that family's (entry by entry).
+A file may say `extends = "<family>"`: its sections are merged over that family's (entry by entry); a parent's
+character keeps its meanings unless the file lists it in `[unset] chars = [...]` (the parent's characters it doesn't
+read: one family's byte is another's letter when the two encodings differ).
 
 User data: a file of the same name in the user's data folder (`USER`: `$UNGRAVE_DATA`, else the platform's
 per-user data folder; written by the GUI and `ungrave-glyphs --user`) is merged over the packaged one (`own`):
@@ -222,6 +224,14 @@ def raw(family):
     if base is None:
         return d
     out = {k: dict(v) if isinstance(v, dict) else v for k, v in raw(base).items() if k != 'font'}
+    # [unset] chars: the parent's characters this family doesn't read (taken out of every section of the parent's)
+    gone = set(d.pop('unset', {}).get('chars', []))
+    if gone:
+        for sec, v in out.items():
+            if sec in ROLES or sec == 'symbol':
+                out[sec] = {k: w for k, w in v.items() if k not in gone}
+            elif sec == 'blank':
+                out[sec] = dict(v, chars=[k for k in v.get('chars', []) if k not in gone])
     for sec, v in d.items():
         if sec == 'symbol' and isinstance(out.get(sec), dict):
             # a one-glyph symbol (dot, clef8...) replaces the parent's

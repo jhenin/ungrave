@@ -9,6 +9,20 @@
 "noteheads.s0" = "U+E0A2"  # noteheadWhole
 "noteheads.s1" = "U+E0A3"  # noteheadHalf
 "noteheads.s2" = "U+E0A4"  # noteheadBlack
+# (from copyist (fm-vector, MIT/Apache), not yet seen in a test score, down to the percussion clefs)
+"noteheads.s0cross" = "U+E0A7"  # noteheadXWhole
+"noteheads.s1cross" = "U+E0A8"  # noteheadXHalf
+"noteheads.s2cross" = "U+E0A9"  # noteheadXBlack
+"rests.M1o" = "U+E4E2"  # restDoubleWhole (outside the staff)
+"rests.2classical" = "U+E4E5"  # restQuarter (the old form)
+# older LilyPond numbers its accidentals by quarter tones
+"accidentals.M4" = "U+E264"  # accidentalDoubleFlat
+"accidentals.M2" = "U+E260"  # accidentalFlat
+"accidentals.0" = "U+E261"  # accidentalNatural
+"accidentals.2" = "U+E262"  # accidentalSharp
+"accidentals.4" = "U+E263"  # accidentalDoubleSharp
+"clefs.percussion" = "U+E069"  # unpitchedPercussionClef1
+"clefs.percussion_change" = "U+E069"  # unpitchedPercussionClef1
 # neomensural notes (a modern edition's square breve, its longa with the stem drawn on the head: a final note);
 # other ancient glyphs (mensural, petrucci...) are the editor's display of the original, not read
 "noteheads.sM1neomensural" = "U+E0A0"  # noteheadDoubleWhole

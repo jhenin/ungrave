@@ -21,6 +21,10 @@ ANCIENT = re.compile(r'mensural|petrucci|vaticana|medicaea|hufnagel|kievan|black
 # LilyPond's sizes of Emmentaler (staff heights in points): the small ones hold cue notes and editorial
 # accidentals
 FONTS = tuple(f'Emmentaler-{n}' for n in (11, 13, 14, 16, 18, 20, 23, 26))
+# LilyPond 2.12's dynamics: letters of a font of their own (later versions draw them in Emmentaler), read as SMuFL's
+ALPHABET = tuple(f'feta-alphabet{n}' for n in (11, 13, 14, 16, 18, 20, 23, 26))
+DYNAMIC_LETTERS = {'p': '\ue520', 'm': '\ue521', 'f': '\ue522', 'r': '\ue523', 's': '\ue524', 'z': '\ue525',
+                   'n': '\ue526'}
 
 
 def font_name(name):
@@ -47,6 +51,8 @@ def make_decode(doc):
 
     def decode(c, font=None):
         name = font_name(font or '')
+        if name in ALPHABET:
+            return DYNAMIC_LETTERS.get(c, c)
         if name not in FONTS:
             return c
         g = diffs.get(name, {}).get(ord(c)) or std.get(c, c)
@@ -74,7 +80,7 @@ def stacked_digits(s):
 
 
 FONT = vector.profile(
-    smufl.FONT, extra_fonts=FONTS,
+    smufl.FONT, extra_fonts=FONTS + ALPHABET,
     TIME_DIGIT_DY=1,  # a time-signature digit's origin is its baseline
     CLEF8=CLEF8, TEXT_SYMBOLS=r'^8$', TEXT_SYMBOL_FONTS=ITALIC_FONTS, TEXT_SYMBOL_MAP={'8': CLEF8},
     text_filter=stacked_digits,

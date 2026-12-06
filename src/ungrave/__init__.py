@@ -23,6 +23,20 @@ FAMILY_BACKENDS = {"maestro": "finale", "opus": "sibelius", "smufl": "musescore"
                    "capella": "capella"}
 
 
+# each vector backend's own music font family
+OWN_FAMILY = {backend: family for family, backend in FAMILY_BACKENDS.items()}
+
+
+def font_family(src, backend):
+    """The music font family of `src` when it is not `backend`'s own (MuseScore 2's MScore under the musescore
+    backend, claimed by the metadata), else None: the PDF is then read with that family's font attributes over
+    the backend's habits (`profile_for`)."""
+    if backend not in OWN_FAMILY:
+        return None
+    fam = fonts.identify(pymupdf.open(src))
+    return fam if fam and fam != OWN_FAMILY[backend] else None
+
+
 # the backends whose music font is a family defined by its data file alone (fonts/data/<family>.toml)
 DATA_FAMILIES = {"musescore": "smufl", "finale": "maestro", "capella": "capella"}
 
@@ -50,6 +64,9 @@ def profile_for(src, backend=None):
         return vector.profile(lilypond.LILYPOND, decode=lilypond.make_decode(pymupdf.open(src)))
     if backend == 'generic':
         return generic.profile_for(pymupdf.open(src))
+    other = font_family(src, backend)
+    if other:
+        return fonts.generic.profile(other, pymupdf.open(src), backend)
     fam = DATA_FAMILIES.get(backend)
     if fam:
         # (the font's attributes from the tables as they are now, over the program's habits: a backend's PROFILE
@@ -135,7 +152,14 @@ def convert(src, dst, first_page=None, last_page=None, source=None, breaks=True,
         if name is None:
             raise UnsupportedPDF(f"{src}: no backend recognises this PDF "
                                  f"(supported: {', '.join(BACKENDS)})")
-        warnings = BACKENDS[name].convert(src, dst, first_page, last_page)
+        other = font_family(src, name)
+        if other:
+            # (the metadata names the program, the music font another family than the program's usual one)
+            from . import vector
+            warnings = vector.convert(src, dst, first_page, last_page, fnt=profile_for(src, name))
+            warnings.insert(0, f"source: {name}, its music font read as the {other} family")
+        else:
+            warnings = BACKENDS[name].convert(src, dst, first_page, last_page)
     except UnsupportedPDF:
         # (a music font whose codes say nothing, renumbered by the PDF printer: its glyphs' shapes may)
         shaped = None if source else read_by_shapes(src, dst, first_page, last_page)

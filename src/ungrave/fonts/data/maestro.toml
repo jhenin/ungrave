@@ -1,5 +1,12 @@
 # The Maestro layout (Finale's Maestro, Sonata's byte layout): keys are the Mac Roman character of the font
 # byte (decoded by the "symbol" encoding, fonts/generic.py). See fonts/tables.py for the sections.
+# (F): from the legacy-font conversion data Finale 27 shipped for Maestro (and Petrucci, Engraver: same codes for
+# these), as published by openmusx/smufl-mapping (MIT; source_json/legacy/Maestro.json), not yet seen in a test
+# score. Entries marked with a byte only and no (F) were read in test scores; Finale's data confirms those it maps,
+# and those copyist (fm-vector) has too. Not taken from it: the alternate dot 0x6B (one dot glyph per family).
+# Checked against the fonts (2026-12-06, scripts/check_legacy.py: MakeMusic's Maestro beside Finale Maestro, the
+# glyph at each mapped code point): every (F) entry draws its meaning; 0x6D "m" is the short trill in Maestro and
+# Opus alike (the dynamic m is 0xBD; OpusText's letter m is mapped to SMuFL's, fonts/opus.py).
 
 [font]  # a family of its own (see fonts/tables.py): a symbol font, recognised by content
 encoding = "symbol"  # U+F000 + byte (or Mac Roman text): the keys below are Mac Roman characters
@@ -12,6 +19,14 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "w" = "whole"  # byte 0x77
 "W" = "breve"  # byte 0x57
 "¿" = "black x"  # byte 0xC0
+"›" = "breve"  # byte 0xDD (F)
+"O" = "half diamond"  # byte 0x4F (F)
+"¥" = "whole diamond"  # byte 0xB4 (F)
+"‚" = "black diamond"  # byte 0xE2 (F)
+"–" = "black square"  # byte 0xD0 (F)
+"—" = "black triangle"  # byte 0xD1 (F)
+"‡" = "black inverted triangle"  # byte 0xE0 (F)
+"Ñ" = "black cross"  # byte 0x84 (F)
 
 [rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
 "∑" = 4  # byte 0xB7
@@ -21,13 +36,18 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "≈" = "1/4"  # byte 0xC5
 "®" = "1/8"  # byte 0xA8
 "Ù" = "1/16"  # byte 0xF4
+"Â" = "1/32"  # byte 0xE5 (F)
+"„" = 8  # byte 0xE3 (F)
 
 [accidental]  # alteration in semitones: -1 flat, 0 natural, 1 sharp, 2, -2
 "b" = -1  # byte 0x62
 "n" = 0  # byte 0x6E
 "#" = 1  # byte 0x23
-"Ü" = 2  # byte 0x86
-"º" = -2  # byte 0xBC
+"‹" = 2  # byte 0xDC (0x86 is the quindicesima)
+"∫" = -2  # byte 0xBA (0xBC is a tuplet 0)
+"A" = -1  # byte 0x41: flat in parentheses (a cautionary accidental drawn as one glyph)
+"N" = 0  # byte 0x4E: natural in parentheses
+"a" = 1  # byte 0x61: sharp in parentheses
 
 [clef]  # 'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position), 'percussion'
 "&" = "treble"  # byte 0x26
@@ -35,6 +55,10 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "?" = "bass"  # byte 0x3F
 "B" = "c"  # byte 0x42
 "ã" = "percussion"  # byte 0x8B
+"/" = "percussion"  # byte 0x2F (F)
+"÷" = "percussion"  # byte 0xD6 (F)
+"t" = "bass8"  # byte 0x74 (F)
+"†" = "treble8va"  # byte 0xA0 (F)
 
 [time_digit]  # the digit's value
 "0" = 0  # byte 0x30
@@ -57,12 +81,26 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "J" = 1  # byte 0x4A
 "r" = 2  # byte 0x72
 "R" = 2  # byte 0x52
-"Â" = 3  # byte 0xE5
-"Ù" = 3  # byte 0xF4
 "U+F8FF" = 1  # byte 0xF0: extension flag, stem down (stacked under the 8th flag: 16th, 32nd...; Petrucci)
 "˚" = 1  # byte 0xFB: extension flag, stem up
+"K" = 1  # byte 0x4B: internal flag, stem up (F: flagInternalUp; copyist: over a 16th's flag in Opus, a 32nd)
+"Ô" = 1  # byte 0xEF: internal flag, stem down (F)
+"ë" = 1  # byte 0x91: 8th flag, stem up, another form (F)
+"ì" = 1  # byte 0x93: 8th flag, stem down (F)
+"ê" = 2  # byte 0x90: 16th flag, stem up (F)
+"í" = 2  # byte 0x92: 16th flag, stem down (F)
 
 [tuplet_digit]  # the digit's value
+"º" = 0  # byte 0xBC (F)
+"¡" = 1  # byte 0xC1 (F)
+"™" = 2  # byte 0xAA (F)
+"£" = 3  # byte 0xA3 (F)
+"¢" = 4  # byte 0xA2 (F)
+"∞" = 5  # byte 0xB0 (F)
+"§" = 6  # byte 0xA4 (F)
+"¶" = 7  # byte 0xA6 (F)
+"•" = 8  # byte 0xA5 (F)
+"ª" = 9  # byte 0xBB (F)
 
 [articulation]  # 'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', 'fermata-below', 'breath'
 ">" = "accent"  # byte 0x3E
@@ -73,6 +111,14 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "u" = "fermata-below"  # byte 0x75
 "," = "breath"  # byte 0x2C
 "ﬂ" = "accent staccato"  # byte 0xDF (Petrucci: below the note)
+"v" = "marcato"  # byte 0x76: below the note
+"Ÿ" = "trill"  # byte 0xD9
+"Æ" = "staccatissimo"  # byte 0xAE (F)
+"'" = "staccatissimo"  # byte 0x27: below the note (F)
+"M" = "mordent"  # byte 0x4D (F)
+"m" = "inverted-mordent"  # byte 0x6D (F: ornamentShortTrill; checked against the font)
+"T" = "turn"  # byte 0x54 (F)
+"Ö" = "breath"  # byte 0x85: a tick (F)
 
 [dynamic]  # the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)
 "p" = "p"  # byte 0x70
@@ -83,9 +129,20 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "F" = "mf"  # byte 0x46
 "S" = "sf"  # byte 0x53
 "Z" = "fz"  # byte 0x5A
-"m" = "m"  # byte 0x6D
 "z" = "z"  # byte 0x7A
 "s" = "s"  # byte 0x73
+"Ï" = "fff"  # byte 0xEC
+"∏" = "ppp"  # byte 0xB8
+"Ø" = "pppp"  # byte 0xAF
+"ß" = "sfz"  # byte 0xA7
+"ç" = "sffz"  # byte 0x8D
+"Î" = "ffff"  # byte 0xEB (F)
+"Í" = "fp"  # byte 0xEA (F)
+"Ç" = "sfp"  # byte 0x82 (F)
+"∂" = "sfpp"  # byte 0xB6 (F)
+"Ω" = "m"  # byte 0xBD (F)
+"é" = "r"  # byte 0x8E (F)
+"ñ" = "n"  # byte 0x96: niente (F)
 
 [metronome_note]  # note value of a metronome mark: 'quarter', 'half', 'eighth'...
 "q" = "quarter"  # byte 0x71

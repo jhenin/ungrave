@@ -113,6 +113,33 @@ class TestTables(unittest.TestCase):
                 tables.clear()
         self.assertEqual((t["DOT"], set(t["BRACE_GLYPHS"])), ("z", {"{", "["}))
 
+    def test_unset(self):
+        # [unset] chars: the parent's characters a family doesn't read leave every section of the parent's; a
+        # character the family defines itself keeps its parent's meanings otherwise (opus: "w" a whole head and a
+        # metronome note); engraver.toml: Maestro's tuplet digits at 0xA2-0xBC are brackets in Engraver
+        from ungrave.fonts import tables
+        with tempfile.TemporaryDirectory() as d:
+            old = tables.DATA
+            try:
+                tables.DATA = pathlib.Path(d)
+                (tables.DATA / "base.toml").write_text('[notehead]\n"a" = "black"\n"b" = "half"\n[rest]\n"a" = 1\n'
+                                                       '[blank]\nchars = ["a", "c"]\n')
+                (tables.DATA / "x.toml").write_text('extends = "base"\n[unset]\nchars = ["a"]\n[flag]\n"b" = 1\n')
+                tables.clear()
+                t = tables.load("x")
+            finally:
+                tables.DATA = old
+                tables.clear()
+        self.assertEqual((t["NOTEHEADS"], t["RESTS"], t["IGNORED"], t["FLAGS"]),
+                         ({"b": "half"}, {}, {"c"}, {"b": 1}))
+        eng, mae = tables.load("engraver"), tables.load("maestro")
+        self.assertIn("£", mae["TUPLET_DIGITS"])
+        self.assertNotIn("£", eng["TUPLET_DIGITS"])
+        # (Engraver draws a parenthesised head at 0xB4 and a head with a piece of tie at 0x84, not Maestro's
+        # whole diamond and cross: seen in the fonts, scripts/check_legacy.py)
+        self.assertEqual(set(mae["NOTEHEADS"]) - set(eng["NOTEHEADS"]), {"¥", "Ñ"})
+        self.assertIn("w", tables.load("opus")["NOTEHEADS"])
+
 
 class DataDir:
     """A copy of the data files in a temporary directory, as `tables.DATA` (with `files`: name -> text added)."""

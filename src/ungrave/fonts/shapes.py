@@ -262,7 +262,8 @@ def recognise(doc, pages=None):
     """The family whose characters' shapes the PDF's glyphs have, and the decoding they give: Match(family,
     decode={font name: {raw character: family's character}}, matched, total: distinct characters of the font(s)
     decoded and in all), or None. A font is decoded when the family's matches cover at least half its inked
-    characters' occurrences and include a notehead; the family is the one whose matches cover most."""
+    characters' occurrences and include a notehead; the family is the one whose matches cover most (a family
+    extending another, whose shapes it shares, must cover more than it: the parent is tried first)."""
     import pymupdf
     from .. import fonts
     doc = pymupdf.open(doc) if isinstance(doc, (str, pathlib.Path)) else doc
@@ -270,16 +271,19 @@ def recognise(doc, pages=None):
     chars = font_chars(doc, pages)
     best = None
     from . import tables
-    for fam in lib:
+    for fam in sorted(lib, key=lambda f: len(tables.ancestors(f))):
         try:
             fnt = fonts.family(fam).font
         except KeyError:
             continue
-        # (a family reads the characters of the one it extends too: their shapes count for it)
+        # (a family reads the characters of the one it extends too: their shapes count for it, but for the
+        # characters it doesn't read, its [unset] ones)
+        reads = tables.known(fnt)
         table = collections.defaultdict(list)
         for f in [fam] + tables.ancestors(fam):
             for k, sigs in lib.get(f, {}).items():
-                table[k] += sigs
+                if f == fam or k in reads:
+                    table[k] += sigs
         decode, score, n_match, n_total = {}, 0, 0, 0
         by_font = collections.defaultdict(list)
         for (f, c), (n, sig) in chars.items():

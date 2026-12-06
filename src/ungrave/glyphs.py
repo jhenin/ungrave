@@ -329,8 +329,9 @@ def survey(pdf, pages=None, backend=None, fnt=None):
             sv.file = 'src/ungrave/encore.py (its own tables, top of the module)'
         elif sv.backend:
             fnt = profile_for(pdf, sv.backend)
-            from . import fonts
-            fam = BACKEND_FILE.get(sv.backend) or fonts.identify(doc)
+            from . import fonts, font_family
+            # (a PDF read as another family than its backend's own, MuseScore 2's MScore: that family's file)
+            fam = font_family(pdf, sv.backend) or BACKEND_FILE.get(sv.backend) or fonts.identify(doc)
             sv.file = f"src/ungrave/fonts/data/{fam}.toml" if fam else None
     sv.fnt = fnt
     base = fnt or vector.BASE

@@ -395,12 +395,14 @@ class TestUnreadable(unittest.TestCase):
         self.assertEqual([ms[0]['meter'] for ms in parts], [(32, 32)] * 2)
 
 
-# one test class per private reference pair; an optional X.json beside it sets the class attributes
-# (BACKEND, KNOWN as [part, measure] pairs, KNOWN_WARNINGS, ...), each with its reason in "why"
-for _pdf in sorted(PRIVATE.glob("*.pdf")):
+# one test class per private reference pair, and per pair made by tests/generated/generate.py (a program's PDF and its
+# own MusicXML export); an optional X.json beside it sets the class attributes (BACKEND, KNOWN as [part, measure]
+# pairs, KNOWN_WARNINGS, ...), each with its reason in "why"
+for _pdf in sorted(PRIVATE.glob("*.pdf")) + sorted((HERE / "generated" / "out").glob("*.pdf")):
     _ref = _pdf.with_suffix(".mxl")
     if _ref.exists():
-        _name = "TestPrivate_" + re.sub(r"\W", "_", _pdf.stem)
+        _kind = "Private" if _pdf.parent == PRIVATE else "Generated"
+        _name = f"Test{_kind}_" + re.sub(r"\W", "_", _pdf.stem)
         _attrs = dict(PDF=_pdf, REF=_ref)
         if _pdf.with_suffix(".json").exists():
             _cfg = json.loads(_pdf.with_suffix(".json").read_text(encoding="utf-8"))
@@ -409,6 +411,38 @@ for _pdf in sorted(PRIVATE.glob("*.pdf")):
                 _cfg["KNOWN"] = [tuple(k) for k in _cfg["KNOWN"]]
             _attrs.update(_cfg)
         globals()[_name] = type(_name, (Base, unittest.TestCase), _attrs)
+
+
+@unittest.skipUnless((HERE / "generated" / "out" / "gaps-lilypond2.12.3.pdf").exists(),
+                     "made by tests/generated/generate.py")
+class TestGeneratedLilyPond(unittest.TestCase):
+    """The gap score engraved by LilyPond 2.12 (tests/generated/gaps.ly; LilyPond exports no MusicXML): no warning,
+    and what it prints: old accidental names, cross heads, the classical quarter rest, the percussion clef, dynamics
+    as letters of feta-alphabet20."""
+
+    @classmethod
+    def setUpClass(cls):
+        from ungrave import convert
+        cls.tmp = tempfile.TemporaryDirectory()
+        out = pathlib.Path(cls.tmp.name) / "out.musicxml"
+        cls.warnings = convert(str(HERE / "generated" / "out" / "gaps-lilypond2.12.3.pdf"), str(out))
+        cls.xml = out.read_text(encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_no_warnings(self):
+        self.assertEqual([w for w in self.warnings if not w.startswith("header:")], [])
+
+    def test_printed(self):
+        count = lambda pat: len(re.findall(pat, self.xml))
+        self.assertEqual([count(p) for p in (r"<accidental>double-sharp<", r"<accidental>flat-flat<",
+                                             r"<notehead[^>]*>x<", r"<sign>percussion<", r"<staccatissimo",
+                                             r'<fermata type="upright"', r"<fff ?/>", r"<ppp ?/>", r"<rest")],
+                         [1, 1, 3, 1, 1, 1, 1, 1, 2])
+        # the voice's 5 measures and the percussion staff's: 4/4 each, read without a duration warning above
+        self.assertEqual(count(r"<measure "), 10)
 
 
 if __name__ == "__main__":
