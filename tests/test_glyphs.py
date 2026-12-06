@@ -621,6 +621,32 @@ class TestVectorRules(unittest.TestCase):
         self.assertNotIn("<figured-bass>", xml)
         self.assertFalse(re.findall(r"<(?:words|text)[^>]*>[^<]*\d", xml))
 
+    @unittest.skipUnless(private_rule("piano_voices"), "private score not present")
+    def test_piano_voices(self):
+        # MuseScore piano voices: crossed voices sharing a stem line (overlapping heads), a half rest on its ledger line
+        # over a whole note, a half note stem down over a whole note, a whole-note chord holding a second (one head
+        # beside the others), a chord 5 sp above its staff with its ledger lines; arpeggio wiggles
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("piano_voices")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertFalse([w for w in warnings if not w.startswith(("header:", "source:"))])
+        self.assertEqual(xml.count("<arpeggiate"), 16)
+
+    @unittest.skipUnless(private_rule("string_marks"), "private score not present")
+    def test_string_marks(self):
+        # bowings and harmonics (SMuFL); voices: two chords of different values at one x with their stems the same way,
+        # two whole notes in unison side by side; a dot beside its head above the staff goes with the head's staff
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("string_marks")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertIn("<up-bow", xml)
+        self.assertIn("<harmonic", xml)
+        # left: a rest shared by two voices (one printed, m85/87), sextuplets without their number (m1038-1041)
+        self.assertLessEqual(len([w for w in warnings if "duration" in w]), 9)
+        self.assertFalse([w for w in warnings if "U+E61" in w or "U+E4F5" in w])
+
     def test_one_line_staves(self):
         # a long line as long as a five-line staff of the page, crossed by its closing barline (a thick one: its
         # centre inside the staff's end), is a one-line staff; one without a barline at its end is not

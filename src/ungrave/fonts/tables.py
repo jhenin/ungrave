@@ -73,7 +73,8 @@ ROLES = {
     'tuplet_digit': ('TUPLET_DIGITS', int, "the digit's value"),
     'articulation': ('ARTIC', str, "'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', "
                                    "'fermata-below', 'breath'; ornaments: 'trill', 'mordent', 'inverted-mordent', "
-                                   "'turn', 'inverted-turn'; several drawn as one glyph: 'accent staccato'"),
+                                   "'turn', 'inverted-turn'; strings: 'up-bow', 'down-bow', 'harmonic'; 'arpeggio' (a wiggle segment left of a chord); several "
+                                   "drawn as one glyph: 'accent staccato'"),
     'dynamic': ('DYN', str, "the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)"),
     'metronome_note': ('MET_NOTES', str, "note value of a metronome mark: 'quarter', 'half', 'eighth'..."),
     'note': ('NOTES', tuple, "a note drawn as one glyph, head and stem: [head, stem], e.g. [\"black\", \"up\"]"),

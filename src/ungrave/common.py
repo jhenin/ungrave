@@ -59,6 +59,8 @@ class Glyph:
 # ornament (articulation value of the glyph tables) -> music21 expression (MusicXML <ornaments>)
 ORNAMENTS = {'trill': 'Trill', 'mordent': 'Mordent', 'inverted-mordent': 'InvertedMordent', 'turn': 'Turn',
              'inverted-turn': 'InvertedTurn'}
+# technical marks (MusicXML <technical>): articulation value -> music21 articulation
+TECHNICAL = {'up-bow': 'UpBow', 'down-bow': 'DownBow', 'harmonic': 'Harmonic'}
 
 
 class Beam:
@@ -871,6 +873,10 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                                 n.articulations.append(articulations.BreathMark())
                             elif a == 'falloff':
                                 n.articulations.append(articulations.Falloff())
+                            elif a == 'arpeggio':
+                                n.expressions.append(expressions.ArpeggioMark())
+                            elif a in TECHNICAL:
+                                n.articulations.append(getattr(articulations, TECHNICAL[a])())
                             elif a in ('fermata', 'fermata-below'):
                                 # music21's default type is 'inverted' (below the note)
                                 fe = expressions.Fermata()

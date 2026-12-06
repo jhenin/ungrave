@@ -9,10 +9,11 @@ names = ["Jazz"]
 program = "finale"
 
 [unset]  # the parent's characters this font sets otherwise
-chars = ["'", "T", "m", "Ñ", "Ö", "ã", "é", "ê", "ë", "í", "ì", "ñ", "Æ", "–", "—", "‡", "‚"]
+chars = ["'", "T", "m", "Ñ", "Ö", "ã", "é", "ê", "ë", "í", "ì", "ñ", "Æ", "–", "—", "‡", "‚", "´", "≤", "ÿ"]
 # ': 0x27: articTenutoStaccatoBelow here; the parent reads [('articulation', '"staccatissimo"')]
 # T: 0x54: brassFlip here; the parent reads [('articulation', '"turn"')]
 # m: 0x6D: wiggleTrill here; the parent reads [('articulation', '"inverted-mordent"')]
+# ´ ≤ ÿ: 0xAB, 0xB2, 0xD8: brass falls and articUnstressAbove here; Maestro's staccatissimo wedges and up bow
 # Ñ: 0x84: dynamicDiminuendoHairpin here; the parent reads [('notehead', '"black cross"')]
 # Ö: 0x85: dynamicCrescendoHairpin here; the parent reads [('articulation', '"breath"')]
 # ã: 0x8B: brassLiftSmoothMedium here; the parent reads [('clef', '"percussion"')]

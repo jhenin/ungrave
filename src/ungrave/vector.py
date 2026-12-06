@@ -560,7 +560,7 @@ def read_voltas(system, P, texts, sp):
         else:
             continue
         out.append((x0, x1, numbers, hook(x1)))
-    return sorted(out)
+    return sorted(out, key=lambda v: v[:2])  # (numbers may be None: not comparable)
 
 
 def split_incipits(staves):
@@ -676,17 +676,32 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             return have >= need
         if ledgers_ok(st0):
             return st0
-        others = [s_ for s_ in staves if s_ is not st0 and s_.dist(g.y) < 4 * s_.sp and ledgers_ok(s_)]
+        # (up to 8 sp away: the ledger lines drawn are the evidence; MuseScore's high chords over a piano's right
+        # hand stand 5 sp above it, 4 below the system above)
+        others = [s_ for s_ in staves if s_ is not st0 and s_.dist(g.y) < 8 * s_.sp and ledgers_ok(s_)]
         return min(others, key=lambda s_: s_.dist(g.y)) if others else st0
 
     by_staff = collections.defaultdict(list)
+    staff_by_head = {id(g): head_staff(g) for g in mus if g.c in fnt.NOTEHEADS}
+    heads_ = [g for g in mus if g.c in fnt.NOTEHEADS]
+
+    def dot_staff(g):
+        """Staff of a dot outside the staves: that of the head it follows (just left of it, about its height: an
+        augmentation dot), else the nearest."""
+        st0 = staff_of(g.y)
+        if st0.dist(g.y) < 1.2 * st0.sp:
+            return st0
+        hs = [h for h in heads_ if 0 < g.x - h.x < 3 * st0.sp and abs(h.y - g.y) < 0.6 * st0.sp]
+        return staff_by_head[id(max(hs, key=lambda h: h.x))] if hs else st0
     for g in mus:
         above = [s_ for s_ in staves if s_.yb < g.y]
-        if g.c in fnt.CLEF8 and above:
+        if g.c == fnt.DOT:
+            by_staff[id(dot_staff(g))].append(g)
+        elif g.c in fnt.CLEF8 and above:
             # an octave '8' under a clef belongs to the staff above it, even when nearer the next one
             by_staff[id(max(above, key=lambda s_: s_.yb))].append(g)
         elif g.c in fnt.NOTEHEADS:
-            by_staff[id(head_staff(g))].append(g)
+            by_staff[id(staff_by_head[id(g)])].append(g)
         elif fnt.ARTIC.get(g.c) in ('fermata', 'fermata-below') and staff_of(g.y).dist(g.y) > 0:
             # a fermata outside the staves: an upright one is over the staff below it, an inverted one
             # under the staff above it (whichever is nearer)
@@ -1752,8 +1767,18 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         for h in hs:
             h.stem = stem
         chords.append(hs)
+    bare = []
     for c in cluster([h.x for h in loose], 0.5 * sp):
-        chords.append(sorted((h for h in loose if c[0] <= h.x <= c[-1]), key=lambda h: h.y))
+        ch = sorted((h for h in loose if c[0] <= h.x <= c[-1]), key=lambda h: h.y)
+        # a stemless chord with a second is printed with one of the two heads beside the other (a head width to
+        # its left or right): same value, the heads touching side by side and a step apart; consecutive notes
+        # stand further apart
+        if bare and ch[0].dur == bare[-1][0].dur and ch[0].x - bare[-1][0].x <= 1.2 * bare[-1][0].w \
+                and any(abs(h.steps - k.steps) == 1 for h in ch for k in bare[-1]):
+            bare[-1] = sorted(bare[-1] + ch, key=lambda h: h.y)
+        else:
+            bare.append(ch)
+    chords += bare
     chords.sort(key=lambda ch: min(h.x for h in ch))
     # put the leftmost head first (it is the chord position)
     chords = [sorted(ch, key=lambda h: (h.x, h.y)) for ch in chords]
@@ -1884,6 +1909,16 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
             if prev:
                 prev[-1][0].artic.append('breath')
             continue
+        if a == 'arpeggio':
+            # (a column of wiggle segments, rotated: only their origins count) the chord just right of it, its
+            # heads within the column's height
+            nxt = [ch for ch in chords if 0 < ch[0].x - g.x < 2.5 * sp
+                   and min(h.y for h in ch) - 1.5 * sp < g.y < max(h.y for h in ch) + 1.5 * sp]
+            if nxt:
+                ch = min(nxt, key=lambda ch: ch[0].x)
+                if 'arpeggio' not in ch[0].artic:
+                    ch[0].artic.append('arpeggio')
+            continue
         cand = [ch for ch in chords if abs(ch[0].x + ch[0].w / 2 - gx) < 1.2 * sp]
         if cand:
             # (one glyph may draw several: "accent staccato")
@@ -1943,7 +1978,8 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
             continue
 
         def cx(ch):
-            return ch[0].x + ch[0].w / 2
+            # (the middle of all its heads: a chord with a second has a head beside the others)
+            return (ch[0].x + max(h.x + h.w for h in ch)) / 2
         def vo(ch):
             return getattr(ch[0], 'voice', 1)
         # with several voices, chords at the same x are told apart by height
@@ -2719,15 +2755,28 @@ def layer_voices(st, sd, sp, log, where):
             # at one x, or side by side because their notes are a second apart (heads touching: a head width
             # apart) or a unison (the heads can't overlap: the stem-down head starts within half a space after
             # the stem-up head ends, their stems meeting between them; MuseScore leaves a gap of 0.3 sp. One
-            # voice's notes the other way round, stem down then stem up, are consecutive notes)
+            # voice's notes the other way round, stem down then stem up, are consecutive notes); or overlapping:
+            # consecutive notes of one voice never do (MuseScore shifts crossed voices, the stem-down note above the
+            # stem-up one, by less than a head)
             dx = abs(u[0].x - d[0].x)
             gap = min(abs(a.steps - b.steps) for a in u for b in d)
-            return dx < 0.5 * sp or (dx <= 1.2 * u[0].w and gap <= 1) \
+            return dx < 0.5 * sp or dx < 0.8 * u[0].w or (dx <= 1.2 * u[0].w and gap <= 1) \
                 or (gap == 0 and u[0].x < d[0].x <= u[0].x + u[0].w + 0.5 * sp)
         # (a stemless note at the x of a stemmed chord can't be in it: another voice)
         bare = [ch for ch in chs if not ch[0].stem]
+        # two stemless notes of one pitch side by side, the second starting inside the first's box (a unison of two
+        # voices: MuseScore's final whole notes, 0.93 head widths apart); one voice's consecutive notes stand
+        # further apart (Capella's final note printed as two breves 1.08 head widths apart is two notes)
+        unisons = [(b1, b2) for i, b1 in enumerate(bare) for b2 in bare[i + 1:]
+                   if 0.5 * sp <= abs(b2[0].x - b1[0].x) < b1[0].w
+                   and {h.steps for h in b1} & {h.steps for h in b2}]
         two = any(abs(off(r)) > 1.5 for r in rs) or any(together(u, d) for u in ups for d in downs) \
-            or any(abs(b[0].x - ch[0].x) < 0.5 * sp for b in bare for ch in ups + downs)
+            or any(abs(b[0].x - ch[0].x) < 0.5 * sp for b in bare for ch in ups + downs) \
+            or any(abs(c1[0].x - c2[0].x) < 0.5 * sp and c1[0].dur != c2[0].dur
+                   for i, c1 in enumerate(chs) for c2 in chs[i + 1:]) \
+            or bool(unisons)
+        # (the last: two chords of different values at one x, their stems the same way: one voice has one chord
+        # at a time)
         if not two:
             continue
         strong = set()  # chords whose voice comes from another chord at the same x
@@ -2740,15 +2789,21 @@ def layer_voices(st, sd, sp, log, where):
                 vs = [1, 2]
                 strong.update(id(ch) for ch in at)
             elif len(at) == 2 and 0 in dirs:
-                # a stemless note with a stemmed chord: the upper one is voice 1
-                at.sort(key=lambda ch: min(h.y for h in ch))
-                vs = [1, 2]
+                # a stemless note with a stemmed chord: the stemmed one's voice by its stem (its other notes are
+                # beamed or stemmed the same way: MuseScore's half note stem down over a whole note), the stemless
+                # one the other voice
+                at.sort(key=lambda ch: 0 if ch[0].stem else 1)
+                vs = [1, 2] if at[0][0].stem[2] < 0 else [2, 1]
             else:
                 vs = [(1 if ch[0].stem[2] < 0 else 2) if ch[0].stem else (1 if min(h.y for h in ch) < st.center else 2)
                       for ch in at]
                 if len(at) == 2:
                     strong.update(id(ch) for ch in at)
             for ch, v in zip(at, vs):
+                for h in ch:
+                    h.voice = v
+        for b1, b2 in unisons:
+            for ch, v in ((b1, 1), (b2, 2)) if b1[0].x < b2[0].x else ((b1, 2), (b2, 1)):
                 for h in ch:
                     h.voice = v
         # chords joined by a beam are one voice: the others follow a chord placed by its neighbour
@@ -2772,9 +2827,17 @@ def layer_voices(st, sd, sp, log, where):
                 r['voice'] = 1 + next(i for i, r2 in enumerate(pair) if r2 is r)
                 continue
             # a rest where one voice has a chord is the other voice's; else its height tells
-            other = {getattr(ch[0], 'voice', 1) for ch in chs if abs(ch[0].x - r['x']) < 0.5 * sp}
+            at = [ch for ch in chs if abs(ch[0].x - r['x']) < 0.5 * sp]
+            other = {getattr(ch[0], 'voice', 1) for ch in at}
             same = sorted((ch for ch in chs if ch[0].dur == r['dur']), key=lambda ch: (ch[0].x < r['x'], abs(ch[0].x - r['x'])))
-            if len(other) == 1:
+            if len(at) == 1 and not at[0][0].stem:
+                # a rest with a stemless note (a whole note) at one x: the upper one is voice 1 (MuseScore: a half
+                # rest on its ledger line over a whole note above the staff)
+                upper = r['y'] < min(h.y for h in at[0])
+                r['voice'] = 1 if upper else 2
+                for h in at[0]:
+                    h.voice = 2 if upper else 1
+            elif len(other) == 1:
                 r['voice'] = 3 - other.pop()
             elif abs(off(r)) <= 1.5 and same:
                 # at its normal height: with the nearest chord (next one first) of the same value

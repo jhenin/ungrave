@@ -709,6 +709,25 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   whose glyph several of them fit by advance width is taken when they all draw it alike (`outlines._traced`): the
   survey had no outlines for them.
 
+## Piano voices and string marks (learned with two MuseScore PDFs of a piano piece and a string quartet)
+
+- Voices (`layer_voices`), each an engraving convention: stem-up and stem-down chords whose heads overlap (dx under
+  0.8 head width: crossed voices, their stems in one line) are two voices; so are two chords of different values at
+  one x with their stems the same way (one voice has one chord at a time), and two stemless notes of one pitch whose
+  second head starts inside the first's box (a unison; Capella's final note as two breves 1.08 head widths apart stays
+  two notes). A rest at the x of a stemless note: the upper one is voice 1 (a half rest on its ledger line over a whole
+  note); a stemmed chord with a stemless one at one x takes its voice from its stem.
+- A stemless chord holding a second has one head beside the others (a head width): the neighbour of the same value a
+  step away is the same chord; arcs take a chord's middle over all its heads.
+- A notehead goes to another staff than the nearest when its ledger lines say so, up to 8 sp away (was 4: a piano's
+  high chords 5 sp above the right hand). An augmentation dot outside the staves goes to the staff of the head it
+  follows (a cello's dotted note above its staff, nearer the viola's).
+- SMuFL rests on a ledger line (U+E4F3-F5); bowings and harmonics (`up-bow`, `down-bow`, `harmonic`: MusicXML
+  `<technical>`, `common.TECHNICAL`; Maestro 0xB2/0xB3, and its staccatissimo wedges 0xAB/0xD8); arpeggio wiggles
+  (`arpeggio`: a column of segments left of a chord, its heads within it -> `<arpeggiate>`); the trill wiggle is
+  [blank] (the "tr" is read). Not read: ottava lines (U+E510), a rest printed once for two voices, tuplets whose
+  number is printed only on the first group.
+
 ## Figured bass (learned with Capella continuo parts)
 
 - Figures (`vector.figured_bass`, in `parse_page` before lyrics and expressions): small upright digits in a text font

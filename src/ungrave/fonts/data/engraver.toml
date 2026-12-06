@@ -12,7 +12,7 @@ program = "finale"
 
 [unset]  # the parent's characters this font sets otherwise
 chars = ["¢", "£", "§", "•", "¶", "™", "ª", "º", "U+F8FF", "˚",
-         "¥", "Ñ", "ã", "ë", "ì", "ê", "í", "¡", "∞", "Ö", "é", "ñ", "q"]
+         "¥", "Ñ", "ã", "ë", "ì", "ê", "í", "¡", "∞", "Ö", "é", "ñ", "q", "´", "ÿ"]
 # (the second line: bytes the mapping leaves out, where the font itself draws something else than Maestro, seen by
 # drawing both fonts' glyphs, 2026-12-06: noteheads with a piece of tie (Ñ ã ë ì ê í Ö é ñ), a parenthesised head
 # (¥), bracket pieces (¡ ∞), nothing (q))

@@ -59,6 +59,9 @@ program = "musescore"
 "U+E4E3" = 4  # restWhole
 "U+E4E4" = 2  # restHalf
 "U+E4E5" = 1  # restQuarter
+"U+E4F3" = 8  # restDoubleWholeLegerLine (a rest out of the staff, its ledger line drawn with it)
+"U+E4F4" = 4  # restWholeLegerLine
+"U+E4F5" = 2  # restHalfLegerLine
 "U+E4E6" = "1/2"  # rest8th
 "U+E4E7" = "1/4"  # rest16th
 "U+E4E8" = "1/8"  # rest32nd
@@ -121,6 +124,13 @@ program = "musescore"
 
 [articulation]  # 'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', 'fermata-below', 'breath'; ornaments: 'trill', 'mordent', 'inverted-mordent', 'turn', 'inverted-turn'
 "U+E4A0" = "accent"  # articAccentAbove
+"U+EAA9" = "arpeggio"  # wiggleArpeggiatoUp (a column of segments left of the chord)
+"U+EAAA" = "arpeggio"  # wiggleArpeggiatoDown
+"U+E610" = "down-bow"  # stringsDownBow
+"U+E611" = "down-bow"  # stringsDownBowTurned
+"U+E612" = "up-bow"  # stringsUpBow
+"U+E613" = "up-bow"  # stringsUpBowTurned
+"U+E614" = "harmonic"  # stringsHarmonic
 "U+E4A1" = "accent"  # articAccentBelow
 "U+E4A2" = "staccato"  # articStaccatoAbove
 "U+E4A3" = "staccato"  # articStaccatoBelow
@@ -196,4 +206,5 @@ program = "musescore"
 "U+E044" = "repeat_dot"  # repeatDot
 
 [blank]  # known glyphs with nothing to read
-chars = ["U+E000", "U+E001", "U+E002", "U+E003", "U+E004", "U+E26A", "U+E26B", "U+E0F5", "U+E0F6"]
+chars = ["U+E000", "U+E001", "U+E002", "U+E003", "U+E004", "U+E26A", "U+E26B", "U+E0F5", "U+E0F6",
+         "U+EAA4"]  # (wiggleTrill: the wavy line after a "tr", read as the trill)
