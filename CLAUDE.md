@@ -534,6 +534,8 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Tuplet brackets: a bracket over two voices belongs to the voice on its side (above the staff: stems up and
   rests above the middle line). Bracket halves drawn alone: slanted lines, or horizontal ones with a hook (a short
   vertical line) touching one end. `makeTupletBrackets` runs per voice (music21 skips a measure's voices).
+  A bracket holds n notes, or fewer making n equal units of a plain value (a quarter and a half under a 3); a note
+  is under it from its head's centre (MuseScore 3 starts a bracket there).
 - Three voices at one x: two with stems the same way drawn like a chord (two overlapping stems at one x,
   Sibelius) and a third with its stem the other way: the pair is read as a chord (only two voices are written).
   Without the third voice, overlapping stems stay two voices (Finale, Capella: the references agree).

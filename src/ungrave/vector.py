@@ -1367,19 +1367,32 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             # bracket: the two halves on each side of the number give the extent of the tuplet
             left = [h for h in P['hooks'] if nx0 - 1.5 * sp < h.x1 <= nx0 + 0.5 and h.y0 - sp < ny < h.y1 + sp]
             right = [h for h in P['hooks'] if nx1 - 0.5 <= h.x0 < nx1 + 1.5 * sp and h.y0 - sp < ny < h.y1 + sp]
+            def fills(win):
+                # n notes, or fewer of them making n equal units, the unit a plain value (a quarter and a half
+                # under a 3: three quarters in the time of two)
+                if len(win) == n:
+                    return True
+                durs = [it[2]['dur'] if it[1] == 'r' else it[2][0].dur for it in win]
+                if not win or len(win) > n or any(d is None for d in durs):
+                    return False
+                unit = F(sum(durs)) / n
+                return unit > 0 and unit.numerator & (unit.numerator - 1) == 0 \
+                    and unit.denominator & (unit.denominator - 1) == 0 and all((F(d) / unit).denominator == 1 for d in durs)
             if left and right:
                 bx0, bx1 = max(h.x1 for h in left), min(h.x0 for h in right)
                 bx0 = min(h.x0 for h in left if h.x1 == bx0)
                 bx1 = max(h.x1 for h in right if h.x0 == bx1)
-                win = [it for it in items if bx0 - 0.5 * sp <= it[0] < bx1 - 0.3 * sp]
-                if len(win) != n:
+                # (a note's head centre at or after the bracket's start: MuseScore 3 may start it there)
+                win = [it for it in items if bx0 - 0.5 * sp <= it[0] + (it[2][0].w / 2 if it[1] == 'c' else 0)
+                       and it[0] < bx1 - 0.3 * sp]
+                if not fills(win):
                     # two voices under one bracket's extent: the bracket is the one of the voice on its
                     # side (above the staff: stems up and rests above the middle line)
                     above = ny < st.center
                     win = [it for it in win if (it[2]['y'] < st.center if it[1] == 'r' else
                                                 (it[2][0].stem[2] < 0 if it[2][0].stem
                                                  else min(h.y for h in it[2]) < st.center)) == above]
-                if len(win) == n and free(win):
+                if fills(win) and free(win):
                     apply_tuplet_items(win, n)
                     return True
             groups_ = collections.defaultdict(list)
