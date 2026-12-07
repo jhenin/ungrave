@@ -64,6 +64,10 @@ conversion process: `ungrave-cli --worker JSON`, since a Windows window program 
 - `python scripts/harvest_shapes.py tests/*.pdf tests/private/*.pdf`: records the shapes of every character the
   tables read in those PDFs into `src/ungrave/fonts/data/<family>.shapes.json` (shipped: see `fonts/shapes.py`).
   Run it again after adding a test score or a family; delete those files first to rebuild them from scratch.
+- `python scripts/promote_user_data.py [--from FOLDER] [--apply] [--wrong FAMILY:CHARS ...]`: what a user's glyph
+  data folder (yours by default, or one sent with an issue) adds to the packaged tables and shapes; `--apply`
+  writes the new entries into `src/ungrave/fonts/data` (marked "(U)"), then removes from the folder what is now
+  packaged. Differing entries (overrides) are listed only; `--wrong` drops shapes learned under the wrong family.
 
 ## Testing
 

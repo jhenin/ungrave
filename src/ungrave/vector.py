@@ -32,7 +32,7 @@ VALID_DYNAMICS = {'pppppp', 'ppppp', 'pppp', 'ppp', 'pp', 'p', 'mp', 'mf', 'f', 
 # Defaults of a font profile: the glyph tables of a music font and the drawing conventions of a program.
 BASE = types.SimpleNamespace(
     NOTEHEADS={}, RESTS={}, ACCID={}, ACC_PAREN='', CLEFS={}, C_CLEF_BY_LINE=C_CLEF_BY_LINE,
-    TIME_DIGITS={}, TIME_SYMBOLS={}, FLAGS={}, DOT='\0', TUPLET_DIGITS={},
+    TIME_DIGITS={}, TIME_SYMBOLS={}, FLAGS={}, DOT='\0', TUPLET_DIGITS={}, TREMOLOS={},
     ARTIC={}, DYN={}, IGNORED=set(), MET_NOTES={}, MET_DOT='\0',
     NOTES={},            # notes drawn as one glyph: char -> (head, 'up' | 'down'), read as a notehead and a stem
     BRACE_GLYPHS='',     # brace/bracket glyphs joining the staves of a system
@@ -767,7 +767,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         for c, k in fnt.NOTEHEADS.items():
             heads_of.setdefault(k, c)
         other = set(fnt.NOTEHEADS) | set(fnt.RESTS) | set(fnt.ACCID) | set(fnt.CLEFS) | set(fnt.TIME_DIGITS) \
-            | set(fnt.TIME_SYMBOLS) | set(fnt.FLAGS) | set(fnt.ARTIC) | set(fnt.DYN) | set(fnt.IGNORED)
+            | set(fnt.TIME_SYMBOLS) | set(fnt.FLAGS) | set(fnt.ARTIC) | set(fnt.DYN) | set(fnt.IGNORED) \
+            | set(fnt.TREMOLOS)
         for g in mus:
             if g.c in fnt.NOTES and g.c not in other and fnt.NOTES[g.c][0] in heads_of:
                 kind, way = fnt.NOTES[g.c][:2]
@@ -2033,6 +2034,13 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
                          abs(g.y - ye) < 1.5 * sp or 0 < (g.y - ye) * toward < abs(hy - ye) - 0.75 * sp))
                          or (fnt.FLAG_AT_HEAD and any(abs(g.x - h.x) < 1 and abs(g.y - h.y) < 0.3 * sp for h in ch)))}
             nbeam = max(nbeam, sum(flags.values()))
+        # tremolo glyphs (`TREMOLOS`: strokes drawn as one glyph, Maestro's '@'): across the stem between head and
+        # tip, or, without a stem, over or under the head (a whole note's)
+        x_at = h0.stem[0] if h0.stem else h0.x + (h0.g.bbox[2] - h0.g.bbox[0]) / 2
+        ys = [h.y for h in ch] + ([h0.stem[1]] if h0.stem else [])
+        y0, y1 = (min(ys), max(ys)) if h0.stem else (min(ys) - 3 * sp, max(ys) + 3 * sp)
+        strokes += sum(fnt.TREMOLOS[g.c] for g in gs if g.c in fnt.TREMOLOS
+                       and g.bbox[0] - 0.5 <= x_at <= g.bbox[2] + 0.5 and y0 - 0.5 * sp <= g.y <= y1 + 0.5 * sp)
         for h in ch:
             h.dots = sum(1 for g in gs if g.c == fnt.DOT and dot_owner.get(id(g)) == id(h))
         dots = max(h.dots for h in ch)

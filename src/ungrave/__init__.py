@@ -146,6 +146,8 @@ def convert(src, dst, first_page=None, last_page=None, source=None, breaks=True,
         for path in (dst, proof):
             if path and os.path.exists(path) and not ours(path):
                 raise FileExistsError(f"{path} exists and was not written by ungrave; not replaced")
+    from .fonts import userdata
+    userdata.tidy_if_changed()  # (the user's glyph data the packaged data now holds alike, once per change of it)
     name, family = (source, None) if source else detect_why(src)
     shaped = None
     try:

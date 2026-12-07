@@ -7,6 +7,7 @@
 # Checked against the fonts (2026-12-06, scripts/check_legacy.py: MakeMusic's Maestro beside Finale Maestro, the
 # glyph at each mapped code point): every (F) entry draws its meaning; 0x6D "m" is the short trill in Maestro and
 # Opus alike (the dynamic m is 0xBD; OpusText's letter m is mapped to SMuFL's, fonts/opus.py).
+# (U): a user's answer to the glyph wizard, from their data folder (scripts/promote_user_data.py).
 
 [font]  # a family of its own (see fonts/tables.py): a symbol font, recognised by content
 encoding = "symbol"  # U+F000 + byte (or Mac Roman text): the keys below are Mac Roman characters
@@ -76,6 +77,11 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "c" = [4, 4, "common"]  # byte 0x63
 "C" = [2, 2, "cut"]  # byte 0x43
 
+[tremolo]  # number of strokes across the stem (a measured tremolo): 1 eighths, 2 16ths...
+"!" = 1  # byte 0x21 (F: tremolo1)
+"@" = 2  # byte 0x40 (F: tremolo2)
+"æ" = 3  # byte 0xBE (F: tremolo3)
+
 [flag]  # number of beams it stands for: 1 eighth, 2 sixteenth...
 "j" = 1  # byte 0x6A
 "J" = 1  # byte 0x4A
@@ -123,6 +129,7 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "m" = "inverted-mordent"  # byte 0x6D (F: ornamentShortTrill; checked against the font)
 "T" = "turn"  # byte 0x54 (F)
 "Ö" = "breath"  # byte 0x85: a tick (F)
+"o" = "harmonic"  # byte 0x6F (U; F: stringsHarmonic)
 
 [dynamic]  # the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)
 "p" = "p"  # byte 0x70

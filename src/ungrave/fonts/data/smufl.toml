@@ -100,6 +100,13 @@ program = "musescore"
 "U+E08A" = [4, 4, "common"]  # timeSigCommon
 "U+E08B" = [2, 2, "cut"]  # timeSigCutCommon
 
+[tremolo]  # number of strokes across the stem (a measured tremolo): 1 eighths, 2 16ths...
+"U+E220" = 1  # tremolo1
+"U+E221" = 2  # tremolo2
+"U+E222" = 3  # tremolo3
+"U+E223" = 4  # tremolo4
+"U+E224" = 5  # tremolo5
+
 [flag]  # number of beams it stands for: 1 eighth, 2 sixteenth...
 "U+E240" = 1  # flag8thUp
 "U+E241" = 1  # flag8thDown

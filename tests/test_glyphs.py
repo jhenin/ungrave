@@ -211,6 +211,39 @@ class TestUserData(unittest.TestCase):
             self.assertEqual(tables.load("mine")["RESTS"], {"r": 1, "a": 2})
             self.assertTrue(tables.exists("mine") and not tables.path("mine").exists())
 
+    def test_tidy(self):
+        # what the packaged data now holds alike leaves the user's files (comments kept); an override stays, and so
+        # does an entry whose character has a second packaged meaning (the user's entry takes it away); once per
+        # change of the packaged data
+        from ungrave.fonts import shapes, tables, userdata
+        base = '[notehead]\n"a" = "black"\n"b" = "half"\n[rest]\n"r" = 1\n[articulation]\n"b" = "accent"\n'
+        with DataDir(base=base) as d, UserDir() as u, tempfile.TemporaryDirectory() as pk:
+            old = shapes.PACKAGED
+            shapes.PACKAGED = pathlib.Path(pk)
+            try:
+                (u / "base.toml").write_text('# my answers\n\n[notehead]  # heads\n"a" = "black"  # same\n'
+                                             '"b" = "half"  # also an articulation there\n\n[rest]\n"r" = 2\n',
+                                             encoding="utf-8")
+                sig = [0.0, -0.1, 0.3, 0.1, "0" * 64]
+                shapes.write(pathlib.Path(pk) / "base.shapes.json", {"a": [sig]})
+                shapes.write(u / "base.shapes.json", {"a": [sig]})
+                done = userdata.tidy_if_changed()
+                self.assertEqual(done, ['base.toml [notehead] "a"', 'base.shapes.json: 1 shape'])
+                text = (u / "base.toml").read_text(encoding="utf-8")
+                self.assertEqual(text, '# my answers\n\n[notehead]  # heads\n'
+                                       '"b" = "half"  # also an articulation there\n\n[rest]\n"r" = 2\n')
+                self.assertFalse((u / "base.shapes.json").exists())
+                self.assertEqual(userdata.tidy_if_changed(), [])  # (packaged data unchanged: nothing to do)
+                # the packaged data changes: the next run tidies again; a file left without entries goes
+                (d / "base.toml").write_text(base.replace('"r" = 1', '"r" = 2'), encoding="utf-8")
+                (u / "base.toml").write_text('[rest]\n"r" = 2\n', encoding="utf-8")
+                tables.clear()
+                self.assertEqual(userdata.tidy_if_changed(), ['base.toml [rest] "r"'])
+                self.assertFalse((u / "base.toml").exists())
+            finally:
+                shapes.PACKAGED = old
+                tables.clear()
+
     @unittest.skipUnless(SCHUTZ.exists(), "test score not present")
     def test_session(self):
         # answers go to the user's file, read over the package's at the next survey; the package is untouched
@@ -828,6 +861,18 @@ class TestVectorRules(unittest.TestCase):
         self.assertEqual([(round(a.xa), round(a.xb)) for a in arcs], [(10, 50), (80, 100)])
         # (a dashed curve is not an arc)
         self.assertEqual(vector.stroked_arcs([dict(half((0, 0), (20, 0)), dashes="[2 2] 0")]), [])
+
+    @unittest.skipUnless(private_rule("tremolo_glyph"), "private score not present")
+    def test_tremolo_glyph(self):
+        # a measured tremolo drawn as one glyph (Maestro '@': two strokes) across the stems of beamed eighths
+        import ungrave
+        from ungrave import glyphs
+        self.assertEqual(glyphs.smufl_role("tremolo2"), ("tremolo", 2))
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("tremolo_glyph")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertFalse([w for w in warnings if not w.startswith("header:")])
+        self.assertEqual(re.findall(r"<tremolo[^>]*>(\d)<", xml), ["2"] * 6)
 
     @unittest.skipUnless(private_rule("encore_glyph_lines"), "private score not present")
     def test_encore_glyph_lines(self):

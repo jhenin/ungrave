@@ -122,7 +122,9 @@ Your answers go to your own glyph data folder, read over ungrave's own tables an
 `~/.local/share/ungrave/fonts` on Linux, `~/Library/Application Support/ungrave/fonts` on macOS,
 `%APPDATA%\ungrave\fonts` on Windows (or the folder named by the `UNGRAVE_DATA` environment variable). The
 `.shapes.json` files there hold the shapes of the symbols ungrave has read in your PDFs, one per font family
-(learned at each conversion, to recognise those symbols in a PDF whose font was renumbered). Each
+(learned at each conversion, to recognise those symbols in a PDF whose font was renumbered). When a newer
+ungrave knows an entry of yours alike, it removes it from your files (once per update; an answer of yours that
+differs from ungrave's stays, and wins). Each
 file there is a small text file: please send it with an [issue](https://github.com/jhenin/ungrave/issues), so
 that everyone's ungrave reads that font. (Without `--user`, `ungrave-glyphs` writes into ungrave's own tables,
 for a development install.)

@@ -160,6 +160,7 @@ _SMUFL_ROLES = [
     (r'^fClef8vb$', 'clef', lambda m: 'bass8'), (r'^cClef$', 'clef', lambda m: 'c'),
     (r'^[gfc]Clef', 'clef', lambda m: None),
     (r'^timeSig(\d)$', 'time_digit', lambda m: int(m[1])),
+    (r'^tremolo([1-5])$', 'tremolo', lambda m: int(m[1])),
     (r'^timeSigCommon$', 'time_symbol', lambda m: (4, 4, 'common')),
     (r'^timeSigCutCommon$', 'time_symbol', lambda m: (2, 2, 'cut')),
     (r'^timeSigPlus(Small)?$', 'symbol', lambda m: 'time_plus'),
@@ -1293,7 +1294,7 @@ def ask_font(settings, ask, say):
 # ---------- wizard ----------
 
 ROLE_KEYS = [('n', 'notehead'), ('N', 'note'), ('r', 'rest'), ('a', 'accidental'), ('c', 'clef'), ('f', 'flag'),
-             ('t', 'time_digit'), ('T', 'time_symbol'), ('u', 'tuplet_digit'), ('x', 'articulation'),
+             ('o', 'tremolo'), ('t', 'time_digit'), ('T', 'time_symbol'), ('u', 'tuplet_digit'), ('x', 'articulation'),
              ('d', 'dynamic'), ('m', 'metronome_note'), ('s', 'symbol'), ('k', 'blank')]
 CHOICES = {
     'notehead': [('black', 'black (filled)'), ('half', 'half (open)'), ('whole', 'whole'), ('breve', 'breve'), ('longa', 'longa'),
@@ -1311,6 +1312,7 @@ CHOICES = {
              ('percussion', 'percussion (||)')],
     'time_symbol': [((4, 4, 'common'), 'common time (C)'), ((2, 2, 'cut'), 'cut time')],
     'flag': [(1, 'eighth'), (2, '16th'), (3, '32nd'), (4, '64th')],
+    'tremolo': [(1, 'one stroke'), (2, 'two strokes'), (3, 'three strokes'), (4, 'four strokes')],
     'articulation': [('accent', 'accent >'), ('staccato', 'staccato'), ('tenuto', 'tenuto'),
                      ('staccatissimo', 'staccatissimo'), ('marcato', 'marcato ^'), ('fermata', 'fermata (above)'),
                      ('fermata-below', 'fermata below (inverted)'), ('breath', 'breath mark'), ('trill', 'trill (tr)'),
@@ -1656,6 +1658,9 @@ def main(argv=None):
     if a.pages:
         x, _, y = a.pages.partition('-')
         pages = range(int(x), int(y or x) + 1)
+    from .fonts import userdata
+    for line in userdata.tidy_if_changed():
+        print(f"your glyph data: {line}, now in ungrave's own data: removed")
     s = prepare(a.pdf, pages, a.source, diagnosis=a.diagnose, path=a.write if isinstance(a.write, str) else None,
                 user=a.user)
     sv, dg, path = s.sv, s.dg, s.path

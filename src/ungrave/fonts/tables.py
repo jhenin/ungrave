@@ -70,6 +70,7 @@ ROLES = {
     'time_digit': ('TIME_DIGITS', int, "the digit's value"),
     'time_symbol': ('TIME_SYMBOLS', tuple, "[beats, beat type, symbol]: [4, 4, \"common\"]"),
     'flag': ('FLAGS', int, "number of beams it stands for: 1 eighth, 2 sixteenth..."),
+    'tremolo': ('TREMOLOS', int, "number of strokes across the stem (a measured tremolo): 1 eighths, 2 16ths..."),
     'tuplet_digit': ('TUPLET_DIGITS', int, "the digit's value"),
     'articulation': ('ARTIC', str, "'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', "
                                    "'fermata-below', 'breath'; ornaments: 'trill', 'mordent', 'inverted-mordent', "
@@ -368,8 +369,8 @@ def data_families():
 ALL = tuple(ROLES) + tuple(SYMBOLS) + ('blank',)
 # what a staff's glyphs may be without being reported as unknown (`vector.parse_staff`; metronome notes are
 # read from texts, not staves)
-STAFF_ROLES = ('notehead', 'note', 'rest', 'accidental', 'clef', 'time_digit', 'time_symbol', 'flag', 'tuplet_digit',
-               'articulation', 'dynamic', 'dot', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'blank')
+STAFF_ROLES = ('notehead', 'note', 'rest', 'accidental', 'clef', 'time_digit', 'time_symbol', 'flag', 'tremolo',
+               'tuplet_digit', 'articulation', 'dynamic', 'dot', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'blank')
 
 
 def known(fnt, roles=ALL):

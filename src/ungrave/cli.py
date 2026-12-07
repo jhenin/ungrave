@@ -71,6 +71,11 @@ def main(argv=None):
         last = int(b) if b else first
     out = args.output or args.pdf.with_suffix(".mxl")
 
+    from .fonts import userdata
+    tidied = userdata.tidy_if_changed()
+    if tidied:
+        print(f"your glyph data: {len(tidied)} entr{'ies' if len(tidied) > 1 else 'y'} now in ungrave's own data, "
+              f"removed ({'; '.join(tidied)})", file=sys.stderr)
     try:
         proof = out.with_suffix(".proof.pdf") if args.proof else None
         warnings = convert(str(args.pdf), str(out), first, last, source=args.source,

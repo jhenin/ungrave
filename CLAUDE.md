@@ -32,7 +32,9 @@ project. Output goes through music21. One backend per source program: `encore`, 
   modules only alias `FONT`); opus and emmentaler keep code (`fonts.CODE_PROGRAMS`). `fonts.families()` is the
   one registry (code families + `tables.data_families()`), used by `identify` and `ungrave-glyphs`.
   `fonts.identify(doc)` names the family from the fonts' content alone (no metadata): a font with noteheads
-  made mostly (80%) of a family's symbols; a family named by its font beats content-only ones, and a family
+  made mostly (80%) of a family's symbols, holding a tenth of the most noteheads a font of the PDF holds (a text
+  font's few 'w'/'o' letters had decided once Maestro's 'o' became a harmonic); a family named by its font beats
+  content-only ones, and a family
   beats the one it `extends`. A family not in `FAMILY_BACKENDS` is read by the `generic` backend
   (`src/ungrave/generic.py`, never claims by metadata; `-s generic`). Being phased in (plan: font-first detection; for now it runs
   beside `detect` and agrees with it on every test score).
@@ -65,6 +67,11 @@ project. Output goes through music21. One backend per source program: `encore`, 
   platform's per-user data folder `.../ungrave/fonts`): a file there is merged over the packaged one by `own`
   (`overlay`: user entries win, a character it defines leaves the packaged file's other sections, one-glyph
   symbols replaced, [blank] joined), or is a family alone (`exists`, `data_families` see both, `user_path`).
+  `fonts/userdata.py`: entries and shapes the packaged data holds alike leave the user's files (`tidy_if_changed`,
+  once per change of the packaged data: its fingerprint in `USER/.packaged`; called by `convert`, `cli.main`,
+  `ungrave-glyphs`; never in `convert`'s warnings). An entry counts only as its character's single meaning (a user
+  entry also takes the character out of the packaged file's other sections); an override stays.
+  `scripts/promote_user_data.py` adds a user folder's new entries to the packaged data ("(U)" in the tables).
   Tests set `UNGRAVE_DATA=''`; `$UNGRAVE_TABLES` replaces the packaged folder (`DATA`) in a process (GUI test).
   `ungrave.profile_for` rebuilds a data-family backend's font attributes from the current tables over its
   `PROFILE` (built at import): the GUI surveys in its own process after writing answers. `glyphs.prepare` -> `Session` (survey/diagnosis, `todo()`, `record`/`later`/`name`/
@@ -385,6 +392,8 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
 - Measured tremolos: strokes are short filled parallelograms centred on the stem (a beam, even a partial one,
   starts at its stem): counted as `Note.tremolo`, not beams, written as music21 `Tremolo` marks. A tuplet number
   at a single tremolo chord applies to it (six 16ths of tremolo in a beat: a dotted quarter in a 6:4 tuplet).
+  Strokes drawn as one glyph: table role `[tremolo]` (value: strokes; Maestro `!`/`@`/`æ`, SMuFL U+E220-E224),
+  across the stem between head and tip, or over/under a stemless head; in the wizard's/GUI's role menus.
 - A tuplet number between two staves that matches no notes on its nearest staff goes to the neighbouring staff on
   its side (a low passage of the staff above).
 - Other SMuFL notehead shapes (x, diamond, triangle...: whistled, spoken notes, harmonics) are read by their value
