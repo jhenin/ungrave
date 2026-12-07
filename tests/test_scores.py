@@ -50,6 +50,7 @@ class Base:
     LYRICS = True  # False: the reference was exported without lyrics
     FERMATAS = True  # False: the reference was exported without the printed fermatas
     GROUPS = True  # False: the reference was exported without its staff groups
+    INVISIBLE_DASHES = []  # texts of the reference's text lines printed without their dashes (read as words)
 
     @classmethod
     def setUpClass(cls):
@@ -118,7 +119,10 @@ class Base:
             starts = re.findall(r'(?:<words[^>]*>([^<]*)</words>\s*</direction-type>\s*<direction-type>\s*)?'
                                 r'<dashes type="start"', xml)
             return sorted(starts), xml.count('<dashes type="stop"')
-        self.assertEqual(lines(self.xml), lines(self.ref_xml))
+        ref, stops = lines(self.ref_xml)
+        for t in self.INVISIBLE_DASHES:
+            ref.remove(t)
+        self.assertEqual(lines(self.xml), (ref, stops - len(self.INVISIBLE_DASHES)))
 
     def test_groups(self):
         """Staff groups (brackets...) around the same parts as in the reference."""

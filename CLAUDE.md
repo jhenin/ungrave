@@ -394,6 +394,20 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
   at a single tremolo chord applies to it (six 16ths of tremolo in a beat: a dotted quarter in a 6:4 tuplet).
   Strokes drawn as one glyph: table role `[tremolo]` (value: strokes; Maestro `!`/`@`/`æ`, SMuFL U+E220-E224),
   across the stem between head and tip, or over/under a stemless head; in the wizard's/GUI's role menus.
+  A tuplet number at a tremolo chord is its tremolo's only when it equals the tremolo's notes (a dotted quarter with
+  two strokes: 6) and stands beyond the stem's tip. Two-note (fingered) tremolo: strokes between the stems of two
+  consecutive chords touching neither: each note half its printed value (a 2:1 time modification, as MuseScore
+  exports it), `Note.tremolo2` -> music21 `TremoloSpanner` (`<tremolo type="start"/"stop">`).
+- Tuplet numbers between two staves (learned with an orchestral score): what confirms a number (a bracket, a beam group
+  of n with the number on the beam's side, a tremolo of n notes) is looked for on its own staff and on the neighbour
+  on its side before the looser rules (nearest run of n) on its own staff: a triplet's number under the clarinet had
+  gone to the violins' tremolo chord below it.
+- Arcs, flags and text lines between staves (same score): an arc goes to the staff whose noteheads its tips touch
+  when that one has more of them than the staff nearest its middle (a tie under a low note on ledger lines); a flag
+  outside the staves to the staff of the head at the other end of its stem; a text line in the gap between two
+  systems whose text and line end stand at the x of one of the upper system's to the upper system ("dim." under
+  each staff). A rest at the x of a stemless note means two voices, even at its normal height (a half rest under a
+  whole note). Tests: `INVISIBLE_DASHES` lists a reference's text lines printed without dashes (read as words).
 - A tuplet number between two staves that matches no notes on its nearest staff goes to the neighbouring staff on
   its side (a low passage of the staff above).
 - Other SMuFL notehead shapes (x, diamond, triangle...: whistled, spoken notes, harmonics) are read by their value
@@ -527,7 +541,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   the duration check then reports a part that falls short; written as a hidden `<senza-misura/>`. Opus: `›`
   breve head, OpusSpecial 0xF2 breve rest. Barlines as thin as stems are found when they run exactly from a
   staff's top line to its bottom line with no notehead at either end (a head anywhere across the line's x).
-  The voices' ranges (small notes before the first note) are ignored with the grace/cue notes.
+  The voices' ranges (small notes before the first note) are ignored (small, stemless, before any normal chord).
 - Repeats: a repeat barline is a barline with two dots (the augmentation-dot glyph) in the spaces either side of
   the middle line, before it (end) or after it (start); the dots are removed from the staff's glyphs
   (`sd['repeats']`). Voltas: a horizontal line above the system's top staff with a hook down at its start and
@@ -731,6 +745,25 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   [blank] (the "tr" is read). Not read: ottava lines (U+E510), a rest printed once for two voices, tuplets whose
   number is printed only on the first group.
 
+## Grace notes, cue notes, multi-measure rests (learned with a book of parts and a MuseScore SATB score)
+
+- Small noteheads (under 0.85 of the normal head size) are read like the others (stems, beams, flags), then: in a
+  measure with no normal-size chord they are cue notes (`Note.cue`: in the measure's time; written with
+  `<type size="cue">` and, by `write_musicxml`, `<cue/>` without `<tie>`, as MusicXML wants); else a small chord with
+  a stem just before a normal chord (6 sp, same measure) is a grace chord of it (`Note.graces`). A short slanted
+  stroke across a grace chord's stem (`P['strokes']`, MuseScore 4) is its slash (`Note.slash`, acciaccatura): the
+  references agree (slashed and plain ones). A small clef in a cue passage is an ordinary clef change.
+- Multi-measure rests (`vector.multi_rests`): a thick horizontal bar (0.4-1.5 sp thick, stroked or filled, level) on
+  the middle line, the count above the staff over its middle (time digits of the music font, or a text). Its end
+  strokes, 2 sp tall, had been read as tick barlines (a one-staff system: every staff has them): they leave the
+  barlines. A rest `multi=N` in its measure; `build` makes N measures of it (the first one `multi`), `to_music21`
+  writes `<multiple-rest use-symbols="no">` (music21 `MultiMeasureRest`) on the first.
+- Dynamics side by side (MuseScore's "f mf", the mf 0.5 sp after the f): a run spelling no dynamic is split into the
+  fewest dynamics it is made of (`split_run`).
+- A single part without any label (an instrumental part: its name is in the page header) gets no part name, not
+  "Part 1" (warnings still call it so). A book of parts (a part per page or pages, each from m1) is read as one
+  part, its parts one after the other: not handled as parts.
+
 ## Figured bass (learned with Capella continuo parts)
 
 - Figures (`vector.figured_bass`, in `parse_page` before lyrics and expressions): small upright digits in a text font
@@ -843,9 +876,8 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
   reader's output).
 - Percussion: the instrument of each line of a multi-line percussion staff (drum set) is not named (positions are
   written as display steps). Notehead shapes are read only where the tables give them.
-- All: segno/coda, D.C./D.S., grace notes, ottava lines and chord
-  symbols are not handled. Nor are beams from one staff to the other (cross-staff). MuseScore: voices are read with `layer_voices` like the others, but no MuseScore score with voices has been
-  tested; SMuFL brace glyphs
+- All: segno/coda, D.C./D.S., ottava lines and chord
+  symbols are not handled. Nor are beams from one staff to the other (cross-staff). MuseScore: SMuFL brace glyphs
   join systems but don't make braced parts (no `BRACE_HEIGHT`). Slurs from one staff to another are dropped (warning).
 - Finale: only one score seen (no slurs, tuplets, hairpins or key changes in it). Two stemless notes in
   two voices at one x come out as a chord. A third layer becomes voice 1 or 2. Header texts other than

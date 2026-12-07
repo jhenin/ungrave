@@ -123,9 +123,12 @@ class Note:
         self.beam_rects = []
         self.beam_types = []
         self.grace = False  # a small notehead (grace note, or cue note)
+        self.cue = False  # a cue note (small, in its measure's time: `vector.parse_staff`)
+        self.slash = False  # a grace chord's slash across its stem (acciaccatura)
         self.shape = None  # notehead shape other than the usual one (MusicXML <notehead>: 'x', 'diamond'...)
         self.graces = []  # the grace chords just before this chord (on its first head), in order
         self.tremolo = 0  # strokes of a measured tremolo across its stem
+        self.tremolo2 = None  # a two-note tremolo: ('start' | 'stop', strokes between the two notes' stems)
         self.figures = []  # figured bass (on the chord's first head): [(fraction of the note, figures)]
 
 
@@ -179,7 +182,7 @@ def set_beam_types(chords):
 
 def grace_note(pitches, ch):
     """The music21 grace note (or chord) of the grace chord `ch`, spelled `pitches` [(step, octave, alter,
-    Note)]: its written value, beams as printed, no slash (not read yet)."""
+    Note)]: its written value, beams as printed, its slash (acciaccatura) as printed."""
     from music21 import beam as _beam, chord, note, pitch  # noqa: F401
     if len(pitches) == 1:
         step, octv, alter, _ = pitches[0]
@@ -193,7 +196,7 @@ def grace_note(pitches, ch):
                 pp.accidental = pitch.Accidental(al)
     set_noteheads(n, pitches)
     g = n.getGrace()
-    g.duration.slash = False
+    g.duration.slash = bool(ch[0].slash)
     for typ, direction in ch[0].beam_types:
         g.beams.append(typ, direction)
     return g
@@ -414,6 +417,21 @@ def build(systems_all, log, nparts=4):
                                       page=sd['page'], where=f"p{sd['page']} s{sd['sysno']}",
                                       # where the measure is printed (None for a hidden staff's filler)
                                       box=None if sd.get('filler') else (a, st.top, b, st.yb)))
+                # a multi-measure rest (`multi` measures under one bar): the measures after its first one, each a
+                # measure rest
+                multi = next((o.get('multi') for k, _, o in ev if k == 'r' and o.get('multi')), None)
+                if multi and len(ev) == 1:
+                    m0 = parts[pi][-1]
+                    m0['multi'] = multi
+                    for _ in range(multi - 1):
+                        r = dict(ev[0][2], multi=None)
+                        parts[pi].append(dict(m0, events=[('r', r['x'], r)], time=None, newsys=False, dyn=[], words=[],
+                                              hp_points=[], barstyle=None, bar_fermata=None, repeat_start=False,
+                                              repeat_end=False, multi=None))
+                    m_last = parts[pi][-1]
+                    m_last.update(barstyle=m0['barstyle'], bar_fermata=m0['bar_fermata'], repeat_end=m0['repeat_end'])
+                    if multi > 1:
+                        m0.update(barstyle=None, bar_fermata=None, repeat_end=False)
     return parts
 
 
@@ -682,6 +700,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
         was_hidden = False
         tied = {}
         open_slurs = []
+        open_trem = []  # (the TremoloSpanner of a two-note tremolo started)
         last_dashes, cont_of = None, {}  # the part's last dashed line; continuation -> the line it extends
 
         def apply_slurs(n, chd, p=p, open_slurs=open_slurs, pi=pi):
@@ -817,6 +836,11 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                             n.duration = tuplet_duration(dur, obj['tuplet'])
                         if only_rest and mn not in short:
                             n.fullMeasure = True
+                        if only_rest and (m.get('multi') or 0) > 1:
+                            # (written as printed: one bar for its measures, `<multiple-rest>`)
+                            mmr = spanner.MultiMeasureRest(n, useSymbols=False)
+                            mmr.numRests = m['multi']
+                            p.insert(0, mmr)
                         if obj.get('invisible'):
                             n.style.hideObjectOnPrint = True
                         if obj.get('fermata'):
@@ -840,6 +864,9 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                         if obj[0].tuplet:
                             n.duration = tuplet_duration(dur, obj[0].tuplet)
                         set_noteheads(n, pitches)
+                        if obj[0].cue:
+                            for sub in [n] + list(getattr(n, 'notes', ())):
+                                sub.style.noteSize = 'cue'
                         if (obj[0].clef or m['clef']) in PERCUSSION and obj[0].stem:
                             # (stems as printed: a reader's default for a percussion staff is its drum set's, or
                             # down on a one-line staff, MuseScore; pitched staves are left to the readers' rules)
@@ -890,6 +917,18 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                             tr = expressions.Tremolo()
                             tr.numberOfMarks = min(h.tremolo, 4)
                             n.expressions.append(tr)
+                        if getattr(h, 'tremolo2', None):
+                            role, marks = h.tremolo2
+                            if role == 'start':
+                                ts = expressions.TremoloSpanner(n)
+                                ts.numberOfMarks = min(marks, 4)
+                                p.insert(0, ts)
+                                open_trem[:] = [ts]
+                            elif open_trem:
+                                open_trem.pop().addSpannedElements(n)
+                            # (each note half its printed value: a 2:1 time modification, no bracket)
+                            for t in n.duration.tuplets:
+                                t.bracket, t.tupletActualShow = False, None
                         for typ, direction in h.beam_types:
                             n.beams.append(typ, direction)
                         for v, (t, sy) in sorted(h.lyrics.items()):
@@ -1223,6 +1262,15 @@ def write_musicxml(sc, dst, info, log, page=None):
     # music21 writes spread="0" on a crescendo's start wedge (valid MusicXML), but MuseScore takes it as
     # the hairpin's height and draws a flat line. Without spread, readers use their default opening.
     xml = re.sub(r'(<wedge\b[^>]*?) spread="[^"]*"', r'\1', xml)
+    # cue notes (`<type size="cue">`, music21 writes no `<cue/>`): `<cue/>` first, and no `<tie>` (their ties are
+    # the `<tied>` notations; MusicXML gives cue notes no `<tie>`)
+    def cue(mo):
+        body = mo.group(2)
+        if '<type size="cue"' not in body or '<grace' in body:
+            return mo.group(0)
+        body = re.sub(r'\s*<tie type="[^"]*"\s*/>', '', body)
+        return mo.group(1) + '\n        <cue />' + body + mo.group(3)
+    xml = re.sub(r'(<note\b[^>]*>)(.*?)(</note>)', cue, xml, flags=re.S)
     # an upbeat (measure 0) is not counted in the numbering
     xml = xml.replace('<measure implicit="no" number="0">', '<measure implicit="yes" number="0">')
     # (the second half of a measure split in two by a barline: see to_music21)

@@ -286,7 +286,8 @@ def read_page(page, fnt):
                 elif abs(b.x - a.x) <= 0.01 and 1 < abs(b.y - a.y) < 10:
                     ticks.append((a, b))
                 elif 1 < abs(b.x - a.x) < 12 and 0.3 * abs(b.x - a.x) < abs(b.y - a.y) < 12:
-                    strokes.append((a.x, a.y, b.x, b.y))  # short and steep: a figure's slash (6 slashed)
+                    strokes.append((a.x, a.y, b.x, b.y))  # short and steep: a figure's slash (6 slashed), a grace
+                    # note's (acciaccatura)
             if [it[0] for it in d["items"]] == ['l', 'l', 'l']:
                 # square bracket (Finale sub-group): vertical line with a hook at each end
                 squares.append(d["rect"])
@@ -833,10 +834,25 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             return st0
         hs = [h for h in heads_ if 0 < g.x - h.x < 3 * st0.sp and abs(h.y - g.y) < 0.6 * st0.sp]
         return staff_by_head[id(max(hs, key=lambda h: h.x))] if hs else st0
+    def flag_staff(g):
+        """Staff of a flag outside the staves: that of the head at the other end of the stem ending at it (a flag
+        between two staves may be nearer the other one), else the nearest."""
+        st0 = staff_of(g.y)
+        if st0.dist(g.y) == 0:
+            return st0
+        for x, y0, y1, _ in vl:
+            if abs(x - g.x) < 1 and min(abs(y0 - g.y), abs(y1 - g.y)) < 0.75 * st0.sp:
+                end = y1 if abs(y0 - g.y) < abs(y1 - g.y) else y0
+                hs = [h for h in heads_ if h.x - 1 <= x <= h.bbox[2] + 1 and abs(h.y - end) < 0.6 * st0.sp]
+                if hs:
+                    return staff_by_head[id(hs[0])]
+        return st0
     for g in mus:
         above = [s_ for s_ in staves if s_.yb < g.y]
         if g.c == fnt.DOT:
             by_staff[id(dot_staff(g))].append(g)
+        elif g.c in fnt.FLAGS:
+            by_staff[id(flag_staff(g))].append(g)
         elif g.c in fnt.CLEF8 and above:
             # an octave '8' under a clef belongs to the staff above it, even when nearer the next one
             by_staff[id(max(above, key=lambda s_: s_.yb))].append(g)
@@ -877,6 +893,17 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             ids = {id(v) for v in thin_bars}
             barls += thin_bars
             stems = [v for v in stems if id(v) not in ids]
+    # multi-measure rests (H-bars): before the barlines are used, their end strokes leave them
+    mmrests = multi_rests(staves, hl, barls, beams, mus, texts, sp, fnt)
+    if mmrests:
+        ends = {id(v) for r in mmrests.values() for m in r for v in m['ends']}
+        barls = [v for v in barls if id(v) not in ends]
+        stems = [v for v in stems if id(v) not in ends]
+        gone = {id(g) for r in mmrests.values() for m in r for g in m['digits']}
+        for k in by_staff:
+            by_staff[k] = [g for g in by_staff[k] if id(g) not in gone]
+        bars_ = {id(m['beam']) for r in mmrests.values() for m in r if m['beam'] is not None}
+        beams = [b for b in beams if id(b) not in bars_]
     # three voices at one x, two of them with stems the same way, drawn exactly like a chord (Sibelius
     # draws one stem per voice: two overlapping stems at one x) and a third one with its stem the other
     # way: only two voices are written, so the pair is read as a chord (its stems as one)
@@ -1213,6 +1240,18 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             sdata = parse_staff(st, gs, stems, sys_barls, beams, ssp, staff_hsize(st.sp), where, log, fnt,
                                 align_sp=max(s_.sp for s_ in system) if mixed_sizes else None)
             sdata.update(page=pageno, sysno=si + 1, staff=st, glyphs=gs)
+            # an acciaccatura: a short slanted stroke across a grace chord's stem (MuseScore 4)
+            for ch in sdata['chords']:
+                for gch in ch[0].graces:
+                    s_ = gch[0].stem
+                    if s_ and any(min(x0, x1) < s_[0] < max(x0, x1) and min(s_[1], gch[0].y) - 0.5 * ssp
+                                  <= (y0 + y1) / 2 <= max(s_[1], gch[0].y) + 0.5 * ssp
+                                  for x0, y0, x1, y1 in P.get('strokes', ())):
+                        gch[0].slash = True
+            for m in mmrests.get(id(st), ()):
+                # (a measure rest: it lasts its measure, `multi` measures in all)
+                sdata['rests'].append(dict(x=(m['x0'] + m['x1']) / 2, y=st.center, dur=F(4), glyph='multirest',
+                                           w=m['x1'] - m['x0'], multi=m['n']))
             # (voices are told apart geometrically: rests off their place, stems both ways at one x)
             (fnt.voices or layer_voices)(st, sdata, ssp, log, where)
             if figures.get(id(st)):
@@ -1281,10 +1320,24 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 runs[-1].append(g)
             else:
                 runs.append([g])
+        def split_run(r):
+            # a run spelling no dynamic, made of dynamics side by side ("f mf", the mf 0.5 sp after the f):
+            # the dynamics, the fewest; None if there are none
+            if "".join(fnt.DYN[g.c] for g in r) in VALID_DYNAMICS:
+                return [r]
+            best = None
+            for k in range(1, len(r)):
+                if "".join(fnt.DYN[g.c] for g in r[:k]) in VALID_DYNAMICS:
+                    rest = split_run(r[k:])
+                    if rest and (best is None or 1 + len(rest) < len(best)):
+                        best = [r[:k]] + rest
+            return best
+        pieces = []
         for r in runs:
             r = [g for g in r if g.c in fnt.DYN]  # without parentheses and spaces
-            if not r:
-                continue
+            if r:
+                pieces += split_run(r) or [r]
+        for r in pieces:
             name = "".join(fnt.DYN[g.c] for g in r)
             if name not in VALID_DYNAMICS:
                 log(f"{where}: dynamic {name!r} at x{r[0].x:.0f} not recognised; ignored")
@@ -1300,9 +1353,10 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 (kind, xl, xr, 'above' if y < st.center else 'below'))
         # tuplets: numbers (music-font digit glyphs, or italic text) -> beam group containing them,
         # else the nearest run of n notes/rests
-        def match_number(st, sd, n, nx0, nx1, ny, as_text):
+        def match_number(st, sd, n, nx0, nx1, ny, as_text, strict=False):
             """Give tuplet number n (x nx0-nx1, height ny) the notes it stands for on staff st: True, or
-            'text' (a number set as text that is no tuplet), or False (no notes)."""
+            'text' (a number set as text that is no tuplet), or False (no notes). `strict`: only by what confirms
+            it (a bracket, a beam group of n, a tremolo of n notes)."""
             def free(win):
                 # notes and rests not already in a tuplet: a tuplet never applies twice (a number printed
                 # under a measured tremolo has no notes of its own, and would take its neighbours')
@@ -1332,18 +1386,28 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             for ch in sd['chords']:
                 if ch[0].beam_rects:
                     groups_[id(ch[0].beam_rects[0])].append(ch)
+            def beam_side(chs):
+                # (strict: the number on the beam's side, beyond the stems' tips; a number at the heads may be the
+                # staff's on the other side, over a beam group of n at the same x)
+                return not strict or all((ny - c[0].stem[1]) * c[0].stem[2] > -1.5 * sp for c in chs)
             hit = [chs for chs in groups_.values() if len(chs) == n and not any(c[0].tuplet for c in chs)
-                   and min(c[0].stem[0] for c in chs) - sp <= gx <= max(c[0].stem[0] for c in chs) + sp]
+                   and min(c[0].stem[0] for c in chs) - sp <= gx <= max(c[0].stem[0] for c in chs) + sp
+                   and beam_side(chs)]
             if hit:
                 apply_tuplet(hit[0], n)
                 return True
             # a number at a single chord with tremolo strokes: its notes are the tremolo's (MuseScore writes six
-            # 16ths of tremolo in a beat as a dotted quarter in a 6:4 tuplet)
+            # 16ths of tremolo in a beat as a dotted quarter in a 6:4 tuplet): n of them (a dotted quarter with
+            # two strokes: six 16ths), the number beyond the stem's tip (not at the head: the chord of the staff
+            # below a number of the staff above)
             trem = [ch for ch in sd['chords'] if ch[0].tremolo and not ch[0].tuplet and ch[0].stem
-                    and abs(ch[0].stem[0] - gx) < sp]
+                    and abs(ch[0].stem[0] - gx) < sp and ch[0].dur * 2 ** ch[0].tremolo == n
+                    and (ny - ch[0].stem[1]) * ch[0].stem[2] > -0.5 * sp]
             if len(trem) == 1:
                 apply_tuplet([trem[0]], n)
                 return True
+            if strict:
+                return False
             if as_text:
                 # a beam broken by the lyrics (vocal beaming): n consecutive notes of one value, two of them or more
                 # beamed together, in one measure, the number centred over them (within a space)
@@ -1394,6 +1458,14 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 if as_text and n < 3:
                     sd['unmatched_numbers'].append((nx0, str(n)))
                     continue
+                # what confirms a number (bracket, beam group, tremolo) on its staff or the neighbour on its side
+                # before the nearest notes on its own (a triplet's number under a staff over the next one's chord)
+                ny = num[3]
+                sj = si - 1 if ny < st.top else si + 1 if ny > st.yb else None
+                if match_number(st, sd, *num, strict=True) is True or (
+                        sj is not None and 0 <= sj < len(system)
+                        and match_number(system[sj], sysdata[sj], *num, strict=True) is True):
+                    continue
                 got = match_number(st, sd, *num)
                 if got == 'text':
                     sd['unmatched_numbers'].append((nx0, str(n)))  # text, not a tuplet
@@ -1423,7 +1495,9 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         for sd in sysdata:
             sd['words'] = list(sd.get('unmatched_numbers', []))
         # a text line right under another one of its style, starting at its x, continues it (one text of two lines)
-        for t in sorted((t for t in texts if t['kind'] is None and staff_of(t['y']) in system), key=lambda t: -t['y']):
+        def text_staff(t):
+            return t.get('system_staff') or staff_of(t['y'])
+        for t in sorted((t for t in texts if t['kind'] is None and text_staff(t) in system), key=lambda t: -t['y']):
             up = [u_ for u_ in texts if u_['kind'] is None and u_ is not t and abs(u_['x0'] - t['x0']) < 1
                   and u_['font'] == t['font'] and u_['size'] == t['size'] and 0 < t['y'] - u_['y'] <= 1.5 * t['size']]
             if up:
@@ -1431,7 +1505,7 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 u_['text'] = u_['text'].rstrip() + '\n' + t['text'].strip()
                 t['kind'] = 'used'
         for t in texts:
-            if t['kind'] not in (None, 'tempo') or staff_of(t['y']) not in system:
+            if t['kind'] not in (None, 'tempo') or text_staff(t) not in system:
                 continue
             if fnt.dyn_above_bias or DYNAMIC_TEXT.match(t['text'].strip()):
                 # placed like dynamics: a gradual dynamic written as a word, or any text with the program's
@@ -1478,6 +1552,21 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             sd['label'] = " ".join(t['text'].strip() for t in sorted(labels.get(id(lst), []), key=lambda t: t['y']))
         return sysdata
 
+    # a text line in the gap between two systems whose text and line end stand at the x of one of the upper
+    # system's ("dim." under each staff of an ensemble's system: the last one nearer the next system) is the upper
+    # system's
+    def text_line(t):
+        ln = [d for d in P['dashed'] if abs(d[2] - t['y']) < sp and -0.5 < d[0] - t['x1'] < 2 * sp]
+        return min(ln, key=lambda d: d[0]) if ln else None
+    for upper, lower in zip(systems, systems[1:]):
+        for t in texts:
+            if t['kind'] is not None or not upper[-1].yb < t['y'] < lower[0].top or staff_of(t['y']) not in lower:
+                continue
+            d = text_line(t)
+            if d and any(u is not t and u['kind'] is None and u['text'].strip() == t['text'].strip()
+                         and abs(u['x0'] - t['x0']) < 1 and staff_of(u['y']) in upper
+                         and text_line(u) and abs(text_line(u)[1] - d[1]) < 1 for u in texts):
+                t['system_staff'] = upper[-1]
     out, groups = [], []
     for si, system in enumerate(systems):
         msgs = []
@@ -1592,6 +1681,41 @@ def apply_tuplet_items(items, n):
         if it[1] == 'r':
             it[2]['dur'] *= F(normal, n)
             it[2]['tuplet'] = (n, normal)
+
+
+def multi_rests(staves, hl, barls, beams, mus, texts, sp, fnt):
+    """Multi-measure rests: a thick horizontal bar (H-bar, 0.4 to 1.5 spaces thick, longer than 3) on a staff's
+    middle line, usually closed by a short vertical stroke at each end (2 spaces tall, centred on the middle line:
+    not barlines), with the number of measures above the staff over its middle (time-signature digits of the music
+    font, or a text). {id(staff): [dict(x0, x1, n, ends, digits, beam)]}; the number's text spans become 'used'."""
+    out = {}
+    # (a filled bar is level: its thickness at both ends is its box's height; a slanted beam's box is taller)
+    cands = [(a, b, y, w, None) for a, b, y, w in hl] + \
+        [(r.x0, r.x1, (r.y0 + r.y1) / 2, r.height, r) for r in beams
+         if abs(r.thickness_at(r.x0 + 0.5) - r.height) < 0.1 and abs(r.thickness_at(r.x1 - 0.5) - r.height) < 0.1]
+    for st in staves:
+        s = st.sp
+        for a, b, y, w, beam in cands:
+            if not (0.4 * s <= w <= 1.5 * s and b - a > 3 * s and abs(y - st.center) < 0.3 * s
+                    and st.x0 < a and b <= st.x1 + 0.5):
+                continue
+            # the number: digits centred over the bar, above the staff (within 4 spaces)
+            mid = (a + b) / 2
+            digits = sorted((g for g in mus if g.c in fnt.TIME_DIGITS and st.top - 4 * s < g.y < st.top + 0.5 * s
+                             and abs(g.x - mid) < 3 * s), key=lambda g: g.x)
+            n = int(''.join(str(fnt.TIME_DIGITS[g.c]) for g in digits)) if digits else None
+            if n is None:
+                ts = [t for t in texts if t['text'].strip().isdigit() and st.top - 4 * s < t['y'] < st.top + 0.5 * s
+                      and abs((t['x0'] + t['x1']) / 2 - mid) < 2 * s]
+                if ts:
+                    n = int(ts[0]['text'].strip())
+                    ts[0]['kind'] = 'used'
+            if not n:
+                continue
+            ends = [v for v in barls if (abs(v[0] - a) < 1 or abs(v[0] - b) < 1) and v[2] - v[1] < 3.5 * s
+                    and abs((v[1] + v[2]) / 2 - st.center) < 0.5 * s]
+            out.setdefault(id(st), []).append(dict(x0=a, x1=b, n=n, ends=ends, digits=digits, beam=beam))
+    return out
 
 
 def staff_barlines(st, barls, sp):
@@ -2063,10 +2187,37 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
             dur = common.BASE_DUR[ch[0].kind] / (2 ** nbeam) * (2 - F(1, 2 ** dots))
             for h in ch:
                 h.beams, h.dur, h.beam_rects = nbeam, dur, rects
+    # a two-note (fingered) tremolo: strokes between the stems of two consecutive chords, touching neither; each
+    # note lasts half its printed value (MuseScore writes a 2:1 time modification)
+    used = {id(r) for ch in chords for r in ch[0].beam_rects}
+    order = sorted(chords, key=lambda ch: ch[0].x)
+    for c1, c2 in zip(order, order[1:]):
+        a, b = c1[0], c2[0]
+        if not (a.stem and b.stem) or a.beam_rects or b.beam_rects or a.tuplet or b.tuplet or a.tremolo or b.tremolo:
+            continue
+        s1, s2 = a.stem[0], b.stem[0]
+        ys = sorted([a.stem[1], b.stem[1]] + [h.y for h in c1 + c2])
+        strokes = [r for r in beams if id(r) not in used and s1 + 0.2 * sp < r.x0 and r.x1 < s2 - 0.2 * sp
+                   and r.x0 - s1 < 2 * sp and s2 - r.x1 < 2 * sp and r.x1 - r.x0 > sp
+                   and ys[0] <= (r.y0 + r.y1) / 2 <= ys[-1]]
+        if strokes:
+            for ch in (c1, c2):
+                for h in ch:
+                    h.dur, h.tuplet = h.dur / 2, (2, 1)
+            a.tremolo2, b.tremolo2 = ('start', len(strokes)), ('stop', len(strokes))
     set_beam_types(chords)
+    # cue notes: small chords in a measure without any normal-size chord (an instrumental part's cue of another
+    # part over its rests): read as notes of their measure (`Note.cue`), in its time
+    def measure_of(x):
+        return sum(1 for b in bars if b < x - 1)
+    normal = {measure_of(ch[0].x) for ch in chords if not ch[0].grace}
+    for ch in chords:
+        if ch[0].grace and measure_of(ch[0].x) not in normal:
+            for h in ch:
+                h.grace, h.cue = False, True
     # grace notes: small chords with a stem, just before a normal-size chord of the same measure (within
-    # 6 sp): they go with it (`Note.graces`), outside the measure's time. Other small notes (cue notes; the
-    # voices' ranges of an early-music edition, stemless) are not read.
+    # 6 sp): they go with it (`Note.graces`), outside the measure's time. Other small notes (the voices' ranges of
+    # an early-music edition, stemless) are not read.
     graces = [ch for ch in chords if ch[0].grace]
     chords = [ch for ch in chords if not ch[0].grace]
     for ch in graces:
@@ -2163,6 +2314,13 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
     for a in arcs:
         ym = (a.ya + a.yb) / 2
         st = min(system, key=lambda s: s.dist(ym))
+        # (an arc off its staff, a tie under a low note on ledger lines, may be nearer the next staff: it is the
+        # staff's whose noteheads its tips touch, when that one's are more than the nearest staff's)
+        def touched(s):
+            hs = [h for d in sysdata if d['staff'] is s for ch in d['chords'] for h in ch]
+            return sum(any(abs(x - (h.x + h.w / 2)) < 1.5 * sp and abs(y - h.y) < 1.5 * sp for h in hs)
+                       for x, y in ((a.xa, a.ya), (a.xb, a.yb)))
+        st = max(system, key=lambda s: (touched(s), s is st))
         sd = next(d for d in sysdata if d['staff'] is st)
         # (grace chords too: an arc may start or end on one; never a tie, see below)
         chords = sd['chords'] + [g for ch in sd['chords'] for g in ch[0].graces]
@@ -2937,6 +3095,9 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     info = read_header(header or [], doc[0].rect.width)
     sc = to_music21(parts, info.get('title', ''), logs.append, names=names, abbrevs=abbrevs, slurs=True,
                     braces=braces, groups=groups)
+    if len(names) == 1 and not any(sd['label'] for sy in allsys for sd in sy):
+        # (a single part without a label, an instrumental part: no name, not "Part 1"; warnings still name it so)
+        sc.parts[0].partName = sc.parts[0].partAbbreviation = None
     logs.geometry = common.geometry(allsys, parts, names)
     # the self-assessment of each system (see assess_system): not warnings, a side channel
     logs.assessment = [(f"p{sy[0]['page']} s{sy[0]['sysno']}", sy[0]['assessment']) for sy in allsys
@@ -2988,9 +3149,10 @@ def layer_voices(st, sd, sp, log, where):
             or any(abs(b[0].x - ch[0].x) < 0.5 * sp for b in bare for ch in ups + downs) \
             or any(abs(c1[0].x - c2[0].x) < 0.5 * sp and c1[0].dur != c2[0].dur
                    for i, c1 in enumerate(chs) for c2 in chs[i + 1:]) \
-            or bool(unisons)
-        # (the last: two chords of different values at one x, their stems the same way: one voice has one chord
-        # at a time)
+            or bool(unisons) \
+            or any(abs(r['x'] - ch[0].x) < 0.5 * sp for r in rs for ch in bare)
+        # (two chords of different values at one x, their stems the same way: one voice has one chord at a time; a
+        # rest at the x of a stemless note, at its normal height too: a half rest under a whole note)
         if not two:
             continue
         strong = set()  # chords whose voice comes from another chord at the same x

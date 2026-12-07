@@ -142,16 +142,18 @@ for a development install.)
   from beams, flags and tuplet numbers; beaming is written as printed; other notehead shapes (x, diamond,
   triangle, slash...: percussion, spoken, whistled notes, harmonics) by their value, written with their shape
 - Percussion: one-line staves, unpitched notes
-- Measured tremolos (strokes across a stem)
+- Grace notes (with their slash, when it is drawn as a stroke) and cue notes; multi-measure rests
+- Measured tremolos: strokes across a stem (drawn as lines or as one symbol), and two-note tremolos (strokes
+  between the stems of two notes)
 - Notes drawn as one symbol, head and stem together (Capella 3's font)
-- Several voices on a staff (Finale layers, Sibelius and Capella voices), including voices that
-  enter or leave mid-measure
+- Several voices on a staff (Finale layers, Sibelius, Capella and MuseScore voices, crossed voices and unisons),
+  including voices that enter or leave mid-measure
 - Ties (per note within chords, across system breaks, between voices) and slurs
 - Lyrics with hyphenation and several verses
 - Dynamics, hairpins, articulations (accent, staccato, staccatissimo, tenuto, marcato, and several drawn as one
   symbol), ornaments
-  (trills, mordents, turns), fermatas (over notes, rests or barlines), breath marks, with their placement above or
-  below the staff
+  (trills, mordents, turns), string marks (up and down bow, harmonics), arpeggios, fermatas (over notes, rests or
+  barlines), breath marks, with their placement above or below the staff
 - Text expressions, dashed text lines ("rit. - - -"), rehearsal marks, metronome marks
 - Title, subtitle, composer, lyricist and arranger from the page-1 header
 - Repeat barlines and first/second endings (voltas)
@@ -166,9 +168,10 @@ for a development install.)
 
 ## Current limits
 
-- Not handled: segno and coda, D.C./D.S., grace and cue
-  notes, ottava lines, chord symbols, multi-measure rests, lyric extender lines, measures split across a line
-  break. Figured bass: figures above the staff, accidentals typed as text (# b) and continuation lines are not read.
+- Not handled: segno and coda, D.C./D.S., ottava lines, chord symbols, lyric extender lines, measures split
+  across a line break, beams from one staff to the other (cross-staff). Figured bass: figures above the staff,
+  accidentals typed as text (# b) and continuation lines are not read.
+- A PDF holding several instrumental parts one after the other (a book of parts) comes out as one long part.
 - Slurs from one staff to another are dropped (with a warning).
 - Tempo values that aren't printed (playback tempo) can't be recovered. Nor can lyric hyphens that the
   program left out for lack of room (MuseScore 4 does): such syllables come out as separate words.
@@ -180,7 +183,7 @@ for a development install.)
 - Each source program has been tested on a few scores. Symbols and layouts those scores don't
   use may be misread: watch the warnings.
 - Encore: tested on three scores, none with a reference file.
-- MuseScore: several voices on a staff are untested, and braces don't make braced (piano) parts yet.
+- MuseScore: brace symbols don't make braced (piano) parts yet.
 - Finale: two stemless notes in two voices at one place come out as a chord; a third layer becomes
   voice 1 or 2.
 - LilyPond: tested on a few editions (versions 2.12 to 2.18). Musica ficta is written as an

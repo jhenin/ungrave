@@ -874,6 +874,21 @@ class TestVectorRules(unittest.TestCase):
         self.assertFalse([w for w in warnings if not w.startswith("header:")])
         self.assertEqual(re.findall(r"<tremolo[^>]*>(\d)<", xml), ["2"] * 6)
 
+    @unittest.skipUnless(private_rule("cue_notes"), "private score not present")
+    def test_cue_notes(self):
+        # an instrumental part's cue notes (small notes in a measure without normal-size ones: in its time), its
+        # multi-measure rests (an H-bar with the count above, its end strokes no barlines), two dynamics side by
+        # side ("f mf", 0.5 sp apart); a single part without a label has no name
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("cue_notes")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertFalse([w for w in warnings if not w.startswith("header:")])
+        self.assertEqual(xml.count("<cue />"), 41)
+        self.assertEqual(re.findall(r"<multiple-rest[^>]*>(\d+)<", xml), ["12", "3", "9", "6", "2"])
+        self.assertEqual(len(re.findall(r"<measure ", xml)), 160)  # (four parts of 40)
+        self.assertIn("<part-name />", xml)
+
     @unittest.skipUnless(private_rule("encore_glyph_lines"), "private score not present")
     def test_encore_glyph_lines(self):
         # Encore draws staves, stems, barlines with glyphs, read as lines from their ink; ties stroked in halves;

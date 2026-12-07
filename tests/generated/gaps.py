@@ -4,7 +4,7 @@ notation programs `generate.py` runs to engrave.
     python tests/generated/gaps.py OUT.musicxml
 
 Two parts: a voice (treble) and a bass part (bass clef, then bass 8 and treble 8va), 4/4 then 6/8. What it holds,
-measure by measure, is listed in BARS below. Pedal, segno/coda and grace notes are in it although ungrave doesn't read
+measure by measure, is listed in BARS below. Pedal and segno/coda are in it although ungrave doesn't read
 them yet (their glyphs are expected as unknown-glyph warnings).
 """
 import sys
