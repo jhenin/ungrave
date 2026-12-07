@@ -209,10 +209,7 @@ class TestWerrecore(Base, unittest.TestCase):
              # ties printed off the end of a system, missing in the reference
              + [(1, m) for m in (6, 7, 37, 38, 56, 57, 69, 70)]
              # musica ficta: the reference keeps the written pitch (the accidental as words); read as altering it
-             + [(2, 60), (3, 77)])
-    # musica ficta over a note left unattached (TODO)
-    KNOWN_WARNINGS = (r"p3 s4: accidental at x433 not attached to a note",
-                      r"p4 s1: accidental at x424 not attached to a note")
+             + [(1, 74), (1, 80), (2, 60), (3, 77)])
 
 
 VICTORIA = HERE / "Victoria.pdf"

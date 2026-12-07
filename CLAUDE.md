@@ -261,11 +261,11 @@ another engraving of the same piece when there is one.
   warning: m33 onsets (the Alto's eighths printed at the x of the Bajo's second half note).
 
 - `WerrecoreOCruxTutti` (LilyPond 2.23 + Ghostscript; reference exported by Finale 27.4): 4 voices, 6 pages, 157
-  measures in two sections, each opening with the voices' ranges (ambitus). 14/628 `KNOWN`: the second section's
+  measures in two sections, each opening with the voices' ranges (ambitus). 16/628 `KNOWN`: the second section's
   ranges as a quarter chord in the reference (m89), ties printed off a system end missing there (Contratenor), music
-  ficta written there as words over the unaltered pitch (Tenor m60, Bassus m77). Its lyrics were added to the PDF by
+  ficta written there as words over the unaltered pitch (Contratenor m74/m80, Tenor m60, Bassus m77). Its lyrics were added to the PDF by
   hand with another tool, and the reference has none (`LYRICS`, `GROUPS = False`: it lost the bracket too).
-  Expected warnings: 2 ficta accidentals not attached to a note (p3 s4, p4 s1).
+  No warnings but the header.
 
 - `IMSLP19716-PMLP46230-O_Magnum_Mysterium` (LilyPond 2.18 + Ghostscript, IMSLP): SATB, 3 pages, 74
   measures. **No independent reference**: the `.mxl` is ungrave's own output, checked by eye against the
@@ -814,8 +814,8 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
 - The ambitus is two heads joined by a thin line at the same x on every staff: no barline between the staff start
   and the clef after an ambitus (`ambitus_clef`; the line had made an empty first measure, and, as the thinnest
   barline, every real barline heavy). Two lines of one bracket (a thick one and a thin one beside it) are one group.
-- Musica ficta: an accidental centred above a note (higher than the chord's top head) is that note's only
-  (`Note.ficta`: not carried through the measure). Written as an ordinary `<accidental>` (music21 doesn't
+- Musica ficta: an accidental centred above a note (higher than the chord's top head, its origin over 1 sp above the
+  head's centre: 1.48 sp over a half note with its stem up) is that note's only (`Note.ficta`: not carried through the measure). Written as an ordinary `<accidental>` (music21 doesn't
   write `<accidental-mark>`).
 - Ligature brackets (square brackets over notes) are not read.
 - A staff may be left blank (no rest) in a system's last measure while the others play: `build` keeps that

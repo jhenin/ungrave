@@ -2005,9 +2005,10 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
                 h.acc_x = g.x
         else:
             # musica ficta: an accidental centred above a note (higher than the chord's top head), for
-            # that note only
+            # that note only. Its origin over 1 sp above the head's centre (LilyPond: 1.48 sp over a half note with its
+            # stem up, 2.5-6.7 sp elsewhere; an accidental of the note itself stands left of it, at its height)
             gx = (g.bbox[0] + g.bbox[2]) / 2
-            above = [h for h in heads if h.g.bbox[0] - 0.3 * sp < gx < h.g.bbox[2] + 0.3 * sp and g.y < h.y - 1.5 * sp
+            above = [h for h in heads if h.g.bbox[0] - 0.3 * sp < gx < h.g.bbox[2] + 0.3 * sp and g.y < h.y - sp
                      and not any(abs(o.x - h.x) < 0.5 * sp and g.y < o.y < h.y for o in heads)]
             if above:
                 h = min(above, key=lambda h: h.y - g.y)
