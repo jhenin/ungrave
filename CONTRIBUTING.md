@@ -20,9 +20,10 @@ converter (installed: `ungrave`, `ungrave-cli`).
 
 ## Releasing
 
-1. Set the new version in `src/ungrave/__init__.py` (`__version__`) and commit.
-2. Tag and push: `git tag vX.Y.Z && git push origin master vX.Y.Z`.
-3. The `build` workflow (`.github/workflows/build.yml`) builds the apps with PyInstaller on Windows, macOS (Apple
+1. Tag and push: `git tag vX.Y.Z && git push origin master vX.Y.Z`. The tag is the version: setuptools-scm writes it
+   to `src/ungrave/_version.py` (not versioned) when the package is built or installed; between tags it is
+   `X.Y.(Z+1).devN+gHASH`. The workflow checks that the apps and the package carry the tag's version.
+2. The `build` workflow (`.github/workflows/build.yml`) builds the apps with PyInstaller on Windows, macOS (Apple
    Silicon and Intel) and Linux, tests each (a conversion with its proof, the window's conversion process, the
    window opening), makes the Windows installer (Inno Setup), the disk images and the AppImage, attaches them to a
    GitHub Release, and publishes the package to PyPI (trusted publishing: environment `pypi`).

@@ -10,7 +10,8 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 HERE = pathlib.Path(SPECPATH)
 ROOT = HERE.parent
-__version__ = re.search(r'__version__ = "(.+?)"', (ROOT / 'src/ungrave/__init__.py').read_text()).group(1)
+from ungrave import __version__  # the git tag's, through setuptools-scm (the installed package)
+RELEASE = re.match(r'\d+(\.\d+)*', __version__).group(0)  # X.Y.Z: macOS wants no ".devN+gHASH"
 
 datas = (collect_data_files('ungrave', includes=['fonts/data/*', 'gui/icon.svg'])
          + collect_data_files('verovio')
@@ -46,9 +47,9 @@ if sys.platform == 'darwin':
         name='ungrave.app',
         icon=icon,
         bundle_identifier='io.github.jhenin.ungrave',
-        version=__version__,
+        version=RELEASE,
         info_plist={
-            'CFBundleShortVersionString': __version__,
+            'CFBundleShortVersionString': RELEASE,
             'NSHighResolutionCapable': True,
             'CFBundleDocumentTypes': [{
                 'CFBundleTypeName': 'PDF document',

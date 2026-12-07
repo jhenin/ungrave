@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77.0"]
+requires = ["setuptools>=77.0", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -52,8 +52,9 @@ ungrave-glyphs = "ungrave.glyphs:main"
 [project.gui-scripts]
 ungrave = "ungrave.gui.app:main"  # the window: `uvx ungrave`
 
-[tool.setuptools.dynamic]
-version = { attr = "ungrave.__version__" }
+# the version is the git tag (vX.Y.Z; between tags X.Y.(Z+1).devN+gHASH), written to src/ungrave/_version.py
+[tool.setuptools_scm]
+version_file = "src/ungrave/_version.py"
 
 [tool.setuptools.packages.find]
 where = ["src"]

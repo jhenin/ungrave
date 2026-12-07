@@ -10,7 +10,10 @@ import pymupdf
 from . import capella, common, encore, finale, fonts, generic, lilypond, musescore, sibelius
 from .common import UnsupportedPDF
 
-__version__ = "0.4.1"
+try:  # written by setuptools-scm from the git tag when the package is built or installed
+    from ._version import __version__
+except ImportError:  # a source tree never installed
+    __version__ = "0+unknown"
 
 BACKENDS = {"encore": encore, "musescore": musescore, "finale": finale, "sibelius": sibelius,
             "capella": capella, "lilypond": lilypond, "generic": generic}

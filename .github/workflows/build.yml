@@ -1,6 +1,7 @@
 # The downloadable apps (Windows installer, macOS disk images, Linux AppImage), built with PyInstaller
 # (packaging/ungrave.spec) and tested; on a version tag (vX.Y.Z) they go to a GitHub Release, and the Python
-# package to PyPI. Run by hand (Actions > build > Run workflow) to try the builds without releasing.
+# package to PyPI; their version is the tag's (setuptools-scm). Run by hand (Actions > build > Run workflow) to
+# try the builds without releasing.
 name: build
 
 on:
@@ -28,6 +29,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0   # the tags: the version is the tag (setuptools-scm)
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -46,6 +49,7 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = macOS ]; then bin=dist/ungrave.app/Contents/MacOS; else bin=dist/ungrave; fi
           "$bin/ungrave-cli" --version
+          if [ "$GITHUB_REF_TYPE" = tag ]; then "$bin/ungrave-cli" --version | grep -qx "ungrave-cli ${GITHUB_REF_NAME#v}"; fi
           # a conversion with its proof (verovio's resources), then the window's conversion process
           "$bin/ungrave-cli" tests/Victoria.pdf -o smoke.musicxml --proof
           test -s smoke.musicxml && test -s smoke.proof.pdf
@@ -102,6 +106,10 @@ jobs:
       id-token: write   # trusted publishing (set up once on pypi.org)
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0   # the tags: the version is the tag (setuptools-scm)
       - uses: astral-sh/setup-uv@v7
       - run: uv build
+      - name: The package has the tag's version
+        run: ls dist/ungrave-${GITHUB_REF_NAME#v}.tar.gz dist/ungrave-${GITHUB_REF_NAME#v}-py3-none-any.whl
       - uses: pypa/gh-action-pypi-publish@release/v1

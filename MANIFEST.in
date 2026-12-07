@@ -1,0 +1,9 @@
+# The source distribution: the package, its tests' code and the standard files. setuptools-scm would add every
+# file git tracks (the test scores, the apps' packaging, the scripts, the download page).
+prune .github
+prune docs
+prune packaging
+prune scripts
+prune tests
+include tests/test_*.py
+exclude .gitignore CLAUDE.md CONTRIBUTING.md uv.lock

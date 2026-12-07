@@ -125,7 +125,8 @@ project. Output goes through music21. One backend per source program: `encore`, 
   out; `ungrave.iss` Inno Setup per-user installer with "Open with" for PDFs; `appimage.sh`; icon from
   `gui/icon.svg`). `.github/workflows/build.yml`: on a `v*` tag (or by hand) builds and smoke-tests the apps on
   Windows, macOS arm64/Intel and Linux (ubuntu-22.04), releases them under unversioned names
-  (`releases/latest/download/ungrave-windows.exe`...), and publishes to PyPI (trusted publishing). `docs/index.html`
+  (`releases/latest/download/ungrave-windows.exe`...), and publishes to PyPI (trusted publishing). The version is the git tag (setuptools-scm -> `_version.py`, not
+  versioned; checked against the tag in the workflow); `MANIFEST.in` keeps the test scores out of the sdist. `docs/index.html`
   is the download page (GitHub Pages from `docs/`; OS detection, first-launch steps for the unsigned apps).
   `ungrave --smoke` opens and closes the window; the macOS file-open event is handled in `gui.app.main`.
 - `src/ungrave/gui/` (`ungrave`, Qt via PySide6-Essentials, a dependency;
