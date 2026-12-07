@@ -127,7 +127,8 @@ project. Output goes through music21. One backend per source program: `encore`, 
   Windows, macOS arm64/Intel and Linux (ubuntu-22.04), releases them under unversioned names
   (`releases/latest/download/ungrave-windows.exe`...), and publishes to PyPI (trusted publishing). The version is the git tag (setuptools-scm -> `_version.py`, not
   versioned; checked against the tag in the workflow); `MANIFEST.in` keeps the test scores out of the sdist. `docs/index.html`
-  is the download page (GitHub Pages from `docs/`; OS detection, first-launch steps for the unsigned apps).
+  is the download page (GitHub Pages from `docs/`; OS detection, first-launch steps for the unsigned apps;
+  screenshots of the window made by `scripts/screenshots.py`, offscreen, from two CPDL test scores).
   `ungrave --smoke` opens and closes the window; the macOS file-open event is handled in `gui.app.main`.
 - `src/ungrave/gui/` (`ungrave`, Qt via PySide6-Essentials, a dependency;
   Tk was dropped: uv's python-build-standalone Tk has no Xft, so its text is not anti-aliased on Linux): `app.py` (settings in `gui.json` beside the
