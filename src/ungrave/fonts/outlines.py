@@ -5,6 +5,7 @@ glyph is read from the embedded font program instead (TrueType `glyf`, CFF chars
 when it is installed), placed with the character's origin and size from `page.get_texttrace()`. Vectors
 only: used by `ungrave-glyphs` (shape hints, the context sheet), never by the conversion.
 """
+import collections
 import io
 import logging
 
@@ -154,7 +155,7 @@ def _traced(doc, page):
         if not cands or sp.get('wmode'):
             continue
         size = sp['size']
-        for _, gid, origin, bbox in sp['chars']:
+        for ucs, gid, origin, bbox in sp['chars']:
             prog = cands[0]
             if len(cands) > 1:
                 w = (bbox[2] - bbox[0]) / size if size else None
@@ -163,7 +164,7 @@ def _traced(doc, page):
                 if not fit or (len(fit) > 1 and any(p.ops(gid) != fit[0].ops(gid) for p in fit[1:])):
                     continue  # (which font's glyph it is can't be told: they draw it differently)
                 prog = fit[0]
-            yield fname, prog, gid, origin, size, sp.get('dir', (1, 0))
+            yield fname, prog, gid, origin, size, sp.get('dir', (1, 0)), ucs
 
 
 def page_outlines(doc, page):
@@ -172,16 +173,35 @@ def page_outlines(doc, page):
     if BasePen is object:
         return {}
     out = {}
-    for fname, prog, gid, (ox, oy), size, (cos, sin) in _traced(doc, page):
-        ops = prog.ops(gid)
-        if ops is None:
-            continue
+    for fname, prog, gid, (ox, oy), size, (cos, sin), _ in _traced(doc, page):
+        o = _placed(prog, gid, ox, oy, size, cos, sin)
+        if o is not None:
+            out[(fname, round(ox, 1), round(oy, 1))] = o
+    return out
 
-        def place(p):
-            # glyph space (y up) -> page space (y down), turned by the text direction
-            gx, gy = p[0] * size, p[1] * size
-            return (ox + gx * cos + gy * sin, oy + gx * sin - gy * cos)
-        out[(fname, round(ox, 1), round(oy, 1))] = Outline([(o[0],) + tuple(place(p) for p in o[1:]) for o in ops])
+
+def _placed(prog, gid, ox, oy, size, cos, sin):
+    ops = prog.ops(gid)
+    if ops is None:
+        return None
+
+    def place(p):
+        # glyph space (y up) -> page space (y down), turned by the text direction
+        gx, gy = p[0] * size, p[1] * size
+        return (ox + gx * cos + gy * sin, oy + gx * sin - gy * cos)
+    return Outline([(o[0],) + tuple(place(p) for p in o[1:]) for o in ops])
+
+
+def char_outlines(doc, page):
+    """{(font name without subset prefix, x, y rounded to 0.1 pt): [(character, Outline)]}: every character drawn
+    at each origin (several glyphs may share one: Encore draws a stem piece at its notehead's origin)."""
+    if BasePen is object:
+        return {}
+    out = collections.defaultdict(list)
+    for fname, prog, gid, (ox, oy), size, (cos, sin), ucs in _traced(doc, page):
+        o = _placed(prog, gid, ox, oy, size, cos, sin)
+        if o is not None:
+            out[(fname, round(ox, 1), round(oy, 1))].append((chr(ucs) if ucs >= 0 else '', o))
     return out
 
 
@@ -192,7 +212,7 @@ def page_glyphs(doc, page):
     if BasePen is object:
         return {}
     return {(fname, round(ox, 1), round(oy, 1)): (prog, gid)
-            for fname, prog, gid, (ox, oy), _, d in _traced(doc, page) if tuple(d) == (1, 0)}
+            for fname, prog, gid, (ox, oy), _, d, _u in _traced(doc, page) if tuple(d) == (1, 0)}
 
 
 def find(outs, font, x, y, tol=0.3):

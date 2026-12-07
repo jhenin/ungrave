@@ -91,6 +91,9 @@ SYMBOLS = {
     'bracket_ends': ('BRACKET_ENDS', 'the hooks at the ends of a bracket (join nothing)'),
     'dyn_extra': ('DYN_EXTRA', 'glyphs that may be part of a dynamic run without naming it'),
     'repeat_dot': ('REPEAT_DOTS', 'the dots of a repeat barline, when not the augmentation dot'),
+    'repeat_dots': ('REPEAT_PAIRS', 'one glyph drawing both dots of a repeat barline'),
+    'line': ('LINE_GLYPHS', 'glyphs drawing straight lines: staff lines, stems, barlines (Encore): read as lines from '
+                            'their ink'),
 }
 TODO_DOC = """
 [todo]: entries written by `ungrave-glyphs --write` or `--wizard`, one per unknown character, for you to complete:
@@ -323,7 +326,7 @@ FONT_KEYS = {
 }
 # profile settings a [font] may give (vector.BASE explains each); lists are read as tuples
 FONT_SETTINGS = ('music_fonts_by_heads', 'TEXT_SYMBOLS', 'TEXT_SYMBOL_MAP', 'TEXT_SYMBOL_FONTS', 'DOT_IN_BOX',
-                 'BRACE_HEIGHT', 'TIME_DIGIT_DY', 'TIME_SYMBOL_DY', 'MET_FONTS')
+                 'BRACE_HEIGHT', 'TIME_DIGIT_DY', 'TIME_SYMBOL_DY', 'MET_FONTS', 'FLAG_AT_HEAD')
 __doc__ += ("\n[font] (optional): the file is a font family of its own, read with no Python module:\n"
             + ''.join(f"- {k}: {d}\n" for k, d in FONT_KEYS.items())
             + f"- and any of {', '.join(FONT_SETTINGS)} (see vector.BASE)\n"

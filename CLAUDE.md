@@ -17,14 +17,14 @@ project. Output goes through music21. One backend per source program: `encore`, 
   assembly from per-staff dicts), beam types, tuplets, lyric DP, hairpins, `fix_ties`, `to_music21`
   (voices, multi-staff parts), `write_musicxml` (credits). Tolerances there are Encore's; functions taking
   `u` scale them (u = staff space/4).
-- `src/ungrave/encore.py`: the Encore backend: reads its glyph-drawn staves, stems and arcs itself;
-  shares staff labels and hidden staves (`vector.assign_parts`/`fill_hidden`/`part_groups`) and `common`.
+- `src/ungrave/encore.py`: the Encore backend, a thin one like the others (`detect`, `PROFILE`, `convert` =
+  `vector.convert`): its glyph-drawn staves, stems and barlines are read as lines from their ink (`LINE_GLYPHS`).
 - `src/ungrave/vector.py`: the reading pipeline for PDFs with vector staff lines, stems and barlines
   and a music font (`read_page` ... `parse_page`/`parse_staff`, arcs, lyrics, labels, hidden staves,
   braces/groups, `layer_voices`, the generic `convert`). Its functions take a font profile `fnt`:
   `vector.BASE` holds the defaults of every attribute (glyph tables, hooks, conventions; see the comments
   there), `vector.profile(base, **changes)` makes one.
-- `src/ungrave/fonts/`: music font families (`maestro`, `opus`, `smufl`, `emmentaler`, `capella`), each a
+- `src/ungrave/fonts/`: music font families (`maestro`, `opus`, `smufl`, `emmentaler`, `capella`, `sonata`), each a
   `FONT` profile holding only what follows from the font (glyph tables, `decode`, metrics, companion fonts).
   A family may be a data file alone (`[font]` section: `names`, `encoding` unicode/symbol/glyph-names,
   `program` whose habits, font settings; `fonts/generic.py`: `family_font`, `font_for`, `profile` = font
@@ -157,7 +157,7 @@ project. Output goes through music21. One backend per source program: `encore`, 
   come from what the reading keeps of the pages with music, all of them (`vector.kept_extent`, per page in
   `parse_page`'s info, joined in `convert`): staves, music glyphs, written texts (`KEPT_TEXTS`), arcs and the
   verticals at the staves; not footers, page numbers, measure numbers, images or a printer's crop and registration
-  marks (they had made zero side margins). Encore: everything drawn on its first page, less what crosses the edge.
+  marks (they had made zero side margins).
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
 - `scripts/inspect_staff.py`: dumps chords (with voices), rests, leftover glyphs and beams for one staff
   (any backend).
@@ -290,46 +290,40 @@ How to work on it:
 The owner checks results in MuseScore Studio (AppImage; not installed as a Flatpak). A file
 in their score folder can be opened there by them.
 
-## Encore backend: how the PDF encodes music (learned the hard way)
+## Encore backend: how the PDF encodes music
 
-Coordinates are PDF points, y grows downward. The development score has a 16pt staff: 4pt between
-lines, 2pt per diatonic step; tolerances fitted to it are written in units of u = staff space / 4.
+Seen: Encore 2012 through RAD PDF, Microsoft Print to PDF and PrimoPDF. Music font with Sonata's byte layout (=
+Maestro's, `fonts/data/sonata.toml`, `extends = "maestro"`), under Encore's name "Anastasia" or as anonymous subsets
+(`CIDFont+F1`, `TT...`): recognised by content (`fonts.identify`: a family named by no font is compared with its parent
+on each one's main font, the one with most noteheads; a text font with one "notehead" letter had tipped the balance).
+Read by `vector` (the old reader of its own, fitted to one score, is gone: its output on that score was matched, apart
+from improvements: 30 more dynamics, slurs, voices).
 
-- Music font: the font holding the `=` glyphs (staff-line segments; glyph origin = bottom staff line).
-  The staff space is the `=` font size / 4, rounded to 1/8 pt (the size is 15.955 for a 16pt staff).
-  Pitch = round((yb - y)/(sp/2)) steps above the bottom line. Bottom line is E4 (treble), E3 (treble-8:
-  a `•` '8' under the clef), or G2 (bass).
-- Systems: consecutive staves joined by `l` barline glyphs in the gap between them. Staff labels (S, C,
-  T, B: text left of the staff) name the parts, through `vector.assign_parts`.
-- Sonata mapping as seen so far:
-  - `œ` black notehead for stems down, `ˆ` black notehead for stems up; `˙` half; `w` whole (untested).
-  - `»` stem segments going down; `«` stem segments going up. Up-stem glyphs share the notehead
-    origin, but the stem itself is about +5.3pt to the right, which is where up-stem beams attach.
-  - Flags: `j`/`J` eighth, `k`/`K` sixteenth (lowercase = stem up); flag origin = notehead origin.
-  - Rests: `Ó` half (also a whole-measure rest in 4/8), `Œ` quarter, `‰` eighth, `≈` 16th, `®` 32nd.
-  - Accidentals: `b`, `n`, `#`. Clefs: `&` treble, `?` bass, `•` = the '8' of an octave clef. `l` is a
-    barline segment (repeated down the whole system), and `[`/`“`/`¬`/`L` form the system bracket.
-    Other glyphs are warned about (`KNOWN` lists the understood ones).
-  - Dynamics: `π` pp, `p`, `F` mf, `f`, `ƒ` ff, `S` sf. Articulations: `>` accent, `_` tenuto,
-    `U` fermata, `,` breath mark.
-  - `£` = tuplet 3, `∞` = tuplet 5. The `,` glyphs next to a tuplet numeral belong to it, not breath marks.
-  - `g` = a wavy-line segment (glissando/fall-off), `”` = final-barline piece.
-- Beams are filled black paths: slanted ones are polygons (`l` items), horizontal ones are plain
-  rects (`re`, height ~2). Lyric extension lines are thinner rects (~1pt) and must not count as beams.
-  Tie bodies are also filled rects, but they coincide with a stroked curve.
-- Ties/slurs: each arc is drawn as two halves, each stroked twice. Merge overlapping or touching
-  pieces, then match the arc to the notes in the nearest staff.
-- Hairpins: two separate stroked line paths sharing an end point (the tip). Like dynamics, a
-  hairpin or dynamic printed between two staves belongs to the staff **below** it.
-- Text: lyrics are size 9–11 text in the band 4–40pt below a staff. Classify them for the whole page
-  *before* treating leftover text as expressions; otherwise bass lyrics get claimed by the next
-  system. Encore sometimes places a syllable 30–50pt off its note, so lyrics are aligned with an
-  order-preserving DP, not by nearest note. Boxed text (e.g. "Misterioso") is an expression.
-  The title, composer (right) and arranger ("Arr.:") come from the page-1 header.
-- Key changes mid-system: free-standing accidentals just after a barline. A key signature after the
-  last barline of a system is a cautionary one; the empty "measure" it creates is skipped.
-- The final barline uses other glyphs (`”` segments down the system: its thick line); the staff end is used as the
-  closing barline, styled 'final' when they are there.
+- Staves, stems, barlines and the system bracket are glyphs ([symbol] `"line"` -> `LINE_GLYPHS`): `=` five staff-line
+  segments (origin on the bottom line), `«`/`»` stem pieces, `l` barline pieces down the system, `”` the final
+  barline's thick line, `[` the bracket. `vector.glyph_lines` reads each one's ink (`outlines.char_outlines`, matched by
+  its decoded character: a notehead may share a stem piece's origin); `bar_contours`: every contour a thin
+  axis-aligned bar, else it stays a glyph. Pieces end to end are one line (`merge_collinear`). The music font is the
+  one drawing most line glyphs (`music_font`: a page of few notes had made the lyrics' font the music font).
+  `find_staves` leaves out of a staff line a short piece of another width (the bracket hook, a 0.12 pt hairline).
+- Up- and down-stem noteheads are different glyphs (`œ` down, `ˆ` up). A flag's origin is its notehead's
+  (`FLAG_AT_HEAD`, [font]); `k`/`K` are 16th flags.
+- Ties/slurs: each arc stroked in two halves, each stroked twice (`STROKED_ARCS`, `vector.stroked_arcs`: copies of one
+  extent and pieces sharing an end point are one arc); a tie's body may be a filled rectangle along it (not a beam).
+  A slur ends a little past its last note; without a continuation on the next system it ends on the last chord it
+  reached (`runs_off`). The 0.12 pt cap of a tie running off the system is no lyric hyphen (`> 0.1 sp`).
+- Dynamics stand on their staff's top line: a dynamic whose origin is inside a staff is that staff's.
+- A `,` beside a tuplet number belongs to it (not a breath mark). `g` is a fall-off's wavy line (articulation
+  `falloff` of the chord before it); a fermata at the end of a line from the chord before goes to that chord.
+- `{` draws both dots of a repeat barline (`[symbol] repeat_dots` -> `REPEAT_PAIRS`; Maestro's 0x7B is something else).
+- PrimoPDF fills beams with a 0.004 grey: fills within 2% of black are black (also Dowland's ties and bracket).
+- A chord's accidentals may stand in several columns: one right before another that is attached, at the height of a
+  head of that chord, is attached too (two naturals a third apart had made a key change; also removed false key
+  changes in the Te Deum).
+- Encore sets close syllables into each other ("Gon"/"Don"): a syllable is dropped as printed over another only
+  inside one more than twice as wide. A text line right under another of its style, at its x, continues it.
+- A letter that is a metronome note (Maestro's `q`) is one only in the music font, in `MET_FONTS`, or as a word of its
+  own in a text with an '=' ("q = 66"): not in "Aquela que...".
 
 ## MuseScore backend: how the PDF encodes music
 
@@ -836,18 +830,14 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
 
 ## Known limits / next steps
 
-- Encore: one voice per staff; only one score seen, so its tolerances (now scaled by u) were fitted to
-  a 16pt staff and its lyric/text rules to that score. Slurs are deliberately not output
-  (`to_music21(slurs=False)`, the development score has none).
+- Encore: three scores seen, none with a reference (checked on the proof, the development score against the old
+  reader's output).
 - Percussion: the instrument of each line of a multi-line percussion staff (drum set) is not named (positions are
   written as display steps). Notehead shapes are read only where the tables give them.
 - All: segno/coda, D.C./D.S., grace notes, ottava lines and chord
   symbols are not handled. Nor are beams from one staff to the other (cross-staff). MuseScore: voices are read with `layer_voices` like the others, but no MuseScore score with voices has been
   tested; SMuFL brace glyphs
   join systems but don't make braced parts (no `BRACE_HEIGHT`). Slurs from one staff to another are dropped (warning).
-- Encore could join `vector` further with hooks for finding staves and stems (it draws them as glyphs),
-  gaining the shared lyrics, voices and arc matching; it has no reference file, so each step must keep
-  its output unchanged.
 - Finale: only one score seen (no slurs, tuplets, hairpins or key changes in it). Two stemless notes in
   two voices at one x come out as a chord. A third layer becomes voice 1 or 2. Header texts other than
   title/subtitle/composer/lyricist/arranger (movement title, part name, footer) are not written.

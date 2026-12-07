@@ -37,6 +37,10 @@ BASE = types.SimpleNamespace(
     NOTES={},            # notes drawn as one glyph: char -> (head, 'up' | 'down'), read as a notehead and a stem
     BRACE_GLYPHS='',     # brace/bracket glyphs joining the staves of a system
     REPEAT_DOTS='',      # dots of a repeat barline, when not the augmentation dot (SMuFL repeatDot)
+    FLAG_AT_HEAD=False,  # a flag glyph's origin is its note's head, not the stem's tip (Encore's font)
+    STROKED_ARCS=False,  # ties and slurs are stroked curves, drawn in pieces (Encore: two halves, each stroked twice)
+    REPEAT_PAIRS='',     # one glyph drawing both dots of a repeat barline (Encore's '{')
+    LINE_GLYPHS='',      # glyphs drawing straight lines (Encore's staves, stems, barlines): their ink is read as lines
     HEAD_SHAPES={},      # notehead char -> its shape when not the usual one (MusicXML <notehead>: 'x', 'diamond'...)
     BRACKET_ENDS='',     # the hooks at the ends of a bracket: known glyphs, joining nothing (their box may be a
                          # line-height text box reaching the next system)
@@ -113,6 +117,50 @@ class Arc:
         a, b = min(pts, key=lambda p: p.x), max(pts, key=lambda p: p.x)
         self.xa, self.ya, self.xb, self.yb = a.x, a.y, b.x, b.y
         self.rect = d["rect"]
+
+    @classmethod
+    def of_pieces(cls, pieces):
+        """An arc stroked in pieces (`stroked_arcs`): its tips are the outermost ends of its pieces."""
+        self = cls.__new__(cls)
+        pts = [p for d in pieces for it in d["items"] for p in (it[1], it[-1]) if hasattr(p, 'x')]
+        a, b = min(pts, key=lambda p: p.x), max(pts, key=lambda p: p.x)
+        self.xa, self.ya, self.xb, self.yb = a.x, a.y, b.x, b.y
+        self.rect = pymupdf.Rect(pieces[0]["rect"])
+        self.pieces = [pymupdf.Rect(d["rect"]) for d in pieces]
+        for d in pieces[1:]:
+            self.rect |= d["rect"]
+        return self
+
+
+def stroked_arcs(draws):
+    """Ties and slurs drawn as stroked curves in pieces (Encore: each arc in two halves meeting end to end, each
+    stroked twice, the copy a little higher): pieces with the same extent (copies) or sharing an end point are one
+    arc. Returns [Arc]."""
+    def ends(d):
+        its = [it for it in d["items"] if it[0] in ('c', 'l')]
+        return (its[0][1], its[-1][-1]) if its else ()
+    pieces = [d for d in draws if d["type"] == 's' and any(it[0] == 'c' for it in d["items"])
+              and (d.get("dashes") or "[] 0").strip().startswith("[]")]
+    parent = list(range(len(pieces)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for i, a in enumerate(pieces):
+        ra, ea = a["rect"], ends(a)
+        for j in range(i + 1, len(pieces)):
+            b = pieces[j]
+            rb, eb = b["rect"], ends(b)
+            copy = abs(ra.x0 - rb.x0) < 0.5 and abs(ra.x1 - rb.x1) < 0.5 and ra.y0 < rb.y1 + 0.5 and rb.y0 < ra.y1 + 0.5
+            joint = any(abs(p.x - q.x) < 0.5 and abs(p.y - q.y) < 1.0 for p in ea for q in eb)
+            if copy or joint:
+                parent[root(i)] = root(j)
+    groups = collections.defaultdict(list)
+    for i, d in enumerate(pieces):
+        groups[root(i)].append(d)
+    return [Arc.of_pieces(g) for g in groups.values()]
 
 
 def left_shapes(arcs, system, sp):
@@ -209,7 +257,14 @@ def read_page(page, fnt):
                         texts.append(dict(s, text=''.join(c[0] for c in part), x0=part[0][1], x1=part[-1][2],
                                           chars=part))
             texts.append(dict(font=g.font, size=round(g.size, 1), text=g.c, x0=g.bbox[0], x1=g.bbox[2], y=g.y,
-                              flags=0, chars=[(g.c, g.x, g.bbox[2])]))
+                              flags=0, chars=[(g.c, g.x, g.bbox[2])], music=True))
+    # glyphs drawing straight lines (Encore: staff lines, stems, barlines): their ink, as lines
+    ghl, gvl = [], []
+    if fnt.LINE_GLYPHS:
+        lg = [g for g in mus if g.c and g.c in fnt.LINE_GLYPHS]
+        made = glyph_lines(page, lg, fnt)
+        mus = [g for g in mus if id(g) not in made[0]]
+        ghl, gvl = made[1], made[2]
     hl, vl, beams, arcs, boxes, hooks, dashed, squares = [], [], [], [], [], [], [], []
     slant = []  # slanted hairlines: pieces of a beam drawn as a bundle (see hairline_beams)
     flat, ticks = [], []  # horizontal lines and short vertical ones drawn alone: bracket halves and hooks
@@ -251,7 +306,8 @@ def read_page(page, fnt):
                         slant.append((a.x, a.y, b.x, b.y, d["width"] or 0))
                 elif it[0] in ('re', 'qu'):
                     boxes.append(d["rect"])
-        elif 'f' in d["type"] and d.get("fill") == (0.0, 0.0, 0.0):
+        # (black, or within 2% of it: PrimoPDF fills Encore's beams with 0.004 grey)
+        elif 'f' in d["type"] and d.get("fill") and len(d["fill"]) == 3 and max(d["fill"]) < 0.02:
             r = d["rect"]
             if kinds == {'re'} and len(d["items"]) == 1 and (
                     (min(r.width, r.height) < 0.8 and max(r.width, r.height) > 4 * min(r.width, r.height))
@@ -302,9 +358,18 @@ def read_page(page, fnt):
         if any(abs(t[0].x - e.x) < 0.5 and min(abs(t[0].y - e.y), abs(t[1].y - e.y)) < 0.5
                for t in ticks for e in (a, b)):
             hooks.append(r)
+    if fnt.STROKED_ARCS:
+        sa = stroked_arcs(page.get_drawings())
+        arcs += sa
+        # (a tie's body may be filled too, a rectangle along a stroked piece, end to end: not a beam)
+        beams = [b for b in beams if not any(abs(r.x0 - b.x0) < 1 and abs(r.x1 - b.x1) < 1
+                                             and r.y0 - 1 <= b.y0 and b.y1 <= r.y1 + 1 for a in sa for r in a.pieces)]
     hb, hl = hairline_beams(hl, slant)
     beams = merge_beam_pieces(beams + hb)
     hl, vl = merge_hairlines(hl), [(x, y0, y1, w) for y0, y1, x, w in merge_hairlines([(y0, y1, x, w) for x, y0, y1, w in vl])]
+    if ghl or gvl:
+        hl += merge_collinear(ghl)
+        vl += [(x, y0, y1, w) for y0, y1, x, w in merge_collinear([(y0, y1, x, w) for x, y0, y1, w in gvl])]
     return dict(mus=mus, glyphs=glyphs, musfonts=musfonts, texts=texts, hl=hl, vl=vl, beams=beams, arcs=arcs, boxes=boxes, hooks=hooks, dashed=dashed, squares=squares, strokes=strokes,
                 width=page.rect.width, height=page.rect.height)
 
@@ -369,6 +434,65 @@ def hairline_beams(hl, slant):
         [(s_[0], s_[2], s_[1], s_[4]) for s_ in segs if s_[1] == s_[3] and id(s_) not in used]
 
 
+def bar_contours(ops):
+    """The contours of a glyph's outline (page coordinates) that are thin axis-aligned bars: [(x0, y0, x1, y1)], or
+    None when any contour is something else (a glyph drawing more than lines)."""
+    from .fonts.shapes import _contours
+    out = []
+    for poly in _contours(ops):
+        xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+        x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+        thin, long_ = sorted((x1 - x0, y1 - y0))
+        tol = 0.02 * long_ + 0.02
+        # (every point on the box's outline: a rectangle; at least 4 times as long as thick)
+        if long_ < 4 * max(thin, 0.01) or not all(min(abs(x - x0), abs(x - x1), abs(y - y0), abs(y - y1)) < tol
+                                                  for x, y in poly):
+            return None
+        out.append((x0, y0, x1, y1))
+    return out or None
+
+
+def glyph_lines(page, glyphs, fnt):
+    """Lines drawn by glyphs (`LINE_GLYPHS`: Encore's staff lines, stems, barlines), from their ink (the embedded font
+    program, `fonts.outlines`): (ids of the glyphs read as lines, horizontal lines [(x0, x1, y, width)], vertical
+    lines [(x, y0, y1, width)]). A glyph whose ink isn't thin bars only, or can't be read, stays a glyph."""
+    if not glyphs:
+        return set(), [], []
+    from .fonts import outlines
+    outs = outlines.char_outlines(page.parent, page)
+    done, hl, vl = set(), [], []
+    for g in glyphs:
+        # (the character's own outline: another glyph may share its origin, a notehead its stem piece's)
+        name = g.font.split('+')[-1]
+        o = next((o for dx in (-0.1, 0, 0.1) for dy in (-0.1, 0, 0.1)
+                  for c, o in outs.get((name, round(g.x + dx, 1), round(g.y + dy, 1)), [])
+                  if (fnt.decode(c, g.font) if fnt.decode else c) == g.c), None)
+        bars = bar_contours(o.ops) if o is not None and o.bbox else None
+        if not bars:
+            continue
+        done.add(id(g))
+        for x0, y0, x1, y1 in bars:
+            if x1 - x0 > y1 - y0:
+                hl.append((x0, x1, (y0 + y1) / 2, y1 - y0))
+            else:
+                vl.append(((x0 + x1) / 2, y0, y1, x1 - x0))
+    return done, hl, vl
+
+
+def merge_collinear(lines):
+    """Lines (a0, a1, c, width) drawn in pieces end to end (glyphs: Encore's staff segments, stacked stem pieces,
+    barline pieces down a system): pieces on one line (c within 0.05 pt), of one width (within 0.05 pt), touching or
+    overlapping (within 0.1 pt) are one line."""
+    out = []
+    for l in sorted(lines, key=lambda l: (round(l[2], 1), l[0])):
+        m = out[-1] if out else None
+        if m and abs(m[2] - l[2]) < 0.05 and abs(m[3] - l[3]) < 0.05 and l[0] <= m[1] + 0.1:
+            out[-1] = (m[0], max(m[1], l[1]), m[2], m[3])
+        else:
+            out.append(l)
+    return out
+
+
 def merge_hairlines(lines):
     """Lines (a0, a1, c, width) with bundles of hairlines merged: a PostScript driver (Finale 2002 through
     PScript5 and Distiller) draws each thick line as parallel hairlines one device pixel apart (0.06 pt),
@@ -424,6 +548,12 @@ def music_font(glyphs, fnt):
     symbols of the profile: not a text font with an 'A' in the title (e.g. a music font re-encoded by
     the PDF printer, whose own glyphs aren't recognised)."""
     cnt = collections.Counter(g.font for g in glyphs if g.c in fnt.NOTEHEADS or g.c in fnt.CLEFS)
+    if fnt.LINE_GLYPHS:
+        # (the font drawing the staves: a page of few notes and much text, whose letters include 'w' and '?', the
+        # whole note and the bass clef of the Sonata layout, had made the lyrics' font the music font)
+        lines = collections.Counter(g.font for g in glyphs if g.c and g.c in fnt.LINE_GLYPHS)
+        if lines:
+            return lines.most_common(1)[0][0]
     if not cnt:
         return None
     if not any(g.c in fnt.NOTEHEADS for g in glyphs):
@@ -445,9 +575,13 @@ def find_staves(hl, vl=()):
     for x0, x1, y, w in hl:
         if x1 - x0 < 5:
             continue  # not a staff line piece (e.g. the end of a bracket touching the top line)
-        rows[round(y, 1)].append((x0, x1, y))
+        rows[round(y, 1)].append((x0, x1, y, w))
     lines = []
     for segs in rows.values():
+        # (a short piece of another width than the row's longest line is not part of it: Encore's bracket hook, a
+        # 6 pt hairline touching the start of a staff's top line, had made it longer than the other four)
+        w0 = max(segs, key=lambda s_: s_[1] - s_[0])[3]
+        segs = [s_ for s_ in segs if s_[1] - s_[0] >= 30 or w0 <= 0 or 1 / 1.5 <= s_[3] / max(w0, 1e-6) <= 1.5]
         y = sum(s_[2] for s_ in segs) / len(segs)
         segs = [s_[:2] for s_ in segs]
         segs.sort()
@@ -681,6 +815,11 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         others = [s_ for s_ in staves if s_ is not st0 and s_.dist(g.y) < 8 * s_.sp and ledgers_ok(s_)]
         return min(others, key=lambda s_: s_.dist(g.y)) if others else st0
 
+    # a breath-mark glyph beside a tuplet number is part of its marking (Encore draws a ',' by each of its numbers)
+    tup = [g for g in mus if g.c in fnt.TUPLET_DIGITS]
+    if tup:
+        mus = [g for g in mus if not (fnt.ARTIC.get(g.c) == 'breath' and any(
+            abs(t.x - g.x) < 3.75 * sp and abs(t.y - g.y) < 6.25 * sp for t in tup))]
     by_staff = collections.defaultdict(list)
     staff_by_head = {id(g): head_staff(g) for g in mus if g.c in fnt.NOTEHEADS}
     heads_ = [g for g in mus if g.c in fnt.NOTEHEADS]
@@ -913,8 +1052,16 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
     # two notes and no number ("(h = h.)"). The run of texts on the line from the first note is read
     # as one mark: notes (a dot right after one, in its text or as a "." of its own), "=", the number.
     def met_note(t):
-        return any(c in fnt.MET_NOTES for c in t['text']) \
-            and (not fnt.MET_FONTS or t['font'].split('+')[-1] in fnt.MET_FONTS)
+        # (a metronome note that is a letter, Maestro's 'q', is one in the music font, in MET_FONTS, or as a word of its
+        # own in a text with an '=' ("q = 66" in a text font): otherwise a letter, "Aquela que...")
+        txt = t['text']
+        if fnt.MET_FONTS:
+            return t['font'].split('+')[-1] in fnt.MET_FONTS and any(c in fnt.MET_NOTES for c in txt)
+
+        def alone(k):
+            return not (k > 0 and txt[k - 1].isalpha()) and not (k + 1 < len(txt) and txt[k + 1].isalpha())
+        return any(c in fnt.MET_NOTES and (t.get('music') or not c.isascii() or not c.isalpha()
+                                           or ('=' in txt and alone(k))) for k, c in enumerate(txt))
     for t in sorted(texts, key=lambda t: (round(t['y']), t['x0'])):
         if t['kind'] is not None or not met_note(t):
             continue
@@ -1016,6 +1163,10 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             profile's prior)."""
             up = [s_ for s_ in system if s_.yb < y]
             dn = [s_ for s_ in system if s_.top > y]
+            # (a dynamic whose origin is inside a staff is that staff's: Encore's stand on its top line)
+            inside = [s_ for s_ in system if s_.top <= y <= s_.yb]
+            if inside:
+                return inside[0]
             if up and dn:
                 upper, lower = max(up, key=lambda s_: s_.yb), min(dn, key=lambda s_: s_.top)
                 ly = habits.get('lyric_staves', ())
@@ -1270,6 +1421,14 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         # expressions, rehearsal marks, tempo (texts nearest to this system): to the staff below them
         for sd in sysdata:
             sd['words'] = list(sd.get('unmatched_numbers', []))
+        # a text line right under another one of its style, starting at its x, continues it (one text of two lines)
+        for t in sorted((t for t in texts if t['kind'] is None and staff_of(t['y']) in system), key=lambda t: -t['y']):
+            up = [u_ for u_ in texts if u_['kind'] is None and u_ is not t and abs(u_['x0'] - t['x0']) < 1
+                  and u_['font'] == t['font'] and u_['size'] == t['size'] and 0 < t['y'] - u_['y'] <= 1.5 * t['size']]
+            if up:
+                u_ = max(up, key=lambda u_: u_['y'])
+                u_['text'] = u_['text'].rstrip() + '\n' + t['text'].strip()
+                t['kind'] = 'used'
         for t in texts:
             if t['kind'] not in (None, 'tempo') or staff_of(t['y']) not in system:
                 continue
@@ -1546,7 +1705,9 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         for side, xs in (('backward', (c[0][0] - 1.5 * sp, c[0][0])), ('forward', (c[-1][0], c[-1][0] + 1.5 * sp))):
             ds = [g for g in gs if (g.c == fnt.DOT or g.c in fnt.REPEAT_DOTS) and xs[0] < g.x < xs[1]
                   and abs(g.y - st.center) < 0.9 * sp]
-            if any(g.y < st.center for g in ds) and any(g.y > st.center for g in ds):
+            pair = [g for g in gs if g.c and g.c in fnt.REPEAT_PAIRS and xs[0] < g.x < xs[1]]
+            ds += pair
+            if pair or (any(g.y < st.center for g in ds) and any(g.y > st.center for g in ds)):
                 repeats.setdefault(c[-1][0], set()).add(side)
                 rdots.update(id(g) for g in ds)
     # a dotted barline (LilyPond's `\bar ";"`, splitting a long measure of early music): a column of three dots or
@@ -1611,11 +1772,22 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         h.w = h.g.bbox[2] - h.g.bbox[0]
         h.clef = st.clef_at(h.x)
 
-    def acc_attached(g):
-        # (>= -0.5: glyph boxes may end exactly where the notehead starts, Opus)
-        return any(abs(h.y - g.y) < 0.3 * sp and -0.5 <= h.x - g.bbox[2] < 1.0 * sp for h in heads)
     # signatures: chains of free accidentals right after the clef, or right after a barline
     accs = sorted((g for g in gs if g.c in fnt.ACCID), key=lambda g: g.x)
+
+    def acc_next_to(g):
+        # (>= -0.5: glyph boxes may end exactly where the notehead starts, Opus)
+        return [h for h in heads if abs(h.y - g.y) < 0.3 * sp and -0.5 <= h.x - g.bbox[2] < 1.0 * sp]
+
+    def acc_attached(g):
+        """An accidental before a head at its height; or, a chord's accidentals standing in several columns, right
+        before (touching) one that is, at the height of a head of that chord (Encore's two naturals of a chord a
+        third apart had made a key change to C major)."""
+        if acc_next_to(g):
+            return True
+        return any(a.x > g.x and -0.5 * sp <= a.bbox[0] - g.bbox[2] < 0.5 * sp and any(
+            abs(h.y - g.y) < 0.3 * sp and abs(h.x - k.x) < 0.5 * sp for k in acc_next_to(a) for h in heads)
+            for a in accs if a is not g)
 
     def chain_from(x):
         ch = []
@@ -1857,8 +2029,9 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
             # 32nd with two extensions (each piece is `flag` 1 in its tables).
             toward = 1 if hy > ye else -1
             flags = {(g.c, round(g.y, 1)): fnt.FLAGS[g.c] for g in gs
-                     if g.c in fnt.FLAGS and abs(g.x - sx) < 1 and (
-                         abs(g.y - ye) < 1.5 * sp or 0 < (g.y - ye) * toward < abs(hy - ye) - 0.75 * sp)}
+                     if g.c in fnt.FLAGS and ((abs(g.x - sx) < 1 and (
+                         abs(g.y - ye) < 1.5 * sp or 0 < (g.y - ye) * toward < abs(hy - ye) - 0.75 * sp))
+                         or (fnt.FLAG_AT_HEAD and any(abs(g.x - h.x) < 1 and abs(g.y - h.y) < 0.3 * sp for h in ch)))}
             nbeam = max(nbeam, sum(flags.values()))
         for h in ch:
             h.dots = sum(1 for g in gs if g.c == fnt.DOT and dot_owner.get(id(g)) == id(h))
@@ -1919,6 +2092,12 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
                 if 'arpeggio' not in ch[0].artic:
                     ch[0].artic.append('arpeggio')
             continue
+        if a == 'falloff':
+            # a wavy line (segments) starting right after a chord: a fall-off glissando from it
+            prev = [ch for ch in chords if 2 * sp < g.x - ch[0].x < 5.5 * sp]
+            if prev and 'falloff' not in prev[-1][0].artic:
+                prev[-1][0].artic.append('falloff')
+            continue
         cand = [ch for ch in chords if abs(ch[0].x + ch[0].w / 2 - gx) < 1.2 * sp]
         if cand:
             # (one glyph may draw several: "accent staccato")
@@ -1945,6 +2124,12 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         near_bars = [b for b in bars if abs(b - gx) < sp]
         if near_bars:
             bar_fermatas[min(near_bars, key=lambda b: abs(b - gx))] = a
+            continue
+        # neither: at the end of a line drawn from the chord before it (a fall-off), that chord's, if no rest or
+        # barline stands between them
+        prev = [ch for ch in chords if ch[0].x < gx]
+        if prev and not any(prev[-1][0].x < x < gx for x in [r['x'] for r in rests] + list(bars)):
+            prev[-1][0].artic.append(a)
     # unknown glyphs
     # (to read a new glyph, add it to its family's data file, fonts/data/*.toml: see `ungrave-glyphs`)
     from .fonts import tables  # (here: the font modules import this one)
@@ -2031,8 +2216,12 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
                 hL.open_arcs = getattr(hL, 'open_arcs', 0) + 1
                 continue
             # an arc starting before the last note and running off the system: slur, ended by the
-            # continuation arc on the next system
+            # continuation arc on the next system (or, without one, on the last chord it reaches: Encore ends a
+            # slur a little past its last note; see resolve_open_arcs)
             hL.slur_start += 1
+            last = max((ch for ch in ordered if vo(ch) == vo(L)), key=cx)
+            if cx(last) > cx(L) + 0.5:
+                hL.runs_off = getattr(hL, 'runs_off', []) + [min(last, key=lambda h: abs(h.y - a.yb))]
             continue
         if L is R:
             log(f"{where}: arc {a.xa:.0f}-{a.xb:.0f} starts and ends on one chord")
@@ -2110,6 +2299,21 @@ def resolve_open_arcs(parts):
                             same[0].pending_cont -= 1
                         else:
                             h.slur_start += 1
+        # a slur running off a system whose next system has no continuation arc in this part ends on the last chord
+        # it reached in its own system
+        def system_of(m):
+            return m['where'].split(' ')[:2]
+        notes_by_sys = collections.defaultdict(list)
+        for m in ms:
+            notes_by_sys[tuple(system_of(m))] += [h for kind, x, o in m['events'] if kind == 'c' for h in o]
+        order = list(notes_by_sys)
+        for k, key in enumerate(order):
+            nxt = notes_by_sys[order[k + 1]] if k + 1 < len(order) else []
+            if any(getattr(y, 'pending_cont', 0) > 0 for y in nxt):
+                continue
+            for h in notes_by_sys[key]:
+                for end in getattr(h, 'runs_off', ()):
+                    end.slur_stop += 1
 
 
 def dyn_anchor(systems, mus, texts, sp, fnt, habits):
@@ -2383,7 +2587,8 @@ def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
     for vi, ys in enumerate(verses, 1):
         toks = sorted((t for yv in ys for t in rows[yv]), key=lambda t: t['x0'])
         size = toks[0]['size']
-        hy = [(x0, x1) for x0, x1, y, w in hl if x1 - x0 < 1.5 * sp
+        # (not a speck: the 0.12 pt cap of a tie running off the system's end, Encore)
+        hy = [(x0, x1) for x0, x1, y, w in hl if 0.1 * sp < x1 - x0 < 1.5 * sp
               and any(yv - 0.7 * size < y < yv - 0.05 * size for yv in ys)]
         # PyMuPDF may put several syllables in one span: split at spaces and at gaps between characters
         words = []
@@ -2427,9 +2632,10 @@ def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
                 syl[i + 1]['hy_before'] = True
             syl.remove(s_)
         # a syllable printed over another one (mostly inside its width, on the same row: a stray character left by
-        # the editor, an italic "d" over "Her-") is dropped, with a warning; the line is kept
+        # the editor, an italic "d" over "Her-") is dropped, with a warning; the line is kept. Not two syllables of
+        # comparable widths overlapping (Encore sets "Gon" and "Don", "mem" and "que" of two close notes into each other)
         for s_ in list(syl):
-            over = next((o for o in syl if o is not s_ and o['x1'] - o['x0'] > s_['x1'] - s_['x0']
+            over = next((o for o in syl if o is not s_ and o["x1"] - o["x0"] > 2 * (s_["x1"] - s_["x0"])
                          and min(o['x1'], s_['x1']) - max(o['x0'], s_['x0']) > 0.5 * (s_['x1'] - s_['x0'])), None)
             if over is not None:
                 log(f"{where}: lyric {s_['text']!r} printed over {over['text']!r}: dropped")

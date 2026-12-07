@@ -1,0 +1,50 @@
+# glyph tables for sonata: see fonts/tables.py. Encore's music font: Sonata's byte layout (as Maestro's), under
+# Encore's own names ("Anastasia") or anonymous subsets. Encore draws staves, stems, barlines and the system bracket
+# with glyphs too ([symbol] "line": read as lines from their ink, vector.glyph_lines). Seen in three Encore scores
+# (RAD PDF; Microsoft Print to PDF, U+F000 + byte; PrimoPDF, Mac Roman text); entries marked (E) come from the first
+# Encore reader's tables and were not seen in these.
+
+extends = "maestro"
+
+[font]
+# (no `names`: the fonts are mostly anonymous subsets, recognised by content, `fonts.identify`)
+encoding = "symbol"
+program = "encore"
+FLAG_AT_HEAD = true  # a flag's origin is its notehead's
+
+[unset]  # the parent's characters this font sets otherwise
+chars = ["º", "•", "K"]
+# º: 0xBC: double flat here (E); the parent reads a tuplet digit 0
+# •: 0xA5: the '8' of an octave clef here; the parent reads a tuplet digit 8
+# K: 0x4B: the 16th flag, stem down here; the parent reads an internal flag (one beam, stacked)
+
+[notehead]
+"ˆ" = "black"  # byte 0xF6: black head of a stem-up note (œ: stem down)
+
+[rest]
+"î" = 4  # byte 0x94: whole rest (E)
+
+[accidental]
+"º" = -2  # byte 0xBC (E)
+"Ü" = 2  # byte 0x86 (E)
+
+[flag]
+"k" = 2  # byte 0x6B: 16th flag, stem up
+"K" = 2  # byte 0x4B: 16th flag, stem down
+
+[articulation]
+"_" = "tenuto"  # byte 0x5F
+"g" = "falloff"  # byte 0x67: a wavy-line segment right after a chord (fall-off)
+
+[symbol]
+"•" = "clef8"
+"=" = "line"  # five staff lines (a segment of a staff)
+"«" = "line"  # a piece of a stem (up)
+"»" = "line"  # a piece of a stem (down)
+"l" = "line"  # a piece of a barline (one staff high; repeated down the system)
+"”" = "line"  # a piece of a final barline's thick line
+"[" = "line"  # a piece of the system bracket's thick line
+"{" = "repeat_dots"  # (E) both dots of a repeat barline, in one glyph (its origin on the bottom line)
+"“" = "bracket_ends"
+"¬" = "bracket_ends"
+"L" = "bracket_ends"

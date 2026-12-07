@@ -65,7 +65,7 @@ def _name(font):
 def _known(fnt):
     """Every character a family's tables read (a font made mostly of them is that family's)."""
     return tables.known(fnt, ('notehead', 'rest', 'accidental', 'clef', 'time_digit', 'time_symbol', 'flag', 'dot',
-                              'articulation', 'dynamic', 'tuplet_digit'))
+                              'articulation', 'dynamic', 'tuplet_digit', 'line', 'repeat_dots'))
 
 
 def font_chars(doc, pages=3):
@@ -114,16 +114,25 @@ def identify(doc):
     noteheads made mostly (80%) of its symbols (a text font holding a few 'w' or 'Â' is mostly other letters);
     the family with the most noteheads in such fonts wins. A family recognised by its font names beats those
     recognised by content alone, and a family beats the one it `extends` (Opus has Maestro's layout: the Opus
-    reading includes it)."""
-    best = {}
+    reading includes it); a family recognised by content beats its parent only where it reads more of the fonts
+    (Sonata's staff-line glyphs: a Maestro PDF, which both read alike, is Maestro's)."""
+    best, shares, main = {}, {}, {}
     for fam, fonts in evidence(doc).items():
         heads = sum(h for _, h, share in fonts if share >= 0.8)
         if heads >= 3:
             best[fam] = heads
-    named = {f.name for f in families() if f.names} & set(best)
+            shares[fam] = {font: share for font, _, share in fonts}
+            # (its music font: the one with the most noteheads; a text font with a stray 'w' doesn't decide)
+            main[fam] = max((f for f in fonts if f[2] >= 0.8), key=lambda f: f[1])[0]
+    by_name = {f.name for f in families() if f.names}
+    named = by_name & set(best)
     if named:
         best = {f: h for f, h in best.items() if f in named}
     for fam in list(best):
         for a in tables.ancestors(fam):
+            if a in best and fam not in by_name and not \
+                    shares[fam][main[fam]] > shares[a].get(main[fam], 0) + 0.01:
+                best.pop(fam, None)
+                break
             best.pop(a, None)
     return max(best, key=best.get) if best else None

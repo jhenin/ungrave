@@ -786,6 +786,73 @@ class TestVectorRules(unittest.TestCase):
         # (a beam continuing at another height, or another slope, is not the same beam)
         self.assertEqual(len(vector.merge_beam_pieces([beam(10, 20, 0, 2), beam(20, 30, 3, 5)])), 2)
 
+    def test_bar_contours(self):
+        # a glyph whose ink is thin axis-aligned bars (Encore's staff segment: five of them) is read as lines
+        from ungrave import vector
+
+        def rect(x0, y0, x1, y1):
+            return [('m', (x0, y0)), ('l', (x1, y0)), ('l', (x1, y1)), ('l', (x0, y1)), ('z',)]
+        five = [op for k in range(5) for op in rect(0, 4 * k, 10, 4 * k + 0.4)]
+        self.assertEqual(len(vector.bar_contours(five)), 5)
+        self.assertEqual(vector.bar_contours(rect(2, 0, 2.5, 20)), [(2, 0, 2.5, 20)])  # a stem piece
+        self.assertIsNone(vector.bar_contours(rect(0, 0, 3, 2)))  # (a square: not a line)
+        # (a notehead: a curved contour)
+        head = [('m', (0, 0)), ('c', (0, -2), (4, -2), (4, 0)), ('c', (4, 2), (0, 2), (0, 0)), ('z',)]
+        self.assertIsNone(vector.bar_contours(head))
+        self.assertIsNone(vector.bar_contours(rect(0, 0, 10, 0.4) + head))  # (a glyph drawing more than lines)
+
+    def test_merge_collinear(self):
+        # pieces of one line end to end (stacked stem glyphs, staff segments) are one line; another width or a gap
+        # keeps them apart
+        from ungrave import vector
+        self.assertEqual(vector.merge_collinear([(10, 20, 5, 0.4), (0, 10.05, 5.01, 0.4), (19, 30, 5, 0.4)])[0][:2],
+                         (0, 30))
+        self.assertEqual(len(vector.merge_collinear([(0, 10, 5, 0.4), (10, 20, 5, 1.0)])), 2)
+        self.assertEqual(len(vector.merge_collinear([(0, 10, 5, 0.4), (11, 20, 5, 0.4)])), 2)
+        self.assertEqual(len(vector.merge_collinear([(0, 10, 5, 0.4), (0, 10, 6, 0.4)])), 2)
+
+    def test_stroked_arcs(self):
+        # an arc stroked in two halves meeting end to end, each stroked twice (Encore): one arc, its tips the outer ends
+        import pymupdf
+        from ungrave import vector
+
+        def half(a, b, dy=0.0):
+            (xa, ya), (xb, yb) = a, b
+            p = [pymupdf.Point(xa, ya + dy), pymupdf.Point(xa + 3, ya - 4 + dy), pymupdf.Point(xb - 3, yb - 4 + dy),
+                 pymupdf.Point(xb, yb + dy)]
+            return {"type": 's', "items": [('c', *p)], "rect": pymupdf.Rect(xa, min(ya, yb) - 4 + dy, xb, max(ya, yb) + dy),
+                    "dashes": "[] 0"}
+        draws = [half((10, 50), (30, 46)), half((10, 50), (30, 46), 0.1), half((30, 46), (50, 50)),
+                 half((30, 46), (50, 50), 0.1), half((80, 50), (100, 50))]
+        arcs = sorted(vector.stroked_arcs(draws), key=lambda a: a.xa)
+        self.assertEqual([(round(a.xa), round(a.xb)) for a in arcs], [(10, 50), (80, 100)])
+        # (a dashed curve is not an arc)
+        self.assertEqual(vector.stroked_arcs([dict(half((0, 0), (20, 0)), dashes="[2 2] 0")]), [])
+
+    @unittest.skipUnless(private_rule("encore_glyph_lines"), "private score not present")
+    def test_encore_glyph_lines(self):
+        # Encore draws staves, stems, barlines with glyphs, read as lines from their ink; ties stroked in halves;
+        # its end repeat sign is one glyph drawing both dots (Microsoft Print to PDF, anonymous font subset)
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("encore_glyph_lines")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertFalse([w for w in warnings if not w.startswith("header:")])
+        self.assertEqual(len(re.findall(r"<score-part ", xml)), 4)
+        self.assertEqual(len(re.findall(r'<repeat direction="backward"', xml)), 4)
+        self.assertGreater(len(re.findall(r"<tied ", xml)), 4)
+
+    @unittest.skipUnless(private_rule("near_black_fills"), "private score not present")
+    def test_near_black_fills(self):
+        # a PDF printer filling beams with a grey of 0.004 (PrimoPDF): still black
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("near_black_fills")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertFalse([w for w in warnings if not w.startswith("header:")])
+        self.assertEqual(len(re.findall(r"<score-part ", xml)), 4)
+        self.assertIn("<beam number=\"1\">begin</beam>", xml)
+
     def test_missing_barline(self):
         # a barline every other staff of a system has is added to the one lacking it (2 others at least)
         import types

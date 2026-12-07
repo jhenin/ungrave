@@ -20,7 +20,7 @@ BACKENDS = {"encore": encore, "musescore": musescore, "finale": finale, "sibeliu
 # printer driver replaced the program's name in its metadata. Any other family (a data file with a [font]
 # section) goes to the `generic` backend.
 FAMILY_BACKENDS = {"maestro": "finale", "opus": "sibelius", "smufl": "musescore", "emmentaler": "lilypond",
-                   "capella": "capella"}
+                   "capella": "capella", "sonata": "encore"}
 
 
 # each vector backend's own music font family
@@ -38,7 +38,7 @@ def font_family(src, backend):
 
 
 # the backends whose music font is a family defined by its data file alone (fonts/data/<family>.toml)
-DATA_FAMILIES = {"musescore": "smufl", "finale": "maestro", "capella": "capella"}
+DATA_FAMILIES = {"musescore": "smufl", "finale": "maestro", "capella": "capella", "encore": "sonata"}
 
 
 def detect_why(src):
@@ -54,10 +54,10 @@ def detect_why(src):
 
 
 def profile_for(src, backend=None):
-    """The font profile a vector backend reads `src` with (`backend`, or the detected one), or None (Encore
-    has its own reader; no backend recognises the PDF). LilyPond's depends on the PDF (its glyph names)."""
+    """The font profile a vector backend reads `src` with (`backend`, or the detected one), or None (no backend
+    recognises the PDF). LilyPond's depends on the PDF (its glyph names)."""
     backend = backend or detect(src)
-    if backend is None or backend == 'encore':
+    if backend is None:
         return None
     if backend == 'lilypond':
         from . import vector
@@ -101,7 +101,7 @@ def learn_shapes(src, name, first_page, last_page):
     """Record the shapes of the characters just read in the user's library (`fonts.shapes.learn`), under the family
     the music font is (by its content); never raises."""
     from .fonts import shapes, tables
-    if tables.USER is None or name in (None, 'encore'):
+    if tables.USER is None or name is None:
         return
     try:
         doc = pymupdf.open(src)

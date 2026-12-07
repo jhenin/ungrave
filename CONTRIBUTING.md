@@ -113,10 +113,9 @@ Each source program has its own backend, because every program draws slightly di
   accidentals...), how characters are decoded, and hooks for the program's habits (how stems and
   barlines are told apart, how voices are assigned, where dynamics sit...). `vector.BASE` lists
   every attribute with its default.
-- `musescore.py`, `finale.py`, `sibelius.py`, `capella.py`, `lilypond.py`: thin backends, each a profile plus
-  `detect` and `convert`.
-- `encore.py`: Encore draws staff lines, stems and barlines as glyphs, so it finds them itself, then
-  uses the shared parts.
+- `musescore.py`, `finale.py`, `sibelius.py`, `capella.py`, `lilypond.py`, `encore.py`: thin backends, each a
+  profile plus `detect` and `convert`. Encore draws staff lines, stems and barlines as glyphs: `vector` reads
+  their ink as lines (`LINE_GLYPHS`).
 - `common.py`: what doesn't depend on the program: measure assembly, beams, tuplets, lyric
   alignment, ties, hairpins, voices, and the music21/MusicXML output.
 - `fonts/`: the music font families (glyph tables as data files, see below) and `fonts.identify`, which names
@@ -148,7 +147,7 @@ Every section reads "glyph" = what it is:
 chars = ["U+0020"]
 ```
 
-A glyph in no section is unknown, and reported. Encore keeps its own tables at the top of `encore.py`.
+A glyph in no section is unknown, and reported.
 
 A file of the same name in the user's data folder (`tables.USER`: `$UNGRAVE_DATA`, else the platform's per-user
 data folder) is merged over the packaged one: its entries win, and a character it defines leaves the packaged

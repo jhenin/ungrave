@@ -2,8 +2,7 @@
 
 Usage: python scripts/inspect_staff.py input.pdf PAGE SYSTEM STAFF [X0 X1]
        (PAGE, SYSTEM and STAFF count from 1, as in the warnings; X0/X1 restrict to a horizontal range in pt)
-The backend is detected from the PDF (encore, or one of the vector backends: musescore, finale,
-sibelius...).
+The backend is detected from the PDF (musescore, finale, sibelius, encore...).
 Prints chords (position, glyph, stem, beams, duration, beam types), rests, the remaining glyphs
 (anything unrecognised shows up here), and the beam shapes near the staff.
 """
@@ -12,7 +11,6 @@ import sys
 import pymupdf
 
 from ungrave import detect, profile_for, vector
-from ungrave import encore as E
 
 
 def main():
@@ -20,23 +18,17 @@ def main():
     x0, x1 = (float(sys.argv[5]), float(sys.argv[6])) if len(sys.argv) > 6 else (0, 1e9)
     page = pymupdf.open(pdf)[pg - 1]
     backend = detect(pdf)
-    if backend != 'encore':
-        fnt = profile_for(pdf, backend)
-        beams = vector.read_page(page, fnt)['beams']
-        systems, _, _ = vector.parse_page(page, pg, print, fnt=fnt)
-        skip = set(fnt.NOTEHEADS)
+    fnt = profile_for(pdf, backend)
+    if fnt is None:
+        sys.exit(f"{pdf}: no backend recognises this PDF")
+    beams = vector.read_page(page, fnt)['beams']
+    systems, _, _ = vector.parse_page(page, pg, print, fnt=fnt)
+    skip = set(fnt.NOTEHEADS)
 
-        def show(c):
-            if len(c) != 1:
-                return repr(c)  # '' (a glyph decoded to nothing) or a '<name>'
-            return f"U+{ord(c):04X}" if ord(c) > 0x2FFF else c
-    else:
-        _, _, beams, _ = E.read_page(page)
-        systems, _ = E.parse_page(page, pg, print)
-        skip = set('=l»«œˆ˙')
-
-        def show(c):
-            return c
+    def show(c):
+        if len(c) != 1:
+            return repr(c)  # '' (a glyph decoded to nothing) or a '<name>'
+        return f"U+{ord(c):04X}" if ord(c) > 0x2FFF else c
     sd = systems[sysi - 1][staffi - 1]
     st = sd['staff']
     print('backend', backend, ' staff bottom line y =', round(st.yb, 1), ' barlines x =', [round(b, 1) for b in sd['bars']],

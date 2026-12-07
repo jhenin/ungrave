@@ -30,7 +30,7 @@ from .fonts import names, outlines, shapes, tables
 
 # the data file holding each backend's glyph tables
 BACKEND_FILE = {'musescore': 'smufl', 'finale': 'maestro', 'sibelius': 'opus', 'capella': 'capella',
-                'lilypond': 'smufl'}
+                'lilypond': 'smufl', 'encore': 'sonata'}
 HINTS = ('in staff', 'above', 'below', 'on grid', 'staff start', 'stem end', 'left of head', 'right of head',
          'small', 'head-sized', 'tall', 'hollow', 'hangs', 'sits', 'stem up', 'stem down', 'x-shaped')
 
@@ -319,19 +319,13 @@ def _hints(x, y, bbox, staves, stems, ink=None, contours=0, crossed=False):
 def survey(pdf, pages=None, backend=None, fnt=None):
     """Read every character of the PDF's fonts (pages: an iterable of page numbers from 1; default all) with the
     profile of `backend` (default: the detected one; none: no profile) or the profile `fnt`."""
-    from . import detect, encore, profile_for
+    from . import detect, profile_for
     doc = pymupdf.open(pdf)
     pages = tuple(pages or range(1, len(doc) + 1))
     sv = Survey(str(pdf), pages=pages)
     if fnt is None:
         sv.backend = backend or detect(pdf)
-        if sv.backend == 'encore':
-            # (Encore reads its glyphs itself: its tables, as a profile, for the survey only)
-            fnt = vector.profile(NOTEHEADS=encore.NOTEHEADS, RESTS=encore.RESTS, ACCID=encore.ACCID,
-                                 TUPLET_DIGITS=encore.TUPLET, ARTIC=encore.ARTIC, DYN=encore.DYN, FLAGS=encore.FLAGS,
-                                 CLEFS=encore.CLEFS, CLEF8=encore.CLEF8, IGNORED=set(encore.KNOWN))
-            sv.file = 'src/ungrave/encore.py (its own tables, top of the module)'
-        elif sv.backend:
+        if sv.backend:
             fnt = profile_for(pdf, sv.backend)
             from . import fonts, font_family
             # (a PDF read as another family than its backend's own, MuseScore 2's MScore: that family's file)
@@ -613,8 +607,6 @@ def snippet(sv, chars=None):
         out.append(f"# {file}, {head}")
         out += lines
         out.append('')
-    if out and sv.backend == 'encore':
-        out.insert(0, "# (Encore: add the characters to the dicts at the top of src/ungrave/encore.py)")
     return '\n'.join(out)
 
 
@@ -1713,7 +1705,7 @@ def main(argv=None):
         print(f"\nwrote {sheet}: each character in context, numbered")
     if a.write and not a.wizard:
         if path is None:
-            sys.exit("--write: no data file for these tables (Encore's are in encore.py): give a FILE")
+            sys.exit("--write: no data file for these tables: give a FILE")
         if font_new:
             set_font(path, settings, extends, header, comment="guessed by ungrave-glyphs: check", blank=s.spaces)
             print(f"\n{path}: [font] " + ', '.join(f"{k} = {v}" for k, v in settings.items()))
@@ -1726,7 +1718,7 @@ def main(argv=None):
             print("\nnothing to define")
             return 0
         if path is None:
-            sys.exit("--wizard: no data file for these tables (Encore's are in encore.py): give one with --write FILE")
+            sys.exit("--wizard: no data file for these tables: give one with --write FILE")
         print(f"\n{len(unknown)} characters to define, most frequent first; answers go to {path}")
         if pages_of:
             try:

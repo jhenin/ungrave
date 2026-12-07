@@ -177,8 +177,7 @@ for a development install.)
   whose shape it hasn't seen are left out, with a warning.
 - Each source program has been tested on a few scores. Symbols and layouts those scores don't
   use may be misread: watch the warnings.
-- Encore: one voice per staff; slurs are not written. Its tolerances scale with the staff size but
-  were fitted to one score.
+- Encore: tested on three scores, none with a reference file.
 - MuseScore: several voices on a staff are untested, and braces don't make braced (piano) parts yet.
 - Finale: two stemless notes in two voices at one place come out as a chord; a third layer becomes
   voice 1 or 2.
