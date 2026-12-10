@@ -127,9 +127,19 @@ project. Output goes through music21. One backend per source program: `encore`, 
   Windows, macOS arm64/Intel and Linux (ubuntu-22.04), releases them under unversioned names
   (`releases/latest/download/ungrave-windows.exe`...), and publishes to PyPI (trusted publishing). The version is the git tag (setuptools-scm -> `_version.py`, not
   versioned; checked against the tag in the workflow); `MANIFEST.in` keeps the test scores out of the sdist. `docs/index.html`
-  is the download page (GitHub Pages from `docs/`; OS detection, first-launch steps for the unsigned apps;
+  is the download page (OS detection, first-launch steps for the unsigned apps;
   screenshots of the window made by `scripts/screenshots.py`, offscreen, from two CPDL test scores).
   `ungrave --smoke` opens and closes the window; the macOS file-open event is handled in `gui.app.main`.
+- `web/`: the web app, ungrave unchanged in the browser (Pyodide 0.29 = CPython 3.13 in a Web Worker, PyMuPDF's
+  `pyemscripten_2025_0` wasm wheel from PyPI, music21; nothing in `src/` knows about it). `index.html` (page; proof
+  pages rendered when scrolled to), `worker.js`, `app.py` (Python side: `convert` with proof, `page_png`, hints worded
+  for the browser), `verovio_shim.py` (a `verovio` module over verovio's JS toolkit: `proof.py` runs as is), `sw.js`
+  (service worker, cache), `build_site.py` (the Pages site: `docs/` at the root, the app at `app/`, pinned asset URLs in
+  `app/config.json`: jsDelivr and PyPI; only ungrave's wheel and music21's without its corpus, `trim_music21.py`, on
+  the site). The workflow's `web` job builds it and checks, in headless Firefox (`test_app.sh`, `web/spike/serve.py`),
+  that the app's MusicXML equals the native one (`native_ref.py`, `web/spike/same.py`); `pages` deploys it on a tag
+  (Pages source: GitHub Actions). No user data in the browser (`UNGRAVE_DATA=''`): glyph teaching stays in the desktop
+  app. `web/spike/`: the feasibility test (`REPORT.md`: sizes, times).
 - `src/ungrave/gui/` (`ungrave`, Qt via PySide6-Essentials, a dependency;
   Tk was dropped: uv's python-build-standalone Tk has no Xft, so its text is not anti-aliased on Linux): `app.py` (settings in `gui.json` beside the
   user data, `Job` = `worker.py` run as `python -m ungrave.gui.worker` in a new process: backend profiles are built

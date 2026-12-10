@@ -71,3 +71,15 @@ The proof is `proof.py` unchanged: `verovio_shim.py` is a `verovio` module that 
 JavaScript toolkit (6.4.1, `assets/verovio/`, 7.4 MB more to download). On Brahms Zum Schluss the browser's proof
 is pixel-identical to the native one, and the MusicXML identical. `app.html?test=NAME` opens `tests/NAME.pdf`
 and posts the result back to serve.py (automated check).
+
+## Production build (`web/`, `build_site.py`), measured 2026-12-10
+
+Pyodide and verovio from jsDelivr (brotli), PyMuPDF and the small wheels from PyPI, music21 without its corpus
+(4.1 MB instead of 20.1) and ungrave from the site; numpy, verovio and `import music21` load in the background after
+"ready". On the wire, first visit: **35.7 MB** (PyMuPDF 18.4, Pyodide 5.4, numpy 2.8, music21 4.1, verovio 2.0,
+fonttools 1.3, the rest 1.7). Later visits: everything versioned from the service worker's cache (checked: a second
+run fetched only the app's own small files).
+
+Five public test scores in headless Firefox, breaks left out (the default): MusicXML identical to native
+(`native_ref.py`, `same.py`). Proof: Brahms pixel-identical; Te Deum 24 of 25 pages identical, page 8 differs by one
+slur's curve by a pixel (verovio's JS and Python builds). Te Deum with its proof: 11.7 s in the browser, 4.9 s native.

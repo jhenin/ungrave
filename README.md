@@ -21,6 +21,10 @@ The PDF must come straight from the notation program (exported, or printed to a 
 disk image (macOS) or AppImage (Linux), with nothing else to install. The page also explains the warning your
 system shows the first time (the apps aren't signed yet).
 
+**[Or try it in your browser](https://jhenin.github.io/ungrave/app/)**, without installing anything: the same
+conversion and proof, run in the browser (your PDF is not uploaded; the first visit downloads about 35 MB). Teaching
+ungrave a new music font needs the desktop app.
+
 For users of Python tools: with [uv](https://docs.astral.sh/uv/), one command opens ungrave, with nothing else to
 install (uv brings its own Python):
 

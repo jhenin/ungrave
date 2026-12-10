@@ -1,0 +1,12 @@
+{
+  "name": "ungrave: PDF scores back to MusicXML",
+  "short_name": "ungrave",
+  "description": "Turns a PDF score exported from a notation program back into MusicXML, in your browser.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6fa",
+  "theme_color": "#1f4e8c",
+  "icons": [{"src": "../icon.svg", "sizes": "any", "type": "image/svg+xml"}],
+  "file_handlers": [{"action": "./", "accept": {"application/pdf": [".pdf"]}}]
+}

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ungrave in your browser: licences</title>
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<style>
+  body { margin: 0; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2330; }
+  main { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+  a { color: #1f4e8c; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #dfe4ec; vertical-align: top; }
+  th { color: #5b6475; font-weight: 600; }
+</style>
+<main>
+<h1>Licences</h1>
+<p>This page runs <a href="https://github.com/jhenin/ungrave">ungrave</a> in your browser with the programs below,
+downloaded unchanged from their publishers (music21 without its corpus of scores and test data). Your PDF is read
+in the browser and never uploaded.</p>
+<table>
+  <tr><th>Program</th><th>What it does here</th><th>Licence and source</th></tr>
+  <tr><td>ungrave</td><td>reads the PDF, writes the MusicXML and the proof</td>
+      <td>GPL-3.0-or-later, <a href="https://github.com/jhenin/ungrave">github.com/jhenin/ungrave</a></td></tr>
+  <tr><td>PyMuPDF and MuPDF (Artifex)</td><td>reads the PDF's pages and fonts, makes the proof PDF</td>
+      <td>AGPL-3.0, <a href="https://github.com/pymupdf/PyMuPDF">github.com/pymupdf/PyMuPDF</a>,
+          <a href="https://mupdf.com/releases">mupdf.com</a></td></tr>
+  <tr><td>Pyodide (with CPython)</td><td>runs Python in the browser</td>
+      <td>MPL-2.0 (CPython: PSF licence), <a href="https://github.com/pyodide/pyodide">github.com/pyodide/pyodide</a></td></tr>
+  <tr><td>music21</td><td>builds the score written as MusicXML</td>
+      <td>BSD-3-Clause, <a href="https://github.com/cuthbertLab/music21">github.com/cuthbertLab/music21</a></td></tr>
+  <tr><td>Verovio</td><td>draws the result in the proof</td>
+      <td>LGPL-3.0, <a href="https://github.com/rism-digital/verovio">github.com/rism-digital/verovio</a></td></tr>
+  <tr><td>fontTools</td><td>reads glyph outlines</td>
+      <td>MIT, <a href="https://github.com/fonttools/fonttools">github.com/fonttools/fonttools</a></td></tr>
+  <tr><td>NumPy</td><td>compares glyph shapes</td>
+      <td>BSD-3-Clause and others, <a href="https://github.com/numpy/numpy">github.com/numpy/numpy</a></td></tr>
+  <tr><td>requests, urllib3, idna, certifi, charset-normalizer, chardet, webcolors, more-itertools</td>
+      <td>loaded by music21</td>
+      <td>Apache-2.0, MIT, BSD-3-Clause, MPL-2.0, MIT, 0BSD, BSD-3-Clause, MIT (each on PyPI)</td></tr>
+</table>
+<p><a href="./">Back to ungrave</a></p>
+</main>

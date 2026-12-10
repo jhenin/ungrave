@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ungrave in your browser: PDF scores back to MusicXML</title>
+<meta name="description" content="Turn a PDF score exported from a notation program back into MusicXML, in your browser. Your file is not uploaded.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  :root { --blue: #1f4e8c; --ink: #1d2330; --muted: #5b6475; --line: #dfe4ec; --soft: #f4f6fa; --red: #c0262d; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink);
+         background: var(--soft); display: flex; flex-direction: column; }
+  a { color: var(--blue); }
+  header { position: sticky; top: 0; z-index: 2; background: #fff; border-bottom: 1px solid var(--line);
+           padding: 8px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  header .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px;
+                  color: var(--ink); text-decoration: none; margin-right: 4px; }
+  header .brand img { width: 26px; height: 26px; }
+  header label { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+  input[type=number] { width: 4.5em; font: inherit; }
+  select { font: inherit; }
+  button, .button { font: inherit; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px;
+                    background: #fff; color: var(--ink); cursor: pointer; text-decoration: none; white-space: nowrap; }
+  .primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  #file-name { font-weight: 600; max-width: 24em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #status { color: var(--muted); margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .spinner { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--blue);
+             border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #drop { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  #drop .box { max-width: 640px; width: 100%; padding: 56px 24px; text-align: center; border: 2px dashed var(--line);
+               border-radius: 14px; background: #fff; color: var(--muted); font-size: 15px; }
+  #drop.over .box { border-color: var(--blue); color: var(--blue); }
+  #drop .box strong { display: block; color: var(--ink); font-size: 18px; margin-bottom: 6px; }
+  main { flex: 1; display: grid; grid-template-columns: minmax(260px, 340px) 1fr; min-height: 0; }
+  #side { position: sticky; top: 50px; align-self: start; max-height: calc(100vh - 50px); overflow: auto;
+          padding: 12px 14px; border-right: 1px solid var(--line); background: #fff; }
+  #side h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 4px 0 8px; }
+  #hint { margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; background: #fff7e6; border: 1px solid #f2dca8; }
+  #warnings { list-style: none; margin: 0; padding: 0; }
+  #warnings li { padding: 6px 8px; border-radius: 6px; font-size: 12.5px; overflow-wrap: anywhere; }
+  #warnings li.go { cursor: pointer; }
+  #warnings li.go:hover { background: var(--soft); }
+  #warnings li .n { color: var(--red); font-weight: 600; margin-right: 4px; }
+  #warnings li.header { color: var(--muted); }
+  #pages { padding: 16px; display: flex; flex-direction: column; gap: 16px; align-items: center; min-width: 0; }
+  #pages figure { margin: 0; width: 100%; max-width: 1500px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+  #pages figcaption { font-size: 12px; color: var(--muted); padding: 4px 8px; }
+  #pages .sheet { position: relative; width: 100%; background: #fff; }
+  #pages img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .error { white-space: pre-wrap; font: 12.5px/1.45 ui-monospace, monospace; padding: 16px; max-width: 1000px; }
+  .error strong { color: var(--red); font: 600 15px system-ui, sans-serif; display: block; margin-bottom: 8px; }
+  footer { padding: 8px 16px; color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); background: #fff;
+           display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  #wait { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
+          background: rgba(244, 246, 250, .82); backdrop-filter: blur(2px); }
+  #wait .card { background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 30px rgba(0,0,0,.12);
+                padding: 32px 40px; text-align: center; max-width: 30rem; margin: 16px; }
+  #wait .big { width: 56px; height: 56px; border-width: 5px; margin: 0 auto 18px; }
+  #wait-title { font-size: 19px; font-weight: 600; overflow-wrap: anywhere; }
+  #wait-stage { color: var(--muted); margin-top: 6px; font-size: 15px; }
+  #wait-time { font-variant-numeric: tabular-nums; font-size: 28px; font-weight: 600; color: var(--blue); margin: 14px 0 6px; }
+  #wait small { color: var(--muted); display: block; }
+  .hidden { display: none !important; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } #side { position: static; max-height: none; border-right: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="../"><img src="../icon.svg" alt="">ungrave</a>
+  <button id="open">Open PDF…</button>
+  <input id="file" type="file" accept="application/pdf,.pdf" hidden>
+  <span id="file-name"></span>
+  <label>Pages <input id="first" type="number" min="1" placeholder="first" aria-label="First page"> – <input id="last" type="number" min="1" placeholder="last" aria-label="Last page"></label>
+  <label>Source <select id="source"><option value="">detect</option></select></label>
+  <label title="Keep the source's system and page breaks in the MusicXML"><input id="keepbreaks" type="checkbox"> Keep breaks</label>
+  <button id="convert" disabled>Convert again</button>
+  <a id="dl-mxl" class="button primary hidden" download>Save MusicXML</a>
+  <a id="dl-xml" class="button hidden" download title="Uncompressed MusicXML">.musicxml</a>
+  <a id="dl-proof" class="button hidden" download>Proof PDF</a>
+  <span id="status" role="status"><span class="spinner" id="spinner"></span><span id="status-text">Starting…</span></span>
+</header>
+
+<div id="drop">
+  <div class="box">
+    <strong>Drop a PDF score here</strong>
+    or use “Open PDF…”. It must be a PDF exported or printed from a notation program (MuseScore, Finale, Sibelius,
+    Capella, LilyPond, Encore…), not a scan.<br><br>
+    <small>Everything runs in this browser: your file is not uploaded. The first visit downloads about 35 MB;
+    later ones start from the browser's cache.</small>
+  </div>
+</div>
+
+<div id="wait" class="hidden" role="alertdialog" aria-live="polite" aria-labelledby="wait-title">
+  <div class="card">
+    <div class="spinner big"></div>
+    <div id="wait-title">Converting…</div>
+    <div id="wait-stage"></div>
+    <div id="wait-time">0 s</div>
+    <small>Reading every page and drawing the proof can take a minute for a long score.
+      Everything runs in this browser tab: keep it open.</small>
+  </div>
+</div>
+
+<main id="main" class="hidden">
+  <aside id="side"><p id="hint" class="hidden"></p><h2>Warnings</h2><ul id="warnings"></ul></aside>
+  <section id="pages" aria-label="Proof pages"></section>
+</main>
+
+<footer>
+  <span>ungrave <span id="version"></span>: runs in your browser, your PDF is not uploaded.</span>
+  <a href="../">Desktop app</a>
+  <a href="https://github.com/jhenin/ungrave">Source</a>
+  <a href="licences.html">Licences</a>
+  <a href="https://github.com/jhenin/ungrave/issues">Report a problem</a>
+</footer>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let worker, pdf = null, ready = false, busy = false, urls = [], pageUrls = [];
+
+function status(text, spinning) {
+  $('status-text').textContent = text;
+  $('spinner').classList.toggle('hidden', !spinning);
+}
+// the waiting card, over the page while a conversion (or the loading it waits for) runs
+let waitStart = 0, waitTimer = null;
+function wait(title, stage) {
+  $('wait-title').textContent = title;
+  $('wait-stage').textContent = stage || '';
+  if (!waitTimer) {
+    waitStart = performance.now();
+    $('wait-time').textContent = '0 s';
+    waitTimer = setInterval(() => { $('wait-time').textContent = Math.round((performance.now() - waitStart) / 1000) + ' s'; }, 250);
+  }
+  $('wait').classList.remove('hidden');
+}
+function unwait() {
+  clearInterval(waitTimer); waitTimer = null;
+  $('wait').classList.add('hidden');
+}
+function refresh() { $('convert').disabled = !(ready && pdf && !busy); }
+
+if (!('WebAssembly' in window) || !('Worker' in window)) {
+  status('This browser cannot run ungrave (it needs WebAssembly and Web Workers).', false);
+} else {
+  worker = new Worker('worker.js');
+  worker.onmessage = onMessage;
+  if ('serviceWorker' in navigator && window.isSecureContext && !new URLSearchParams(location.search).has('nosw')) navigator.serviceWorker.register('sw.js');
+}
+
+function choose(file) {
+  if (!file) return;
+  pdf = file;
+  $('file-name').textContent = file.name;
+  $('first').value = $('last').value = '';
+  convert();
+}
+
+$('open').onclick = () => $('file').click();
+$('file').onchange = e => { choose(e.target.files[0]); e.target.value = ''; };
+document.addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('over'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('over'); });
+document.addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('over'); choose(e.dataTransfer.files[0]); });
+$('convert').onclick = () => convert();
+// a PDF opened with the installed app (file handler)
+if ('launchQueue' in window) launchQueue.setConsumer(async p => { if (p.files.length) choose(await p.files[0].getFile()); });
+
+async function convert() {
+  refresh();
+  if (!pdf) return;
+  if (!ready) {
+    status('Still loading; the conversion starts when ready…', true);
+    wait(`Getting ready to convert ${pdf.name}…`, 'Loading ungrave (the first visit downloads about 35 MB)');
+    return;
+  }
+  busy = true; refresh();
+  status('Converting…', true);
+  wait(`Converting ${pdf.name}…`, 'Reading the score and drawing the proof');
+  const bytes = await pdf.arrayBuffer();
+  worker.postMessage({
+    kind: 'convert', name: pdf.name, bytes,
+    first: parseInt($('first').value) || 0, last: parseInt($('last').value) || 0,
+    source: $('source').value, breaks: $('keepbreaks').checked,
+  }, [bytes]);
+}
+
+function link(id, data, type, name) {
+  const url = URL.createObjectURL(new Blob([data], {type})); urls.push(url);
+  const a = $(id); a.href = url; a.download = name; a.classList.remove('hidden');
+}
+
+function clear() {
+  urls.concat(pageUrls).forEach(u => u && URL.revokeObjectURL(u)); urls = []; pageUrls = [];
+  for (const id of ['dl-mxl', 'dl-xml', 'dl-proof']) $(id).classList.add('hidden');
+  $('drop').classList.add('hidden'); $('main').classList.remove('hidden');
+  $('pages').innerHTML = ''; $('warnings').innerHTML = ''; $('hint').classList.add('hidden');
+}
+
+// proof pages are made into images only when they come near the screen
+const zoom = () => Math.min(2.5, (window.devicePixelRatio || 1) * 1.25);
+const observer = new IntersectionObserver(entries => {
+  for (const e of entries) if (e.isIntersecting && !e.target.dataset.asked) {
+    e.target.dataset.asked = '1';
+    worker.postMessage({kind: 'page', index: +e.target.dataset.index, zoom: zoom()});
+  }
+}, {rootMargin: '1200px 0px'});
+
+function show(m) {
+  clear();
+  const base = pdf.name.replace(/\.pdf$/i, '');
+  link('dl-mxl', m.mxl, 'application/vnd.recordare.musicxml', base + '.mxl');
+  link('dl-xml', m.musicxml, 'application/vnd.recordare.musicxml+xml', base + '.musicxml');
+  link('dl-proof', m.proof, 'application/pdf', base + '.proof.pdf');
+  const p0 = parseInt($('first').value) || 1;
+  m.sizes.forEach(([w, h], i) => {
+    const fig = document.createElement('figure'); fig.id = 'page-' + (p0 + i);
+    fig.innerHTML = `<figcaption>Page ${p0 + i}: the source with its warnings (left), ungrave's result (right)</figcaption>`;
+    const sheet = document.createElement('div'); sheet.className = 'sheet';
+    sheet.style.aspectRatio = `${w} / ${h}`; sheet.dataset.index = i;
+    fig.appendChild(sheet); $('pages').appendChild(fig);
+    observer.observe(sheet);
+  });
+  if (m.hint) { $('hint').textContent = m.hint; $('hint').classList.remove('hidden'); }
+  const list = $('warnings');
+  let n = 0;
+  for (const w of m.warnings) {
+    const li = document.createElement('li');
+    if (w.startsWith('header:')) { li.className = 'header'; li.textContent = w; list.appendChild(li); continue; }
+    n += 1;  // numbered as on the proof
+    li.innerHTML = `<span class="n">${n}.</span>`; li.append(w);
+    const page = /^p(\d+) /.exec(w);
+    if (page && $('page-' + page[1])) {
+      li.className = 'go'; li.title = 'Show page ' + page[1];
+      li.onclick = () => $('page-' + page[1]).scrollIntoView({behavior: 'smooth', block: 'start'});
+    }
+    list.appendChild(li);
+  }
+  if (!n) list.insertAdjacentHTML('beforeend', '<li class="header">No warnings.</li>');
+  status(`Done in ${m.seconds.toFixed(1)} s, ${n} warning${n === 1 ? '' : 's'}`, false);
+}
+
+function showError(m) {
+  clear();
+  const box = document.createElement('div'); box.className = 'error';
+  const title = document.createElement('strong');
+  title.textContent = m.hint !== undefined ? 'This PDF could not be read.' : 'Something went wrong.';
+  box.append(title, m.error + (m.hint ? '\n\n' + m.hint : ''));
+  if (m.hint === undefined) box.append('\n\nPlease report it, with the PDF if you can share it: ',
+    Object.assign(document.createElement('a'), {href: 'https://github.com/jhenin/ungrave/issues', textContent: 'GitHub issues'}));
+  $('pages').appendChild(box);
+}
+
+function onMessage(e) {
+  const m = e.data;
+  if (m.kind === 'status') {
+    status(m.text, true);
+    if (waitTimer && !ready) $('wait-stage').textContent = m.text;
+  }
+  else if (m.kind === 'ready') {
+    ready = true;
+    $('version').textContent = m.version;
+    for (const b of m.backends) $('source').insertAdjacentHTML('beforeend', `<option>${b}</option>`);
+    status(`Ready (${m.seconds.toFixed(1)} s)`, false);
+    refresh();
+    if (pdf) convert();
+  } else if (m.kind === 'result') { busy = false; unwait(); show(m); refresh(); report(m); }
+  else if (m.kind === 'page') {
+    const sheet = document.querySelector(`.sheet[data-index="${m.index}"]`);
+    if (!sheet) return;
+    const url = URL.createObjectURL(new Blob([m.png], {type: 'image/png'})); pageUrls[m.index] = url;
+    const img = new Image(); img.src = url; img.alt = 'Proof page ' + (m.index + 1);
+    sheet.replaceChildren(img);
+  } else if (m.kind === 'error' || m.kind === 'fatal') {
+    busy = false; unwait();
+    if (m.kind === 'fatal') { m.error = 'ungrave could not start in this browser:\n' + m.error; }
+    showError(m); status('Failed', false); refresh(); report(m);
+  }
+}
+
+// automated check: index.html?test=NAME opens /pdf/NAME.pdf (served by web/spike/serve.py) and posts the result back
+const test = new URLSearchParams(location.search).get('test');
+if (test) fetch('/pdf/' + encodeURIComponent(test + '.pdf')).then(r => r.blob())
+  .then(b => choose(new File([b], test + '.pdf', {type: 'application/pdf'})));
+async function report(m) {
+  if (!test) return;
+  const post = (name, body) => fetch('/out/' + encodeURIComponent(name), {method: 'POST', body});
+  await post('app_result.json', JSON.stringify({error: m.error, hint: m.hint, warnings: m.warnings,
+    seconds: m.seconds, pages: m.pages, status: $('status-text').textContent}));
+  if (m.musicxml) await post(test + '.musicxml', m.musicxml);
+  if (m.proof) await post(test + '.proof.pdf', m.proof);
+  await fetch('/done', {method: 'POST', body: ''});
+}
+</script>
+</body>
+</html>

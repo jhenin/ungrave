@@ -1,14 +1,19 @@
-"""Serves the test pages, counts the bytes they download, and saves what they post back.
-python serve.py PORT [OUTDIR [scores...]]: exits when a page posts /done (the interactive page,
-app.html, never does unless opened as app.html?test=NAME).
-Manual test: python serve.py 8000, then open http://127.0.0.1:8000/app.html"""
-import http.server, json, os, pathlib, sys, threading, time, urllib.parse
+"""Serves a folder (default: this one, the measurement page index.html), counts the bytes served, and saves
+what a page posts back; tests/X.pdf is served as /pdf/X.pdf. Exits when a page posts /done.
+    python serve.py PORT [--root SITE] [--out OUTDIR] [SCORES...]
+The web app: build it (python web/build_site.py --out SITE), then python serve.py 8000 --root SITE and open
+http://127.0.0.1:8000/app/ (app/?test=NAME converts tests/NAME.pdf and posts the result to OUTDIR)."""
+import argparse, http.server, json, os, pathlib, sys, threading, time, urllib.parse
 
-HERE = pathlib.Path(__file__).resolve().parent
-TESTS = HERE.parent.parent / 'tests'
-port = int(sys.argv[1])
-out = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else '/tmp/ungrave-web-out')
-scores = sys.argv[3:]
+ap = argparse.ArgumentParser()
+ap.add_argument('port', type=int)
+ap.add_argument('--root', type=pathlib.Path, default=pathlib.Path(__file__).resolve().parent)
+ap.add_argument('--out', type=pathlib.Path, default=pathlib.Path('/tmp/ungrave-web-out'))
+ap.add_argument('scores', nargs='*')
+args = ap.parse_args()
+HERE = args.root.resolve()
+TESTS = pathlib.Path(__file__).resolve().parent.parent.parent / 'tests'
+port, out, scores = args.port, args.out, args.scores
 out.mkdir(parents=True, exist_ok=True)
 served = []          # (path, bytes, seconds since start)
 t0 = time.time()

@@ -27,9 +27,12 @@ converter (installed: `ungrave`, `ungrave-cli`).
    Silicon and Intel) and Linux, tests each (a conversion with its proof, the window's conversion process, the
    window opening), makes the Windows installer (Inno Setup), the disk images and the AppImage, attaches them to a
    GitHub Release, and publishes the package to PyPI (trusted publishing: environment `pypi`).
+3. Its `web` job builds the site (the download page `docs/` and the web app at `app/`, see below), checks that the
+   web app's conversions are the native ones, and its `pages` job publishes it to GitHub Pages (source: "GitHub
+   Actions" in the repository's settings).
 
 The apps' file names carry no version (`ungrave-windows.exe`, `ungrave-macos-arm64.dmg`, `ungrave-macos-intel.dmg`,
-`ungrave-linux.AppImage`), so that the download page (`docs/index.html`, GitHub Pages from `docs/`) links to
+`ungrave-linux.AppImage`), so that the download page (`docs/index.html`, published by the workflow) links to
 `releases/latest/download/<name>` and needn't change. Run the workflow by hand (Actions > build > Run workflow) to
 try the builds without releasing: the files are then the run's artifacts.
 
@@ -43,6 +46,26 @@ packaging/appimage.sh dist/ungrave ungrave-linux.AppImage path/to/appimagetool  
 The app is two programs in one folder: `ungrave` (the window) and `ungrave-cli` (the command line, and the window's
 conversion process: `ungrave-cli --worker JSON`, since a Windows window program has no standard output).
 `ungrave --smoke` opens the window and closes it (a packaging test).
+
+### The web app (`web/`)
+
+ungrave itself, unchanged, run in the browser by [Pyodide](https://pyodide.org) (CPython in WebAssembly) in a Web
+Worker, with PyMuPDF's WebAssembly wheel (PyPI) and music21; the proof is `proof.py`'s, verovio's JavaScript toolkit
+standing in for its Python module (`verovio_shim.py`). `index.html` (the page), `worker.js` (loading, conversion),
+`app.py` (the Python side), `sw.js` (a service worker: later visits and offline use from the cache),
+`build_site.py` (the site: `docs/` at the root, the app at `app/`; the pinned versions of Pyodide, PyMuPDF, verovio
+and the wheels, from jsDelivr and PyPI, in `app/config.json`; only ungrave's wheel and music21's without its corpus,
+`trim_music21.py`, are served by the site). PyMuPDF's wheel must match Pyodide's ABI (Pyodide 0.29: CPython 3.13,
+`pyemscripten_2025_0`): change them together.
+
+```sh
+python web/build_site.py --out /tmp/site                 # builds ungrave's wheel from this checkout
+python web/spike/serve.py 8000 --root /tmp/site          # then open http://127.0.0.1:8000/app/
+web/test_app.sh /tmp/site /tmp/browser Victoria          # tests/Victoria.pdf in headless Firefox
+python web/native_ref.py /tmp/native Victoria && python web/spike/same.py /tmp/native /tmp/browser
+```
+
+`web/spike/` holds the feasibility test and its measurements (`REPORT.md`).
 
 ## Helper scripts
 
