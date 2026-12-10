@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>ungrave in Pyodide: feasibility test</title>
+<pre id="log"></pre>
+<script>
+const log = document.getElementById('log');
+const w = new Worker('worker.js');
+w.onmessage = e => { log.textContent += e.data + '\n'; };
+</script>

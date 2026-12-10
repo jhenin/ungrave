@@ -1,0 +1,8 @@
+assets/
+__pycache__/
+# run outputs
+*.log
+results.json
+served.json
+*.musicxml
+*.proof.pdf
