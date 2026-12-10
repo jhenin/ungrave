@@ -8,6 +8,7 @@ Tolerances given in points are those of Encore's 16pt staff (4pt staff space); f
 take a `u` argument scale them by u = staff space / 4.
 """
 import collections
+import copy
 import os
 import re
 import tempfile
@@ -411,6 +412,8 @@ def build(systems_all, log, nparts=4):
                 parts[pi].append(dict(hp_points=hpp, hp_kind=hpk, hp_cont=hpc, xa=a, xb=b, events=ev, time=show, key=curkey[pi],
                                       clef=st.clef_at(a), dyn=dyn, words=words, meter=time, newsys=(mi == 0),
                                       barstyle=sd.get('barstyles', {}).get(b),
+                                      # its closing barline doesn't cross the staff (Mensurstrich)
+                                      open_bar=any(abs(b - x_) < 1 for x_ in sd.get('mensur', ())),
                                       bar_fermata=sd.get('bar_fermatas', {}).get(b),
                                       repeat_start='forward' in reps.get(a, ()), repeat_end='backward' in reps.get(b, ()),
                                       volta=volta,
@@ -433,6 +436,79 @@ def build(systems_all, log, nparts=4):
                     if multi > 1:
                         m0.update(barstyle=None, bar_fermata=None, repeat_end=False)
     return parts
+
+
+def _plain(d):
+    """`d` (quarters) is one note value, dotted or not (no tuplet)."""
+    return any(d == F(2) ** k * f for k in range(-6, 5) for f in (1, F(3, 2), F(7, 4)))
+
+
+def carry_over(parts):
+    """A note printed across a barline that doesn't cross its staff (Mensurstriche, an early-music edition's
+    barlines between the staves): its measure is overfull and the next one short, each by the part of the note
+    after the barline. That part goes to the next measure as a note tied from the first part (MusicXML measures
+    add up). Per voice, in order: a measure overfull by d whose last event is a chord longer than d (both parts
+    plain note values) carries d over when the measures after it then add up: the next one lacks exactly d (or
+    is empty), or is itself overfull, and so on, through open barlines (a carried note may push the next
+    measure's last note across its barline, a breve may cover the next measure)."""
+    def dur(k, o):
+        return o['dur'] if k == 'r' else o[0].dur
+
+    def mlen(m):
+        return F(m['meter'][0] * 4, m['meter'][1])
+
+    def voice(m, v):
+        return [e for e in m['events'] if voice_of(e[0], e[2]) == v]
+
+    def splits(m, ev, over):
+        # the measure's last event can carry `over` across its closing barline
+        if not m.get('open_bar') or not ev:
+            return False
+        k, _, ch = ev[-1]
+        return k == 'c' and not ch[0].tuplet and not ch[0].grace and ch[0].dur > over \
+            and _plain(over) and _plain(ch[0].dur - over)
+
+    def fits(ms, j, v, c):
+        # measure j, receiving `c` quarters from the one before, adds up (carrying its own surplus on)
+        if j >= len(ms) or not ms[j]['meter']:
+            return False
+        ev = voice(ms[j], v)
+        tot = sum(dur(k, o) for k, _, o in ev) + c
+        if tot == mlen(ms[j]):
+            return True
+        return tot > mlen(ms[j]) and splits(ms[j], ev, tot - mlen(ms[j])) and fits(ms, j + 1, v, tot - mlen(ms[j]))
+
+    for ms in parts:
+        for i, m in enumerate(ms[:-1]):
+            if not m.get('open_bar') or not m['meter']:
+                continue
+            for v in sorted({voice_of(k, o) for k, _, o in m['events']}):
+                ev = voice(m, v)
+                over = sum(dur(k, o) for k, _, o in ev) - mlen(m)
+                if over <= 0 or not splits(m, ev, over) or not fits(ms, i + 1, v, over):
+                    continue
+                ch = ev[-1][2]
+                first = ch[0].dur - over
+                cont = []
+                for h in ch:
+                    c = copy.copy(h)
+                    c.dur, c.dots = over, 0
+                    c.tie_stop, c.tie_start = True, h.tie_start
+                    c.slur_start, c.slur_keys_start = 0, []
+                    h.slur_stop, h.slur_keys_stop = 0, []
+                    c.lyrics, c.artic, c.graces, c.figures = {}, [], [], []
+                    c.beams, c.beam_rects, c.beam_types, c.acc, c.tremolo, c.tremolo2 = 0, [], [], None, 0, None
+                    h.dur, h.tie_start = first, True
+                    cont.append(c)
+                for c in cont:
+                    c.chord = cont
+                # figures over the part after the barline go with it
+                figs = ch[0].figures
+                cont[0].figures = [((f * (first + over) - first) / over, fg) for f, fg in figs
+                                   if f * (first + over) >= first]
+                ch[0].figures = [(f * (first + over) / first, fg) for f, fg in figs if f * (first + over) < first]
+                nxt = ms[i + 1]
+                nxt['events'].insert(0, ('c', nxt['xa'] + 0.5, cont))
 
 
 def measured_symbols(parts):

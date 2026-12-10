@@ -380,7 +380,11 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
 - Short barlines (early-music editions: MuseScore's "short"/"tick" styles): a stroke of barline width shorter
   than the staff, at the same x on every staff of the system, is a barline of each (`tick_barlines`). So are
   barlines between the staves (Mensurstriche): a stroke across every gap of the system, from a staff's bottom line
-  to the next one's top line without entering either. Not seen in a score yet: only a unit test.
+  to the next one's top line without entering either (seen in a LilyPond edition). A note printed across such a
+  barline (they don't cross the staves) is tied across it (`common.carry_over`, measures `open_bar`): its measure is
+  overfull and the next short by the part after the barline, per voice and in a chain (the carried part may push
+  the next measure's last note across its barline; a breve may cover the next measure); only when the measures then
+  add up and both parts are plain note values.
 - A range indication (ambitus) between the key and the opening time signature (MuseScore): noteheads before the
   opening time signature are not music.
 - A time symbol (C, cut C) whose measures hold twice its usual length in every part through a run of measures

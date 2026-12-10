@@ -1231,7 +1231,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 if cover:
                     thick_brackets.append(dict(symbol='square', staves=cover, barthrough=through_(cover)))
         sysdata = []
-        sys_barls = barls + tick_barlines(system, barls, sp, stems)
+        mensur = []  # (x, staff) of the barlines between the staves (Mensurstriche)
+        sys_barls = barls + tick_barlines(system, barls, sp, stems, mensur)
         sys_barls += missing_barlines(system, sys_barls, sp)
         for pi, st in enumerate(system):
             gs = sorted(by_staff[id(st)], key=lambda g: g.x)
@@ -1239,7 +1240,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             ssp = st.sp if abs(st.sp - sp) > 0.02 * sp else sp
             sdata = parse_staff(st, gs, stems, sys_barls, beams, ssp, staff_hsize(st.sp), where, log, fnt,
                                 align_sp=max(s_.sp for s_ in system) if mixed_sizes else None)
-            sdata.update(page=pageno, sysno=si + 1, staff=st, glyphs=gs)
+            sdata.update(page=pageno, sysno=si + 1, staff=st, glyphs=gs,
+                         mensur=[x for x, s_ in mensur if s_ is st])
             # an acciaccatura: a short slanted stroke across a grace chord's stem (MuseScore 4)
             for ch in sdata['chords']:
                 for gch in ch[0].graces:
@@ -1736,11 +1738,11 @@ def staff_barlines(st, barls, sp):
     return [v for v in barls if v[1] <= st.bar0 + 0.2 * sp and v[2] >= st.bar1 - 0.2 * sp and st.x0 + 0.5 < v[0] <= st.x1 + 0.5]
 
 
-def tick_barlines(system, barls, sp, thin=()):
+def tick_barlines(system, barls, sp, thin=(), mensur=None):
     """Barlines of early-music editions that don't cross the staves: short ones (tick or short styles: a stroke
     of barline width shorter than the staff, within it or across its top line, at the same x on every staff of
     the system) and ones between the staves (Mensurstriche, across every gap). Returned as verticals over
-    each staff."""
+    each staff. `mensur`, a list, gets (x, staff) of the Mensurstriche."""
     def ticks(st):
         return [v for v in barls if 1 * sp < v[2] - v[1] < 3.5 * sp and st.top - 1.5 * sp < v[1] and v[2] < st.yb + 0.5 * sp
                 and st.x0 + 0.5 < v[0] <= st.x1 + 0.5]
@@ -1772,6 +1774,8 @@ def tick_barlines(system, barls, sp, thin=()):
                 j += 1
             if j - i >= 2 or len(has) == 1:
                 out += [(v[0], st.top, st.yb, v[3]) for st in system[i:j + 1]]
+                if mensur is not None:
+                    mensur += [(v[0], st) for st in system[i:j + 1]]
             i = j
     return out
 
@@ -3098,6 +3102,7 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     common.fill_unmetered(parts)
     common.measured_symbols(parts)
     single_voice_runs(parts)
+    common.carry_over(parts)
     fix_ties(parts)
     resolve_open_arcs(parts)
     link_hyphens(parts)

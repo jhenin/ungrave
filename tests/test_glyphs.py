@@ -889,6 +889,17 @@ class TestVectorRules(unittest.TestCase):
         self.assertEqual(len(re.findall(r"<measure ", xml)), 160)  # (four parts of 40)
         self.assertIn("<part-name />", xml)
 
+    @unittest.skipUnless(private_rule("mensurstriche"), "private score not present")
+    def test_mensurstriche(self):
+        # barlines between the staves only: notes printed across them are tied across them; the duration check
+        # finds only the final longas (in a 2/2 measure, as printed)
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("mensurstriche")), f"{d}/r.musicxml")
+        self.assertEqual(sorted(w.split(': ', 1)[1] for w in warnings if 'duration' in w),
+                         ["duration 16 != 4  events=[('c', 507)]"] + ["duration 16 != 4  events=[('c', 520)]"] * 2)
+        self.assertFalse([w for w in warnings if 'start at' in w])
+
     @unittest.skipUnless(private_rule("encore_glyph_lines"), "private score not present")
     def test_encore_glyph_lines(self):
         # Encore draws staves, stems, barlines with glyphs, read as lines from their ink; ties stroked in halves;
@@ -946,10 +957,46 @@ class TestVectorRules(unittest.TestCase):
         # between the staves (Mensurstrich): across every gap, without entering the staves
         staves3 = staves + [vector.MStaff(96, 0, 200, 4)]
         strokes = [(120, 16, 40, 0.65), (120, 56, 80, 0.65), (170, 16, 40, 0.65)]  # (x 170: one gap only)
-        self.assertEqual(vector.tick_barlines(staves3, strokes, 4),
+        mensur = []
+        self.assertEqual(vector.tick_barlines(staves3, strokes, 4, mensur=mensur),
                          [(120, 0, 16, 0.65), (120, 40, 56, 0.65), (120, 80, 96, 0.65)])
+        self.assertEqual(mensur, [(120, st) for st in staves3])
         # a barline through the whole system is not one of these (it enters the staves)
         self.assertEqual(vector.tick_barlines(staves3, [(60, 0, 96, 0.65)], 4), [])
+
+    def test_carry_over(self):
+        # a note printed across a barline between the staves (Mensurstrich) is tied across it: a whole note after a
+        # half rest in 2/2 (the next measure: its second half, then a half); a breve covering the next measure; the
+        # carried note pushing the next measure's last note across its barline. Not across an ordinary barline.
+        import types
+        from fractions import Fraction as F
+        from ungrave import common
+
+        def chord(d):
+            n = common.Note(types.SimpleNamespace(x=0, y=0), 'whole', 0)
+            n.dur = d
+            return [n]
+
+        def meas(evs, open_bar=True):
+            return dict(meter=(2, 2), open_bar=open_bar, xa=0, newsys=False,
+                        events=[('c', i, chord(d)) if d > 0 else ('r', i, dict(dur=-d)) for i, d in enumerate(evs)])
+
+        def durs(ms):
+            return [[(o[0].dur, o[0].tie_start, o[0].tie_stop) if k == 'c' else -o['dur'] for k, _, o in m['events']]
+                    for m in ms]
+        ms = [meas([-2, 4]), meas([2])]
+        common.carry_over([ms])
+        self.assertEqual(durs(ms), [[-2, (2, True, False)], [(2, False, True), (2, False, False)]])
+        ms = [meas([8]), meas([]), meas([4])]
+        common.carry_over([ms])
+        self.assertEqual(durs(ms), [[(4, True, False)], [(4, False, True)], [(4, False, False)]])
+        ms = [meas([-2, 4]), meas([1, 2]), meas([1, 2])]
+        common.carry_over([ms])
+        self.assertEqual(durs(ms), [[-2, (2, True, False)], [(2, False, True), (1, False, False), (1, True, False)],
+                                    [(1, False, True), (1, False, False), (2, False, False)]])
+        ms = [meas([-2, 4], open_bar=False), meas([2])]
+        common.carry_over([ms])
+        self.assertEqual(durs(ms), [[-2, (4, False, False)], [(2, False, False)]])
 
     def test_measured_symbols(self):
         # cut C over measures of a breve in every part means 4/2; over measures of 2/2 it stays 2/2
