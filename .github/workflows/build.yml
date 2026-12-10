@@ -1,8 +1,8 @@
 # The downloadable apps (Windows installer, macOS disk images, Linux AppImage), built with PyInstaller
 # (packaging/ungrave.spec) and tested, and the web site (docs/ and the web app, web/), built and tested; on a
 # version tag (vX.Y.Z) the apps go to a GitHub Release, the Python package to PyPI and the site to GitHub Pages
-# (its source must be "GitHub Actions" in the repository's settings); their version is the tag's
-# (setuptools-scm). Run by hand (Actions > build > Run workflow) to try the builds without releasing.
+# (its source must be "GitHub Actions" in the repository's settings; it goes live once built and tested, whatever
+# the app builds do); their version is the tag's (setuptools-scm). Run by hand (Actions > build > Run workflow) to try the builds without releasing.
 name: build
 
 on:
@@ -69,7 +69,12 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           mkdir dmg && cp -R dist/ungrave.app dmg/ && ln -s /Applications dmg/Applications
-          hdiutil create -volname ungrave -srcfolder dmg -format UDZO -ov "${{ matrix.asset }}"
+          # (hdiutil may fail on a busy disk image, "Resource busy", on GitHub's runners: tried again)
+          for i in 1 2 3 4; do
+            hdiutil create -volname ungrave -srcfolder dmg -format UDZO -ov "${{ matrix.asset }}" && break
+            [ $i = 4 ] && exit 1
+            sleep 10
+          done
       - name: AppImage
         if: runner.os == 'Linux'
         run: |
@@ -141,7 +146,7 @@ jobs:
 
   pages:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [web, release, pypi]   # the app installs nothing from PyPI's ungrave, but goes live with the release
+    needs: web   # not the apps: the web app has its own wheel (built in `web`), nothing from the release or PyPI
     runs-on: ubuntu-latest
     permissions:
       pages: write
