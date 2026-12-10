@@ -2,7 +2,7 @@
 
 - Header, two rows: the workflow (open a PDF or drop one on the window: it is converted at once, a `Job` in the
   worker process; the file; the two main buttons, Open in notation program and Save MusicXML), then the
-  conversion's options (pages, source program, no breaks; Convert again; Glyphs... for the glyph panel).
+  conversion's options (pages, source program, keep breaks; Convert again; Glyphs... for the glyph panel).
 - Info bar (`guide`): what needs fixing, with its action (characters to teach, answers to try, a PDF that can't
   be read). Fixes stay in the background: their tabs are hidden until needed (`fix_tabs`).
 - Proof: the proof PDF (each source page beside the rendering of the result, warnings marked) page by page;
@@ -226,9 +226,10 @@ class App(QMainWindow):
         self.source.addItems(['auto'] + sorted(BACKENDS))
         self.source.setCurrentText(self.settings.get('source', 'auto'))
         self.source.setToolTip('the program that made the PDF (auto: detected)')
-        self.nobreaks = QCheckBox('No breaks')
-        self.nobreaks.setChecked(self.settings.get('no_breaks', False))
-        self.nobreaks.setToolTip("leave out the source's system and page breaks (for a new layout)")
+        self.keepbreaks = QCheckBox('Keep breaks')
+        self.keepbreaks.setChecked(self.settings.get('keep_breaks', False))
+        self.keepbreaks.setToolTip("keep the source's system and page breaks (else the notation program lays the "
+                                   "score out anew)")
         self.convert_btn = QPushButton('Convert again')
         self.convert_btn.setToolTip('convert with these options (a PDF is converted as soon as it is opened)')
         self.convert_btn.clicked.connect(self.convert)
@@ -245,7 +246,7 @@ class App(QMainWindow):
         self.survey_btn.setToolTip("the music font's characters ungrave doesn't read, to teach it (your own glyph data)")
         self.survey_btn.clicked.connect(lambda: self.survey(show=True))
         for w in (label('Pages'), self.first, label('to'), self.last, QLabel(' '), label('Source'), self.source,
-                  QLabel(' '), self.nobreaks, QLabel(' '), self.convert_btn, self.progress, self.cancel_btn):
+                  QLabel(' '), self.keepbreaks, QLabel(' '), self.convert_btn, self.progress, self.cancel_btn):
             row2.addWidget(w)
         row2.addStretch(1)
         row2.addWidget(self.survey_btn)
@@ -620,7 +621,7 @@ class App(QMainWindow):
         src = self.source.currentText()
         self.job = A.Job(pdf=self.pdf, dst=str(d / f'result{self.runs}.musicxml'),
                          proof=str(d / f'proof{self.runs}.pdf'), first=first, last=last,
-                         source=None if src == 'auto' else src, breaks=not self.nobreaks.isChecked())
+                         source=None if src == 'auto' else src, breaks=self.keepbreaks.isChecked())
         self.busy(True, 'Converting...')
 
     def cancel(self):
@@ -1081,7 +1082,7 @@ class App(QMainWindow):
         self.cancel()
         self.timer.stop()
         self.settings.update(qt_geometry=bytes(self.saveGeometry().toHex()).decode(), source=self.source.currentText(),
-                             no_breaks=self.nobreaks.isChecked())
+                             keep_breaks=self.keepbreaks.isChecked())
         self.settings.pop('geometry', None)
         A.save_settings(self.settings)
         if self.proof is not None:

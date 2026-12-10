@@ -135,7 +135,7 @@ project. Output goes through music21. One backend per source program: `encore`, 
   user data, `Job` = `worker.py` run as `python -m ungrave.gui.worker` in a new process: backend profiles are built
   at import, so glyph answers are read only by a fresh process; value menus/parsing of the glyph panel),
   `window.py` (a header of two rows: the workflow (open, file, open in notation program, Save MusicXML) over the
-  conversion's options (pages, source, no breaks, Convert again, Glyphs...); an info bar (`guide`) for what needs
+  conversion's options (pages, source, keep breaks, Convert again, Glyphs...); an info bar (`guide`) for what needs
   fixing; an empty drop page until a PDF is opened; tabs Proof = the proof PDF page by page + warnings located by
   `proof.locate`, then the fix tabs, hidden until needed (`fix_tabs`; fixes should stay less prominent than
   convert -> check -> save): Unknown characters = `glyphs.prepare(..., user=True)` Session with crops from
@@ -158,8 +158,9 @@ project. Output goes through music21. One backend per source program: `encore`, 
   `placeholder` groups (one dot each) are dropped. Warning prefixes `pN sM`
   (page and system, both from 1) are part of this interface: keep them.
 - Breaks: `to_music21` writes the source's system/page breaks (`<print new-system/new-page>`), so the
-  rendering follows the source pages; `--no-breaks` strips them (`common.strip_breaks`) after the proof is
-  made, so the proof always follows the source's pages. A break may share its `<print>` with a hidden staff.
+  rendering follows the source pages; the CLI and the window strip them (`common.strip_breaks`) unless `--keep-breaks`
+  / "Keep breaks" (off by default; `convert(breaks=True)` keeps them, the API default) after the proof is made, so
+  the proof always follows the source's pages. A break may share its `<print>` with a hidden staff.
 - Hidden staves: a part left out of a system (filler measures, `box` None) gets `<staff-details
   print-object="no">` there and `"yes"` when it returns (music21 `StaffLayout(hidden=...)`; `staff_details`
   adds the staff number in braced parts). MuseScore honours it; verovio doesn't (see proof.py). Page margins

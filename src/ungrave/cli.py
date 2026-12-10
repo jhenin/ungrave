@@ -55,9 +55,10 @@ def main(argv=None):
                     help="program that produced the PDF (default: auto-detect)")
     ap.add_argument("--proof", action="store_true",
                     help="also write NAME.proof.pdf: each source page with the warnings marked, "
-                         "next to the result's rendering (laid out like the source, even with --no-breaks)")
-    ap.add_argument("--no-breaks", action="store_true",
-                    help="leave out the source's system and page breaks (for a new layout)")
+                         "next to the result's rendering (laid out like the source, with or without --keep-breaks)")
+    ap.add_argument("--keep-breaks", action="store_true",
+                    help="keep the source's system and page breaks (default: left out, for the notation "
+                         "program to lay the score out anew)")
     ap.add_argument("-f", "--force", action="store_true",
                     help="replace the output files even if they were not written by ungrave "
                          "(e.g. the MusicXML exported with the PDF)")
@@ -79,7 +80,7 @@ def main(argv=None):
     try:
         proof = out.with_suffix(".proof.pdf") if args.proof else None
         warnings = convert(str(args.pdf), str(out), first, last, source=args.source,
-                           breaks=not args.no_breaks, proof=proof and str(proof), overwrite=args.force)
+                           breaks=args.keep_breaks, proof=proof and str(proof), overwrite=args.force)
     except UnsupportedPDF as e:
         print(e, file=sys.stderr)
         print(hint_unsupported(str(args.pdf)), file=sys.stderr)

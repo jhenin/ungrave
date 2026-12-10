@@ -45,7 +45,7 @@
   <span id="file-name"></span>
   <label>Pages <input id="first" type="number" min="1" placeholder="first"> – <input id="last" type="number" min="1" placeholder="last"></label>
   <label>Source <select id="source"><option value="">detect</option></select></label>
-  <label><input id="nobreaks" type="checkbox"> No breaks</label>
+  <label><input id="keepbreaks" type="checkbox"> Keep breaks</label>
   <button id="convert" class="primary" disabled>Convert</button>
   <a id="dl-mxl" class="button hidden" download>Save .mxl</a>
   <a id="dl-xml" class="button hidden" download>.musicxml</a>
@@ -93,7 +93,7 @@ async function convert() {
   worker.postMessage({
     name: pdf.name, bytes,
     first: parseInt($('first').value) || 0, last: parseInt($('last').value) || 0,
-    source: $('source').value, breaks: !$('nobreaks').checked,
+    source: $('source').value, breaks: $('keepbreaks').checked,
     zoom: Math.min(2, (window.devicePixelRatio || 1) * 1.2),
   }, [bytes]);
 }

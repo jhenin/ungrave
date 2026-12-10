@@ -16,7 +16,7 @@ def unknown_glyphs(warnings):
     return sorted({m.group(1) for w in warnings for m in [re.search(r'unknown glyph (\S+)', w)] if m})
 
 
-def run(pdf, dst, proof=None, first=None, last=None, source=None, breaks=True):
+def run(pdf, dst, proof=None, first=None, last=None, source=None, breaks=False):
     """{'ok': True, 'warnings': [{'text', 'places': [[page, [x0, y0, x1, y1]]...]}], 'unknown': [...],
     'first': first page} or {'ok': False, 'error', 'unsupported': bool, 'diagnosis': text, 'step'}.
     Places are where `proof.locate` finds each warning, in the source page's points (the proof page shows

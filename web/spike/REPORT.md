@@ -65,7 +65,7 @@ memory use. (The proof works: see below.)
 
 `python3 serve.py 8000`, then open http://127.0.0.1:8000/app.html. Open or drop a PDF: it converts with
 ungrave's own `convert(..., proof=...)` and shows the proof pages, the warnings (click one with a page to
-jump there) and the downloads (.mxl, .musicxml, proof PDF). Options: pages, source, no breaks.
+jump there) and the downloads (.mxl, .musicxml, proof PDF). Options: pages, source, keep breaks.
 
 The proof is `proof.py` unchanged: `verovio_shim.py` is a `verovio` module that passes its calls to verovio's
 JavaScript toolkit (6.4.1, `assets/verovio/`, 7.4 MB more to download). On Brahms Zum Schluss the browser's proof

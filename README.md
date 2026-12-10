@@ -47,7 +47,7 @@ converts from the command line.
 `ungrave` (or `ungrave score.pdf`) opens the window, on Windows, macOS and Linux:
 
 - open a PDF (or drop it on the window): it is converted at once. The second row (pages, source program,
-  "No breaks") is for converting again differently;
+  "Keep breaks") is for converting again differently;
 - the **Proof** tab shows each page of the original beside the result as read, with the warnings listed beside it.
   Selecting a warning shows its place; clicking a place marked in red selects its warning; **Save proof...** keeps
   the proof PDF;
@@ -67,7 +67,7 @@ ungrave-cli score.pdf -o out.musicxml    # plain (uncompressed) MusicXML, or ano
 ungrave-cli score.pdf -p 1-2             # only pages 1 to 2
 ungrave-cli score.pdf --source finale    # don't guess the source program
 ungrave-cli score.pdf --proof            # also writes score.proof.pdf, to check the result
-ungrave-cli score.pdf --no-breaks        # let the notation program lay the score out anew
+ungrave-cli score.pdf --keep-breaks      # keep the PDF's line and page breaks
 ```
 
 Open the resulting `.mxl` file (compressed MusicXML) in MuseScore, Sibelius, Finale, Dorico or any
@@ -80,10 +80,10 @@ only the requested pages are written.
 ungrave never replaces a file it didn't write: if `score.mxl` already exists (for example the
 MusicXML exported with the PDF), it stops and asks for another name (`-o`), or `--force`.
 
-The result keeps the PDF's line and page breaks, so that it opens looking like the original.
-`--no-breaks` leaves them out, for a new layout (other page size, larger staves, parts). Use it too
-when the result lays out badly: a notation program may need more room than the original's program
-for the same measures, and then splits systems and pushes pages.
+The result leaves out the PDF's line and page breaks: the notation program lays the score out anew
+(its own page size, staff size, parts). `--keep-breaks` (in the window, "Keep breaks") keeps them, so
+that the result opens looking like the original; a notation program may need more room than the
+original's program for the same measures, though, and then splits systems and pushes pages.
 
 `--proof` writes a PDF to check the result with: each page of the original, with the places
 that raised a warning marked in red, next to the same page rendered from the result, and the
