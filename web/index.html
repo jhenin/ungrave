@@ -149,8 +149,26 @@ function unwait() {
 }
 function refresh() { $('convert').disabled = !(ready && pdf && !busy); }
 
-if (!('WebAssembly' in window) || !('Worker' in window)) {
-  status('This browser cannot run ungrave (it needs WebAssembly and Web Workers).', false);
+// what Pyodide needs: WebAssembly with exception handling (Chromium 95, Firefox 100, Safari 15.2; a module declaring
+// an exception tag validates only there), BigInt, Web Workers. Older engines (Konqueror on Qt 5's WebEngine is
+// Chromium 87) fail inside Pyodide with a bare "pyodide.asm.js failed to load"
+function capable() {
+  try {
+    const tag = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 13, 3, 1, 0, 0]);
+    return 'Worker' in window && typeof BigInt === 'function' && WebAssembly.validate(tag);
+  } catch (e) { return false; }
+}
+const TOO_OLD = 'This browser is too old for ungrave in the browser: it needs one from 2023 or later (Firefox, Chrome, ' +
+  'Edge or Safari, kept up to date).';
+
+if (!capable()) {
+  status('This browser cannot run ungrave.', false);
+  $('open').disabled = true;
+  const box = document.querySelector('#drop .box');
+  box.style.cursor = 'default';
+  box.replaceChildren(Object.assign(document.createElement('strong'), {textContent: TOO_OLD}),
+    Object.assign(document.createElement('p'), {textContent: 'The desktop app works on any computer, without a browser: '}));
+  box.lastChild.append(Object.assign(document.createElement('a'), {href: '../', textContent: 'download it here'}), '.');
 } else {
   worker = new Worker('worker.js');
   worker.onmessage = onMessage;
@@ -166,7 +184,7 @@ function choose(file) {
 }
 
 $('open').onclick = () => $('file').click();
-document.querySelector('#drop .box').onclick = () => $('file').click();
+if (!$('open').disabled) document.querySelector('#drop .box').onclick = () => $('file').click();
 $('file').onchange = e => { choose(e.target.files[0]); e.target.value = ''; };
 document.addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('over'); });
 document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('over'); });
@@ -282,7 +300,11 @@ function onMessage(e) {
     sheet.replaceChildren(img);
   } else if (m.kind === 'error' || m.kind === 'fatal') {
     busy = false; unwait();
-    if (m.kind === 'fatal') { m.error = 'ungrave could not start in this browser:\n' + m.error; }
+    if (m.kind === 'fatal') {
+      m.error = 'ungrave could not start in this browser:\n' + m.error;
+      m.error += '\n\nA browser from before 2023, or an ad or script blocker stopping the download from ' +
+        'cdn.jsdelivr.net, does this. Try an up-to-date Firefox, Chrome, Edge or Safari, or the desktop app.';
+    }
     showError(m); status('Failed', false); refresh(); report(m);
   }
 }
