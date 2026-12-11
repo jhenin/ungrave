@@ -892,13 +892,28 @@ class TestVectorRules(unittest.TestCase):
     @unittest.skipUnless(private_rule("mensurstriche"), "private score not present")
     def test_mensurstriche(self):
         # barlines between the staves only: notes printed across them are tied across them; the duration check
-        # finds only the final longas (in a 2/2 measure, as printed)
+        # finds only the final longas (in a 2/2 measure, as printed; LilyPond's plain u/dM2neomensural too)
         import ungrave
         with tempfile.TemporaryDirectory() as d:
             warnings = ungrave.convert(str(private_rule("mensurstriche")), f"{d}/r.musicxml")
         self.assertEqual(sorted(w.split(': ', 1)[1] for w in warnings if 'duration' in w),
-                         ["duration 16 != 4  events=[('c', 507)]"] + ["duration 16 != 4  events=[('c', 520)]"] * 2)
+                         ["duration 16 != 4  events=[('c', 507)]"] + ["duration 16 != 4  events=[('c', 520)]"] * 7)
         self.assertFalse([w for w in warnings if 'start at' in w])
+
+    @unittest.skipUnless(private_rule("lilypond_figures"), "private score not present")
+    def test_lilypond_figures(self):
+        # LilyPond: figured bass set in the music font (time digits of a smaller size under the staff, small
+        # accidentals in their rows); a word's syllables set closer than a word space, no hyphen drawn, are one word
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("lilypond_figures")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertFalse([w for w in warnings if "not attached" in w or "syllables for" in w])
+        self.assertGreater(len(re.findall(r"<figured-bass", xml)), 200)
+        syl = re.findall(r"<syllabic>(\w+)</syllabic>\s*<text>([^<]*)</text>", xml)
+        self.assertNotIn(("single", "un"), syl)
+        self.assertIn(("begin", "un"), syl)
+        self.assertIn(("end", "ter"), syl)
 
     @unittest.skipUnless(private_rule("encore_glyph_lines"), "private score not present")
     def test_encore_glyph_lines(self):

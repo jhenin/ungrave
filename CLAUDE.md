@@ -805,6 +805,9 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   (the LilyPond suite's 74a fails it too). The proof draws verovio's SMuFL figure accidentals (U+EA63-EA67) as
   Unicode (MuPDF lacks the music font). Not handled: figures above the staff, typed accidentals ('#', 'b'),
   continuation lines.
+- LilyPond sets figures in its music font: time digits of a smaller size than the staff's (Emmentaler-13 under
+  Emmentaler-16 staves), below their staff, with smaller accidentals (`music_figure_digits`: each a text for
+  `figured_bass`, sized as drawn, half the em; put back when they make no figures).
 
 ## LilyPond backend: how the PDF encodes music
 
@@ -824,7 +827,7 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
   `vector`; it also removed stray texts in other scores).
 - Incipits sit up to ~0.6 sp off their staff's height (`split_incipits` allows a staff space). The voices'
   ranges (ambitus: heads and accidentals before the opening clef) are dropped.
-- Neomensural notes (a modern edition's `noteheads.sM1neomensural` breve, `[ud][rl]M2neomensural` longa with its stem:
+- Neomensural notes (a modern edition's `noteheads.sM1neomensural` breve, `[ud][rl]?M2neomensural` longa with its stem:
   a final note) are read: `[names]` is looked up before the ancient-notation rule (`emmentaler.ANCIENT`), which still
   drops mensural/petrucci glyphs (incipits). The longa is SMuFL `mensuralWhiteLonga` (U+E95D), notehead value
   `longa` (16 quarters). Its missing note had made the last measure look empty, dropped with its final barline.
@@ -835,6 +838,10 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
   head's centre: 1.48 sp over a half note with its stem up) is that note's only (`Note.ficta`: not carried through the measure). Written as an ordinary `<accidental>` (music21 doesn't
   write `<accidental-mark>`).
 - Ligature brackets (square brackets over notes) are not read.
+- Lyrics: LilyPond keeps a minimum space between words (0.173 em, many at that floor) and leaves the hyphen out
+  between syllables too close for one (0.03-0.15 em): two syllables of a row nearer than `LYRIC_WORD_SPACE` (0.16 em,
+  `lilypond.LILYPOND`) with no hyphen drawn are one word. Not MuseScore (words as close as pieces). A piece at the
+  floor (0.172 em) stays a word of its own.
 - A staff may be left blank (no rest) in a system's last measure while the others play: `build` keeps that
   measure as an invisible measure rest. Only a space after the last barline that is blank in every staff is a
   cautionary key/time area (no measure). Dropping it had shifted that part's measures, and with them its

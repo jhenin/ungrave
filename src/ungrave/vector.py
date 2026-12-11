@@ -53,6 +53,9 @@ BASE = types.SimpleNamespace(
     LYRIC_HYPHEN_SPLIT=False,  # every '-' in a lyric span after a letter ends a syllable (Finale sets close
                          # syllables without spaces: "vis-ce-ra"); else a '-' inside a span is text
     LYRIC_DASH_HYPHEN=False,  # a syllable ending in '-' is hyphenated (Capella); else the '-' is text (MuseScore)
+    LYRIC_WORD_SPACE=None,  # em: two syllables of a row closer than this, no hyphen drawn between them, are one
+                         # word (LilyPond: words at least 0.173 em apart, a word's pieces too close for a hyphen
+                         # 0.03-0.15); None: a gap alone never joins syllables (MuseScore sets words as close)
     TEXT_SYMBOLS=None,   # regex: text spans made only of symbols set in a text font (e.g. dynamics letters)
     TEXT_SYMBOL_MAP={},  # their characters -> characters of the tables
     TEXT_SYMBOL_FONTS=(),  # only spans of these fonts (names without subset prefix); () = any font
@@ -972,8 +975,17 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 and any(sys_[-1] is near_st for sys_ in systems):
             # or below its last staff (Finale): before the clef ends, where no lyric or figure starts
             t['kind'] = 'measure-number'
-    # figured bass (before lyrics and expressions: its digits are neither)
+    # figured bass (before lyrics and expressions: its digits are neither). LilyPond sets the figures' digits in
+    # its music font, as time digits of a smaller size under the staff (a time signature stands inside it): each
+    # a text of its own here, sized as drawn (a time digit is 2 spaces tall, half its em); figures, or put back
+    mdigits = music_figure_digits(by_staff, systems, sp, fnt)
+    texts.extend(mdigits)
     figures = figured_bass(texts, by_staff, P.get('strokes', ()), systems, sp, hsize, fnt, habits)
+    if mdigits:
+        taken = {id(t['glyph']) for t in mdigits if t['kind'] == 'figure'}
+        for k in by_staff:
+            by_staff[k] = [g for g in by_staff[k] if id(g) not in taken]
+        texts[:] = [t for t in texts if 'glyph' not in t]
     # a line right under a header line, aligned with it, continues it ("(1833-97)" under the composer)
     for t in sorted(texts, key=lambda t: t['y']):
         if t['kind'] is None and t['y'] < top_staff.top and any(
@@ -2563,6 +2575,21 @@ FIGURE_CHARS = set('0123456789+♯♭♮')
 FIGURE_ACC = {-2: 'flat-flat', -1: 'flat', 0: 'natural', 1: 'sharp', 2: 'double-sharp'}
 
 
+def music_figure_digits(by_staff, systems, sp, fnt):
+    """Time digits of the music font below their staff (LilyPond's figured bass), as texts `figured_bass` reads:
+    one per digit, the digit as its character, in a style of (font, half the font size: the digit's height)."""
+    out = []
+    for sys_ in systems:
+        for st in sys_:
+            for g in by_staff.get(id(st), ()):
+                if g.c in fnt.TIME_DIGITS and g.y > st.yb + 1 * sp:
+                    d = str(fnt.TIME_DIGITS[g.c])
+                    out.append(dict(font=g.font, size=round(g.size / 2, 1), text=d, x0=g.bbox[0], x1=g.bbox[2],
+                                    y=g.y, top=g.y - g.size / 2, flags=0, chars=[(d, g.bbox[0], g.bbox[2])],
+                                    kind=None, glyph=g))
+    return out
+
+
 def figured_bass(texts, by_staff, strokes, systems, sp, hsize, fnt, habits):
     """Figured bass under a staff: small upright digits in a text font (one span per digit or per run, "4 3"),
     stacked one text line apart on level rows (fingerings follow the noteheads; figures don't), with the
@@ -2832,6 +2859,12 @@ def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
                 max(prev, key=lambda s: s['x1'])['hy_after'] = True
             elif x1 <= syl[0]['x0'] + 0.5:
                 syl[0]['hy_before'] = True
+        if fnt.LYRIC_WORD_SPACE:
+            # pieces of a word set too close for a hyphen (LilyPond leaves it out): nearer than a word space
+            for a, b in zip(syl, syl[1:]):
+                if not a.get('hy_after') and not b.get('hy_before') \
+                        and -0.5 < b['x0'] - a['x1'] < fnt.LYRIC_WORD_SPACE * size:
+                    a['hy_after'] = True
 
         def cost(s_, h):
             return min(abs(s_['x0'] - h.x), abs(s_['cx'] - (h.x + h.w / 2))) + (3 * sp if h.tie_stop else 0)

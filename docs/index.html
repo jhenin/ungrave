@@ -22,6 +22,10 @@
   .button { display: inline-block; background: var(--blue); color: #fff; text-decoration: none; font-weight: 600; font-size: 1.15rem;
             padding: 0.85rem 1.6rem; border-radius: 10px; }
   .button:hover { background: #173d6f; }
+  .button.second { background: #fff; color: var(--blue); border: 2px solid var(--blue); font-size: 1.05rem; padding: 0.7rem 1.4rem; }
+  .button.second:hover { background: var(--soft); }
+  .download .button + .button { margin-left: 0.6rem; }
+  .webapp { margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px solid var(--line); }
   .download small { display: block; margin-top: 0.7rem; color: var(--muted); }
   .others { margin-top: 0.9rem; font-size: 0.95rem; }
   .others a { margin: 0 0.4rem; white-space: nowrap; }
@@ -62,8 +66,11 @@ other notation programs open, so that you can edit, transpose or extract parts f
     <a href="https://github.com/jhenin/ungrave/releases/latest/download/ungrave-macos-intel.dmg">Mac (Intel)</a>
     <a href="https://github.com/jhenin/ungrave/releases/latest/download/ungrave-linux.AppImage">Linux</a>
   </div>
-  <div class="others">Or <a href="app/">try it in your browser</a>, without installing anything (your PDF stays on
-    your computer; the desktop app adds teaching ungrave new music fonts).</div>
+  <div class="webapp">
+    <a class="button second" href="app/">Try it in your browser</a>
+    <small>Nothing to install, and your PDF stays on your computer. The desktop app also lets you teach ungrave new
+      music fonts.</small>
+  </div>
 </div>
 <p class="note">Everything happens on your computer: no account, no upload, no internet connection needed once installed.</p>
 
@@ -183,11 +190,16 @@ issue tracker: <a href="https://github.com/jhenin/ungrave">github.com/jhenin/ung
     btn.textContent = 'Download ungrave ' + label;
     document.getElementById(help).open = true;
     note.textContent = 'Free and open source. Other systems below.';
-  } else if (os === 'mac') {
+  } else if (os === 'mac') {  // the browser doesn't say which chip: both buttons
     btn.href = base + files.macarm[0];
-    btn.textContent = 'Download ungrave for Mac (Apple chip)';
+    btn.textContent = 'Mac with an Apple chip';
+    const intel = btn.cloneNode(false);
+    intel.removeAttribute('id');
+    intel.href = base + files.macintel[0];
+    intel.textContent = 'Mac with an Intel processor';
+    btn.after(intel);
     document.getElementById('install-mac').open = true;
-    note.textContent = 'Older Mac with an Intel processor? Take the Intel version below.';
+    note.textContent = 'Not sure which? Apple menu \u2192 About This Mac: it shows "Chip" (Apple M1, M2...) or "Processor" (Intel).';
   }
 })();
 </script>

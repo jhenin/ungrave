@@ -13,7 +13,9 @@ from .fonts import emmentaler
 from .fonts.emmentaler import (ANCIENT, CLEF8, FONTS, ITALIC_FONTS, NAMES, differences,  # noqa: F401
                                font_name, make_decode, stacked_digits)
 
-LILYPOND = emmentaler.FONT
+# LilyPond's own habits: a minimum space between lyric words (0.173 em), a word's syllables set closer when
+# there is no room for a hyphen (it leaves the hyphen out)
+LILYPOND = vector.profile(emmentaler.FONT, LYRIC_WORD_SPACE=0.16)
 PROFILE = LILYPOND
 
 

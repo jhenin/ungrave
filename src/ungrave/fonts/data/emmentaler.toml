@@ -30,6 +30,8 @@
 "noteheads.drM2neomensural" = "U+E95D"  # mensuralWhiteLonga
 "noteheads.ulM2neomensural" = "U+E95D"  # mensuralWhiteLonga
 "noteheads.dlM2neomensural" = "U+E95D"  # mensuralWhiteLonga
+"noteheads.uM2neomensural" = "U+E95D"  # mensuralWhiteLonga (stem up)
+"noteheads.dM2neomensural" = "U+E95D"  # mensuralWhiteLonga (stem down)
 "rests.M1" = "U+E4E2"  # restDoubleWhole
 "rests.0" = "U+E4E3"  # restWhole
 "rests.0o" = "U+E4E3"  # restWhole
