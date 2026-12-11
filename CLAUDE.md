@@ -144,6 +144,11 @@ project. Output goes through music21. One backend per source program: `encore`, 
   Tk was dropped: uv's python-build-standalone Tk has no Xft, so its text is not anti-aliased on Linux): `app.py` (settings in `gui.json` beside the
   user data, `Job` = `worker.py` run as `python -m ungrave.gui.worker` in a new process: backend profiles are built
   at import, so glyph answers are read only by a fresh process; value menus/parsing of the glyph panel),
+  `updates.py` (opt-in check for a new version, no Qt: GitHub's latest release at most once a day, in a thread polled
+  by the window's QTimer; asked once on the second launch through the info bar, `gui.json` keys `launches`,
+  `update_check`, `update_last`, `update_latest`; a newer release is a header link, never the info bar; the About menu
+  turns it on/off; a dev build never checks; how to update: the download page for the frozen app, else pip / uv tool /
+  uvx; the web app needs none: `sw.js` fetches its files network-first and `config.json` names the versioned wheel),
   `window.py` (a header of two rows: the workflow (open, file, open in notation program, Save MusicXML) over the
   conversion's options (pages, source, keep breaks, Convert again, Glyphs...); an info bar (`guide`) for what needs
   fixing; an empty drop page until a PDF is opened; tabs Proof = the proof PDF page by page + warnings located by

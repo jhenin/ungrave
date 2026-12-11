@@ -61,7 +61,9 @@ converts from the command line.
   the **Unknown characters** tab, each shown in place in the score with a guess of what it is; choose what it is,
   save, and **Convert again**. Your answers are kept in your own glyph data (below). **Glyphs...** opens that tab
   at any time. A PDF that can't be read at all: the **Diagnosis** tab says why, and whether its music font can be
-  taught.
+  taught;
+- new versions: on its second launch the window asks whether to check for them. If you say yes, it asks GitHub at most
+  once a day (nothing else is sent), and a newer version shows as a link in the header. **About** changes your choice.
 
 ### The command line
 

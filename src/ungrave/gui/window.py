@@ -11,21 +11,26 @@
 - Unknown characters: the characters ungrave doesn't read (or reads in doubt), with their crops, a role and a value for
   each, written by `glyphs.Session` to the user's data folder; then Convert again.
 - Diagnosis: why a PDF can't be read (`glyphs.diagnose`), and whether its font can be taught here.
+- New versions (`updates`): asked once, on the second launch, whether to check; then GitHub's latest release at most
+  once a day, in a thread; a newer one is a discreet link in the header (never the info bar). The About menu changes
+  the choice.
 """
 import pathlib
 import queue
 import tempfile
 import threading
+import time
 
-from PySide6.QtCore import QByteArray, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFontDatabase, QKeySequence, QPen, QPixmap, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
+from PySide6.QtCore import QByteArray, QRectF, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QKeySequence, QPen, QPixmap, QShortcut
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
                                QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene, QGraphicsView, QGridLayout,
-                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox,
+                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu, QMessageBox,
                                QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QSizePolicy, QSplitter,
                                QStackedWidget, QStyle, QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import app as A
+from . import updates as U
 
 TEACHABLE = ('near', 'new-family', 'names', 'family')
 
@@ -161,8 +166,10 @@ class App(QMainWindow):
         self.refit = QTimer(self)
         self.refit.setSingleShot(True)
         self.refit.timeout.connect(self.render)
+        self.settings['launches'] = self.settings.get('launches', 0) + 1
         if pdf:
             self.open_pdf(pdf)
+        self.updates_at_start()
 
     # ---------- layout ----------
 
@@ -249,11 +256,110 @@ class App(QMainWindow):
                   QLabel(' '), self.keepbreaks, QLabel(' '), self.convert_btn, self.progress, self.cancel_btn):
             row2.addWidget(w)
         row2.addStretch(1)
+        row2.addWidget(self._update_link())
         row2.addWidget(self.survey_btn)
+        row2.addWidget(self._about_button())
         lay.addWidget(row)
         for b in (self.convert_btn, self.save_btn, self.open_btn, self.survey_btn):
             b.setEnabled(False)
         return head
+
+    def _update_link(self):
+        """'ungrave X.Y.Z is available': hidden unless a newer release was seen."""
+        self.update_btn = QToolButton()
+        self.update_btn.setAutoRaise(True)
+        self.update_btn.setStyleSheet('QToolButton { color: palette(link); text-decoration: underline; }')
+        self.update_btn.clicked.connect(self.how_to_update)
+        self.update_btn.setVisible(False)
+        return self.update_btn
+
+    def _about_button(self):
+        """The version, the update check (on/off, now), the download page, reporting a problem."""
+        b = QToolButton()
+        b.setText('About')
+        b.setAutoRaise(True)
+        b.setPopupMode(QToolButton.InstantPopup)
+        m = QMenu(b)
+        m.addAction(f'ungrave {U.current()}').setEnabled(False)
+        m.addSeparator()
+        self.check_act = m.addAction('Check for new versions at startup')
+        self.check_act.setCheckable(True)
+        self.check_act.setChecked(self.settings.get('update_check') is True)
+        self.check_act.toggled.connect(lambda on: self.answer_updates(on, ask=False))
+        self.check_now_act = m.addAction('Check now', lambda: self.check_updates(manual=True))
+        if not U.can_check():
+            for a in (self.check_act, self.check_now_act):
+                a.setEnabled(False)
+                a.setToolTip('a development build: no update check')
+        m.addAction('Download page', lambda: QDesktopServices.openUrl(QUrl(U.DOWNLOAD_PAGE)))
+        m.addAction('Report a problem', lambda: QDesktopServices.openUrl(QUrl(U.ISSUES)))
+        b.setMenu(m)
+        self.about_btn = b
+        return b
+
+    # ---------- new versions ----------
+
+    def updates_at_start(self):
+        """Ask once (second launch, the info bar free) whether to check; check when due; show a newer version seen."""
+        if not U.can_check():
+            return
+        self.show_update_link()
+        if 'update_check' not in self.settings and self.settings.get('launches', 0) >= 2 \
+                and not self.info.isVisible() and self.pdf is None:
+            self.guide('Check for new versions of ungrave when it starts? It asks GitHub at most once a day; '
+                       'nothing else is sent.', [('Yes', lambda: self.answer_updates(True)),
+                                                ('No', lambda: self.answer_updates(False))])
+        elif U.due(self.settings, time.time()):
+            self.check_updates()
+
+    def answer_updates(self, on, ask=True):
+        if self.settings.get('update_check') is on:
+            return
+        self.settings['update_check'] = on
+        A.save_settings(self.settings)
+        if ask:
+            self.guide(None)
+        self.check_act.setChecked(on)
+        if on and U.due(self.settings, time.time()):
+            self.check_updates()
+
+    def check_updates(self, manual=False):
+        if manual:
+            self.status('Checking for a new version...')
+        threading.Thread(target=lambda: self.q.put(('update', (U.fetch_latest(), manual))), daemon=True).start()
+
+    def update_checked(self, latest, manual):
+        if latest is not None:
+            self.settings.update(update_last=time.time(), update_latest=latest)
+            A.save_settings(self.settings)
+        self.show_update_link()
+        if manual:
+            self.status('Could not reach GitHub to check for a new version.' if latest is None
+                        else f'ungrave {latest} is available.' if U.newer(latest)
+                        else f'ungrave {U.current()} is the latest version.')
+
+    def show_update_link(self):
+        latest = self.settings.get('update_latest')
+        new = U.newer(latest)
+        self.update_btn.setVisible(new)
+        if new:
+            self.update_btn.setText(f'ungrave {latest} is available')
+            self.update_btn.setToolTip('how to update' if U.how_to_update()[0] == 'command' else U.DOWNLOAD_PAGE)
+
+    def how_to_update(self):
+        kind, what = U.how_to_update()
+        if kind == 'url':
+            QDesktopServices.openUrl(QUrl(what))
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle('Update ungrave')
+        box.setText(f"ungrave {self.settings.get('update_latest')} is available. To update, run:\n\n    {what}\n\n"
+                    "then start ungrave again.")
+        copy = box.addButton('Copy the command', QMessageBox.ActionRole)
+        box.addButton(QMessageBox.Close)
+        box.exec()
+        if box.clickedButton() is copy:
+            QApplication.clipboard().setText(what)
 
     def _infobar(self):
         """What to do next (characters to teach, answers to try, a PDF that can't be read): hidden when nothing."""
@@ -650,6 +756,8 @@ class App(QMainWindow):
                 kind, value = self.q.get_nowait()
                 if kind == 'session':
                     self.surveyed(*value)
+                elif kind == 'update':
+                    self.update_checked(*value)
                 elif kind == 'error':
                     self.survey_btn.setEnabled(True)
                     self.status(value)
