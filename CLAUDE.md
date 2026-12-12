@@ -38,6 +38,8 @@ project. Output goes through music21. One backend per source program: `encore`, 
   beats the one it `extends`. A family not in `FAMILY_BACKENDS` is read by the `generic` backend
   (`src/ungrave/generic.py`, never claims by metadata; `-s generic`). Being phased in (plan: font-first detection; for now it runs
   beside `detect` and agrees with it on every test score).
+- Licences: the code is GPL-3.0-or-later (`LICENSE`), the font data MIT (`src/ungrave/fonts/data/LICENSE`; sources
+  credited in `NOTICE.md` there): never copy GPL data (e.g. from MuseScore or LilyPond sources) into that folder.
 - Glyph tables are data: `src/ungrave/fonts/data/<family>.toml` (sections = roles, keys = decoded characters,
   "U+XXXX" for invisible ones; every section is "glyph" = meaning, `[symbol]` included: other symbols, the value
   says which, e.g. `"." = "dot"`), loaded by `fonts/tables.py` (`ROLES`/`SYMBOLS` registry, `load`, `known`,

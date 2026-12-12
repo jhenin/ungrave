@@ -7,8 +7,9 @@ name = "ungrave"
 dynamic = ["version"]
 description = "Convert vector PDF scores to MusicXML by reading glyphs and paths (no OCR); Encore, MuseScore, Finale, Sibelius and Capella backends"
 readme = "README.md"
-license = "GPL-3.0-or-later"
-license-files = ["LICENSE"]
+# the code is GPL, the font data (src/ungrave/fonts/data) MIT
+license = "GPL-3.0-or-later AND MIT"
+license-files = ["LICENSE", "src/ungrave/fonts/data/LICENSE", "src/ungrave/fonts/data/NOTICE.md"]
 requires-python = ">=3.10"
 authors = [{ name = "Jérôme Hénin" }]
 keywords = ["musicxml", "pdf", "sheet music", "score", "music21", "notation", "converter"]
@@ -60,5 +61,5 @@ version_file = "src/ungrave/_version.py"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"ungrave.fonts" = ["data/*.toml", "data/*.json", "data/NOTICE.md"]
+"ungrave.fonts" = ["data/*.toml", "data/*.json", "data/NOTICE.md", "data/LICENSE"]
 "ungrave.gui" = ["icon.svg"]

@@ -1,3 +1,9 @@
+# Licence and sources of the font data
+
+The files of this folder (glyph tables `*.toml`, shape signatures `*.shapes.json`) are under the MIT License, see
+`LICENSE` beside this file; `smufl_names.json` is under SMuFL's own terms (below). ungrave's code, which reads them,
+is under the GNU GPL, version 3 or later. Whoever reuses these files should keep `LICENSE` and this notice with them.
+
 # Sources of glyph-table entries taken from other projects
 
 Most entries of these tables were read in test scores. Some were taken from the projects below, under their
@@ -52,5 +58,16 @@ entries marked (F) in `maestro.toml`, which also confirm the copyist entries the
     AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
     CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
     IN THE SOFTWARE.
+
+## SMuFL
+
+`smufl_names.json` holds the glyph names, code points and descriptions of the Standard Music Font Layout (SMuFL)
+Specification, version 1.4 (https://www.w3.org/2021/03/smufl14/), made from its `metadata/glyphnames.json`
+(https://github.com/w3c/smufl). The names and code points used in the other files are SMuFL's too.
+
+Copyright © 2021 the Contributors to the Standard Music Font Layout Specification, published by the W3C Music
+Notation Community Group under the W3C Community Final Specification Agreement (FSA),
+https://www.w3.org/community/about/agreements/final/. It allows copies and derivative works, sublicensing included,
+that name the specification and its version.
 
 Finale is a trademark of MakeMusic, Inc.; font names are used only to identify the fonts.

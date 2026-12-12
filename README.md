@@ -205,3 +205,8 @@ another notation program, see
 
 ungrave is free software, released under the GNU General Public License, version 3 or
 (at your option) any later version. See [LICENSE](https://github.com/jhenin/ungrave/blob/master/LICENSE).
+
+The font data in `src/ungrave/fonts/data` (glyph tables and shape signatures) is under the MIT License instead, so
+that other projects can reuse it: see its [LICENSE](https://github.com/jhenin/ungrave/blob/master/src/ungrave/fonts/data/LICENSE)
+and [NOTICE.md](https://github.com/jhenin/ungrave/blob/master/src/ungrave/fonts/data/NOTICE.md), which
+credits the data taken from other projects.

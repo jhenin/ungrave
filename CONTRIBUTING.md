@@ -246,11 +246,19 @@ For a program that draws its staves as vector lines, this is usually a profile f
 A reference score for a new backend is a PDF together with the MusicXML exported from the same
 file by the same program, named alike (`X.pdf`, `X.mxl`).
 
+## Licenses
+
+The code is under the GNU GPL, version 3 or later (`LICENSE`); the font data in `src/ungrave/fonts/data` is under the
+MIT License (`LICENSE` in that folder). Contributions are accepted under the license of the files they change. Data
+copied into that folder must come from a source whose license allows its release under MIT (not from GPL code), and
+be credited in its `NOTICE.md`.
+
 ## Third-party data
 
 `src/ungrave/fonts/data/smufl_names.json` holds the glyph names, codepoints and descriptions of
 [SMuFL](https://www.w3.org/2021/03/smufl14/) (W3C Music Notation Community Group), from its
-`metadata/glyphnames.json`.
+`metadata/glyphnames.json`. Its terms, and the other projects whose data the glyph tables use, are in
+`src/ungrave/fonts/data/NOTICE.md`.
 
 ## Credits for the test scores
 
