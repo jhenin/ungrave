@@ -122,7 +122,8 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - Distribution: `packaging/` (PyInstaller `ungrave.spec`: two programs in one folder, the window `ungrave` and the
   console `ungrave-cli`, which in the frozen app also runs the window's worker (`--worker JSON`,
   `gui.app.worker_command`: a Windows window program has no stdout); music21's corpus and PyMuPDF's layout left
-  out; `ungrave.iss` Inno Setup per-user installer with "Open with" for PDFs; `appimage.sh`; icon from
+  out; on Linux every X11 library of Qt's xcb plugin must be bundled, `check_x11.sh`: a bundled libxkbcommon with the
+  system's libxkbcommon-x11 is the likely crash of issue #1; `ungrave.iss` Inno Setup per-user installer with "Open with" for PDFs; `appimage.sh`; icon from
   `gui/icon.svg`). `.github/workflows/build.yml`: on a `v*` tag (or by hand) builds and smoke-tests the apps on
   Windows, macOS arm64/Intel and Linux (ubuntu-22.04), releases them under unversioned names
   (`releases/latest/download/ungrave-windows.exe`...), and publishes to PyPI (trusted publishing). The version is the git tag (setuptools-scm -> `_version.py`, not
