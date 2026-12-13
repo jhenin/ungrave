@@ -6,10 +6,11 @@ from .. import vector
 from . import tables
 
 TUPLET_GLYPHS = [chr(0xE880 + i) for i in range(10)]  # (SMuFL's tuplet digits, as internal symbols)
-# Sibelius 7 / Sibelius 2022 and later; Helsinki, Sibelius's other music font, has Opus's layout
-MUSIC_FONTS = ('Opus', 'OpusStd', 'Helsinki', 'HelsinkiStd')
-SPECIAL_FONTS = ('OpusSpecial', 'OpusSpecialStd', 'HelsinkiSpecial', 'HelsinkiSpecialStd')
-TEXT_FONTS = ('OpusText', 'OpusTextStd', 'HelsinkiText', 'HelsinkiTextStd')
+# Sibelius 7 / Sibelius 2022 and later; Helsinki, Sibelius's other music font, has Opus's layout; so does Orso (a
+# publisher's fonts, one for each of Opus's three)
+MUSIC_FONTS = ('Opus', 'OpusStd', 'Helsinki', 'HelsinkiStd', 'OrsoStd')
+SPECIAL_FONTS = ('OpusSpecial', 'OpusSpecialStd', 'HelsinkiSpecial', 'HelsinkiSpecialStd', 'OrsoSpecial')
+TEXT_FONTS = ('OpusText', 'OpusTextStd', 'HelsinkiText', 'HelsinkiTextStd', 'OrsoText')
 # OpusSpecial byte -> Maestro character, or a token of the profile (None: drawn, nothing to read):
 # fonts/data/opus.toml, [special]
 SPECIAL = {int(b, 16): c or None for b, c in tables.section('opus', 'special').items()}

@@ -914,6 +914,104 @@ class TestVectorRules(unittest.TestCase):
             alters = [a for a in re.findall(r"<step>G</step>\s*(?:<alter>([^<]*)</alter>)?", m)][-2:]
             self.assertEqual([float(a or 0) for a in alters], [-1, 0])
 
+    @unittest.skipUnless(private_rule("dashed_mensurstriche"), "private score not present")
+    def test_dashed_mensurstriche(self):
+        # barlines between the staves drawn as dashed lines (LilyPond): notes and rests printed across them are split
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("dashed_mensurstriche")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertFalse([w for w in warnings if not w.startswith("header:")])
+        self.assertEqual(len(re.findall(r"<measure ", xml)), 5 * 87)
+
+    @unittest.skipUnless(private_rule("clef_15ma"), "private score not present")
+    def test_clef_15ma(self):
+        # a treble clef two octaves up, one-stroke caesuras, syllables going on in another font ("[", a phonetic sign,
+        # "]"), elision signs, a title on the title page while the tempo line ends in a bold "pp"; every notehead read
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("clef_15ma")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertLessEqual(len([w for w in warnings if not w.startswith("header:")]), 3)
+        self.assertIn("<clef-octave-change>2</clef-octave-change>", xml)
+        self.assertEqual(xml.count("<caesura>single</caesura>"), 24)
+        self.assertEqual(xml.count("<pitch>"), 1090)
+        self.assertEqual(re.findall(r"<rehearsal[^>]*>([^<]*)<", xml), list("12345"))  # (numbers, not of measures)
+        self.assertIn("<text>[\u0254\u0303]</text>", xml)
+        self.assertEqual(xml.count("\u203f"), 4)
+        title = json.loads((PRIVATE / "rules.json").read_text(encoding="utf-8"))["clef_15ma title"]
+        self.assertIn(f"'title': '{title}'", next(w for w in warnings if w.startswith("header:")))
+
+    @unittest.skipUnless(private_rule("mixed_sources"), "private score not present")
+    def test_mixed_sources(self):
+        # a few pages of a long score put together from several sources: an almost black ink, Opus's layout under
+        # another name, dashed slurs drawn dash by dash, a brace taller than its font's size, two choirs of the same
+        # labels, a page in a music font renumbered by a printer (three subsets of one name), a scanned page
+        import pymupdf
+        import ungrave
+        src = pymupdf.open(str(private_rule("mixed_sources")))
+        with tempfile.TemporaryDirectory() as d:
+            doc = pymupdf.open()
+            for n in (18, 31, 19, 75, 91):
+                doc.insert_pdf(src, from_page=n - 1, to_page=n - 1)
+            doc.save(f"{d}/m.pdf")
+            warnings = ungrave.convert(f"{d}/m.pdf", f"{d}/r.musicxml", overwrite=True)
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertTrue(any(w.startswith("p3: another music font") and w.endswith("as opus") for w in warnings), warnings)
+        self.assertTrue(any(w.startswith("p4: scanned images") for w in warnings), warnings)
+        self.assertFalse([w for w in warnings if "no clef" in w or "neither labels" in w])
+        self.assertLessEqual(sum("unmatched arc" in w for w in warnings), 2)  # (each dash had been one)
+        self.assertLessEqual(sum("duration" in w for w in warnings), 5)  # (the piano's voices)
+        self.assertEqual(re.findall(r"<part-name[^>]*>([^<]*)<", xml)[:8], ["Soprano", "Alto", "Tenore", "Basso"] * 2)
+        self.assertEqual(len(re.findall(r"<score-part ", xml)), 9)  # (two choirs and a piano on two staves)
+        self.assertEqual(set(re.findall(r"<group-name>([^<]*)<", xml)), {"Coro I", "Coro II"})
+        self.assertGreater(len(re.findall(r'<slur [^>]*line-type="dashed"', xml)), 0)
+
+    def test_dashed_arcs(self):
+        # a slur of many small dashes is one arc; three short ties in a row are not
+        import types
+        import pymupdf
+        from ungrave import vector
+
+        def arc(x0, y0, x1, y1):
+            return types.SimpleNamespace(xa=x0, ya=y0, xb=x1, yb=y1, rect=pymupdf.Rect(x0, min(y0, y1) - 1, x1, max(y0, y1)))
+        dashes = [arc(100 + 3.6 * k, 50 - k * (9 - k) / 5, 102.2 + 3.6 * k, 50 - k * (9 - k) / 5) for k in range(10)]
+        other = arc(100, 80, 130, 80)
+        out = vector.dashed_arcs(dashes + [other])
+        self.assertEqual(len(out), 2)
+        self.assertIs(out[0], other)
+        self.assertEqual((out[1].xa, out[1].xb), (dashes[0].xa, dashes[-1].xb))
+        self.assertEqual(len(vector.dashed_arcs(dashes[:3])), 3)
+
+    def test_boxed_numbers(self):
+        # numbers in boxes: measure numbers (removed) when they count the measures, else rehearsal marks
+        from ungrave import common
+
+        def left(marks, n=40):
+            part = [dict(words=[]) for _ in range(n)]
+            for i, text in marks:
+                part[i - 1]['words'].append((0, text, 'rehearsal'))
+            common.boxed_numbers([part])
+            return [w[1] for m in part for w in m['words']]
+        self.assertEqual(left([(5, "5"), (10, "10"), (16, "15")]), [])
+        self.assertEqual(left([(5, "105"), (10, "110")]), [])
+        self.assertEqual(left([(9, "1"), (14, "2"), (19, "3")]), ["1", "2", "3"])
+        self.assertEqual(left([(5, "A"), (10, "10")]), ["A"])
+
+    def test_indexed_spanners(self):
+        # the index gives what music21's own look-up gives, and leaves music21 as it was
+        from music21 import note, spanner
+        from ungrave import common
+        ns = [note.Note() for _ in range(4)]
+        sb = spanner.SpannerBundle([spanner.Slur(ns[0], ns[1]), spanner.Slur(ns[1], ns[2])])
+        plain = spanner.SpannerBundle.getBySpannedElement
+        expected = [list(sb.getBySpannedElement(n)) for n in ns]
+        with common.indexed_spanners():
+            self.assertEqual([list(sb.getBySpannedElement(n)) for n in ns], expected)
+            sb.append(spanner.Slur(ns[2], ns[3]))
+            self.assertEqual(len(sb.getBySpannedElement(ns[3])), 1)
+        self.assertIs(spanner.SpannerBundle.getBySpannedElement, plain)
+
     @unittest.skipUnless(private_rule("mensurstriche"), "private score not present")
     def test_mensurstriche(self):
         # barlines between the staves only: notes printed across them are tied across them; the duration check

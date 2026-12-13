@@ -3,6 +3,8 @@
 Each supported source (notation program that produced the PDF) is a backend module
 exposing `detect(doc) -> bool` and `convert(src, dst, first_page, last_page) -> warnings`.
 """
+import functools
+import gc
 import os
 
 import pymupdf
@@ -136,6 +138,22 @@ def ours(path):
     return '<software>ungrave' in head
 
 
+def without_gc(f):
+    """`f` run without Python's cyclic garbage collector: a score is hundreds of thousands of objects alive until
+    it is written, gone through again and again for nothing (a seventh of a conversion's time)."""
+    @functools.wraps(f)
+    def g(*args, **kwargs):
+        on = gc.isenabled()
+        gc.disable()
+        try:
+            return f(*args, **kwargs)
+        finally:
+            if on:
+                gc.enable()
+    return g
+
+
+@without_gc
 def convert(src, dst, first_page=None, last_page=None, source=None, breaks=True, proof=None,
             overwrite=False):
     """Convert `src` (PDF) to `dst` (MusicXML: compressed if it ends in .mxl, else plain). `source`

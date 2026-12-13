@@ -65,7 +65,7 @@ ROLES = {
                                    "another shape after it: 'black x', 'half diamond' (`HEAD_SHAPES`)"),
     'rest': ('RESTS', _frac, "duration in quarters: 1, \"1/2\", 4 (whole), 8 (breve), 16 (longa)"),
     'accidental': ('ACCID', int, "alteration in semitones: -1 flat, 0 natural, 1 sharp, 2, -2"),
-    'clef': ('CLEFS', str, "'treble', 'treble8', 'treble8va', 'bass', 'bass8', 'c' (line from its position), "
+    'clef': ('CLEFS', str, "'treble', 'treble8', 'treble8va', 'treble15ma', 'bass', 'bass8', 'c' (line from its position), "
                            "'percussion'"),
     'time_digit': ('TIME_DIGITS', int, "the digit's value"),
     'time_symbol': ('TIME_SYMBOLS', tuple, "[beats, beat type, symbol]: [4, 4, \"common\"]"),
@@ -73,7 +73,7 @@ ROLES = {
     'tremolo': ('TREMOLOS', int, "number of strokes across the stem (a measured tremolo): 1 eighths, 2 16ths..."),
     'tuplet_digit': ('TUPLET_DIGITS', int, "the digit's value"),
     'articulation': ('ARTIC', str, "'accent', 'staccato', 'tenuto', 'staccatissimo', 'marcato', 'fermata', "
-                                   "'fermata-below', 'breath'; ornaments: 'trill', 'mordent', 'inverted-mordent', "
+                                   "'fermata-below', 'breath', 'caesura', 'caesura-single'; ornaments: 'trill', 'mordent', 'inverted-mordent', "
                                    "'turn', 'inverted-turn'; strings: 'up-bow', 'down-bow', 'harmonic'; 'arpeggio' (a wiggle segment left of a chord); several "
                                    "drawn as one glyph: 'accent staccato'"),
     'dynamic': ('DYN', str, "the letters it spells: 'p', 'mf', 'sfz' (single letters are joined)"),

@@ -197,7 +197,10 @@ def font_chars(doc, pages=None, fnt=None):
                     progs = outlines.page_glyphs(doc, page)
                 pg = outlines.find(progs, ch[0].split('+')[-1], *ch[2])
                 if pg is not None:
-                    entry[1] = signature(pg[0].ops(pg[1]))
+                    entry[1] = signature(pg[0].ops(pg[1])) or 'no ink'  # (a blank: not looked up again on each page)
+    for entry in out.values():
+        if entry[1] == 'no ink':
+            entry[1] = None
     if fnt is not None:
         out = {k: v for k, v in out.items() if ours[k[0]] >= 0.8 * total[k[0]]}
     return out
@@ -306,6 +309,39 @@ def recognise(doc, pages=None):
         if decode and (best is None or score > best[0]):
             best = (score, Match(fam, decode, n_match, n_total))
     return best[1] if best else None
+
+
+def decode_page(doc, page):
+    """One page read by its glyphs' shapes: (family, {(font name without subset prefix, x, y of the origin rounded to
+    0.1 pt): the family's character}), or None when no family's shapes match. Each glyph is read by itself, not each
+    character code: on a page added from another PDF, several renumbered subsets may share one font name and the same
+    codes for different glyphs. Like `recognise`, a font counts when at least half its glyphs are matched."""
+    from . import outlines, tables
+    from .. import fonts
+    m = recognise(doc, [page.number])
+    if m is None:
+        return None
+    fnt = fonts.family(m.family).font
+    reads, lib = tables.known(fnt), library()
+    table = collections.defaultdict(list)
+    for f in [m.family] + tables.ancestors(m.family):
+        for k, sigs in lib.get(f, {}).items():
+            if f == m.family or k in reads:
+                table[k] += sigs
+    read, by_font = {}, collections.defaultdict(list)
+    for at, (prog, gid) in outlines.page_glyphs(doc, page).items():
+        if (id(prog), gid) not in read:
+            sig = signature(prog.ops(gid))
+            read[id(prog), gid] = (sig is not None, nearest(sig, table, fnt) if sig is not None else None)
+        inked, k = read[id(prog), gid]
+        if inked:
+            by_font[at[0]].append((at, k))
+    placed = {}
+    for items in by_font.values():
+        got = [(at, k) for at, k in items if k is not None]
+        if len(got) >= len(items) / 2:
+            placed.update(got)
+    return (m.family, placed) if any(k in fnt.NOTEHEADS for k in placed.values()) else None
 
 
 def compose(match, decode=None):

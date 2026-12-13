@@ -31,8 +31,25 @@ FIGBASS_UNICODE = {'\uea63': '\U0001D12B', '\uea64': '\u266d', '\uea65': '\u266e
                    '\uea67': '\U0001D12A'}
 
 
+class Pages:
+    """The rendered pages, each made a PDF document of one page when first asked for (`pages[j]`): a score that hides
+    staves is rendered in two ways, and only one page of the two is used."""
+
+    def __init__(self, svgs, aspect):
+        self.svgs, self.aspect, self.made = svgs, aspect, {}
+
+    def __len__(self):
+        return len(self.svgs)
+
+    def __getitem__(self, j):
+        if j not in self.made:
+            self.made[j] = svg_page(self.svgs[j], self.aspect)
+            self.svgs[j] = None
+        return self.made[j]
+
+
 def render_pages(xml, hide_empty=False, aspect=None):
-    """The MusicXML text rendered by verovio: (PDF document, one page per rendered page; the number of
+    """The MusicXML text rendered by verovio: (`Pages`, one document per rendered page; the number of
     each page's first measure, None for a page without one; the number of staves printed on each page,
     over its systems). The source's breaks are followed when the
     file has them. `hide_empty`: leave out the staves that are empty in a system, as a score that hides
@@ -64,7 +81,7 @@ def render_pages(xml, hide_empty=False, aspect=None):
         tk.setOptions({'adjustPageHeight': False, 'pageWidth': 2100, 'justifyVertically': True,
                        'pageHeight': max(round(2100 * aspect), round(tall))})
         tk.redoLayout()
-    out, firsts, staves = pymupdf.open(), [], []
+    svgs, firsts, staves = [], [], []
     for n in range(1, tk.getPageCount() + 1):
         svg = tk.renderToSVG(n)
         # a staff group per staff and measure: count those of each system's first measure
@@ -74,31 +91,36 @@ def render_pages(xml, hide_empty=False, aspect=None):
         first = re.search(r'<g\b[^>]*\bclass="measure"[^>]*>', svg)
         firsts.append(re.search(r'data-n="([^"]*)"', first.group(0)).group(1)
                       if first and 'data-n=' in first.group(0) else None)
-        w, h = re.match(r'<svg viewBox="0 0 (\S+) (\S+)"', svg).groups()
-        svg = svg.replace('<svg class="definition-scale"', f'<svg width="{w}" height="{h}" class="definition-scale"', 1)
-        svg = re.sub(r'<(path|polyline) (?![^>]*\bstroke=)([^>]*\bstroke-width=)', r'<\1 stroke="black" \2', svg)
-        svg = re.sub(r'<g\b[^>]*\bclass="[^"]*\bplaceholder\b[^"]*"[^>]*>\s*<ellipse\b[^>]*/>\s*</g>', '', svg)
-        # metronome notes are characters of verovio's music font, which MuPDF lacks: Unicode notes instead
-        svg = re.sub(r'<tspan font-family="[^"]*" font-size="([\d.]+)px">([\ueca0-\uecbf ]+)</tspan>',
-                     lambda mo: '<tspan font-size="%dpx">%s</tspan>' % (
-                         round(float(mo.group(1)) * 0.6), ''.join(MET_UNICODE.get(c, '') for c in mo.group(2))), svg)
-        # so are the accidentals of figured bass
-        svg = re.sub(r'<tspan font-family="[^"]*" font-size="([\d.]+)px">([\uea63-\uea67]+)</tspan>',
-                     lambda mo: '<tspan font-size="%dpx">%s</tspan>' % (
-                         round(float(mo.group(1)) * 0.6), ''.join(FIGBASS_UNICODE[c] for c in mo.group(2))), svg)
-        page = pymupdf.open('pdf', pymupdf.open(stream=svg.encode(), filetype='svg').convert_to_pdf())
-        if aspect:
-            # all pages are as tall as the tallest content: one that needs less (vertical justification
-            # is limited) is cut to its content, as far as the source's shape
-            pg = page[0]
-            boxes = [d['rect'] for d in pg.get_drawings()] + [pymupdf.Rect(b[:4]) for b in pg.get_text('blocks')]
-            if boxes:
-                top, bottom = min(r.y0 for r in boxes), max(r.y1 for r in boxes)
-                h_ = max(pg.rect.width * aspect, bottom + max(top, 0))
-                if h_ < pg.rect.height - 1:
-                    pg.set_cropbox(pymupdf.Rect(0, 0, pg.rect.width, h_))
-        out.insert_pdf(page)
-    return out, firsts, staves
+        svgs.append(svg)
+    return Pages(svgs, aspect), firsts, staves
+
+
+def svg_page(svg, aspect):
+    """One page rendered by verovio (SVG text) as a PDF document; `aspect`: see `render_pages`."""
+    w, h = re.match(r'<svg viewBox="0 0 (\S+) (\S+)"', svg).groups()
+    svg = svg.replace('<svg class="definition-scale"', f'<svg width="{w}" height="{h}" class="definition-scale"', 1)
+    svg = re.sub(r'<(path|polyline) (?![^>]*\bstroke=)([^>]*\bstroke-width=)', r'<\1 stroke="black" \2', svg)
+    svg = re.sub(r'<g\b[^>]*\bclass="[^"]*\bplaceholder\b[^"]*"[^>]*>\s*<ellipse\b[^>]*/>\s*</g>', '', svg)
+    # metronome notes are characters of verovio's music font, which MuPDF lacks: Unicode notes instead
+    svg = re.sub(r'<tspan font-family="[^"]*" font-size="([\d.]+)px">([\ueca0-\uecbf ]+)</tspan>',
+                 lambda mo: '<tspan font-size="%dpx">%s</tspan>' % (
+                     round(float(mo.group(1)) * 0.6), ''.join(MET_UNICODE.get(c, '') for c in mo.group(2))), svg)
+    # so are the accidentals of figured bass
+    svg = re.sub(r'<tspan font-family="[^"]*" font-size="([\d.]+)px">([\uea63-\uea67]+)</tspan>',
+                 lambda mo: '<tspan font-size="%dpx">%s</tspan>' % (
+                     round(float(mo.group(1)) * 0.6), ''.join(FIGBASS_UNICODE[c] for c in mo.group(2))), svg)
+    page = pymupdf.open('pdf', pymupdf.open(stream=svg.encode(), filetype='svg').convert_to_pdf())
+    if aspect:
+        # all pages are as tall as the tallest content: one that needs less (vertical justification
+        # is limited) is cut to its content, as far as the source's shape
+        pg = page[0]
+        boxes = [pymupdf.Rect(b) for kind, b in pg.get_bboxlog() if kind.startswith(('fill', 'stroke'))]
+        if boxes:
+            top, bottom = min(r.y0 for r in boxes), max(r.y1 for r in boxes)
+            h_ = max(pg.rect.width * aspect, bottom + max(top, 0))
+            if h_ < pg.rect.height - 1:
+                pg.set_cropbox(pymupdf.Rect(0, 0, pg.rect.width, h_))
+    return page
 
 
 def system_marks_on_top(xml, geo):
@@ -215,12 +237,12 @@ def make_proof(src, result, warnings, dst, first_page=None, last_page=None):
                 page.insert_text((r.x0 + 1, r.y0 - 2), str(num), fontsize=8, color=RED)
         # the rendered pages of this source page, one under the other, scaled to fit beside it
         rendered, paired, staves = min(variants, key=lambda v: misses(v)(pno))
-        mine = [rendered[j].rect for j in paired.get(pno, [])]
+        mine = [rendered[j][0].rect for j in paired.get(pno, [])]
         if mine:
             k = min(W / max(r.width for r in mine), H / sum(r.height for r in mine))
             y = 0
             for j, rr in zip(paired[pno], mine):
-                page.show_pdf_page(pymupdf.Rect(W + GAP, y, W + GAP + rr.width * k, y + rr.height * k), rendered, j)
+                page.show_pdf_page(pymupdf.Rect(W + GAP, y, W + GAP + rr.width * k, y + rr.height * k), rendered[j], 0)
                 y += rr.height * k
         else:
             page.insert_text((W + GAP + 20, 40), "(no music read on this page)", fontsize=10, color=GREY)

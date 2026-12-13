@@ -9,6 +9,7 @@ are in staff spaces (`sp`), measured from the staff lines.
 """
 import collections
 import copy
+import functools
 import itertools
 import re
 import types
@@ -24,6 +25,11 @@ from .common import (Glyph, Beam, near, set_beam_types, apply_tuplet, align_lyri
 # gradual dynamics written as words ("cresc. - - -", "(dim.)"): placed like dynamics, under their own staff
 DYNAMIC_TEXT = re.compile(r'^\(?(?:cresc(?:endo)?|decresc(?:endo)?|dim(?:inuendo)?)\.?\)?$', re.I)
 DYNAMIC_WORD = re.compile(r'^(?:p{1,4}|f{1,4}|mp|mf|sf|sfz|sffz|sfp|fp|fz|rf|rfz)$')
+ARC_KEYS = itertools.count(1)
+ELISIONS = '\u203f\ue550\ue551\ue552'  # the tie under two syllables on one note: Unicode's, SMuFL's three widths
+# A fill whose RGB components are all under this is black: printers and publishers write black as 0.004 grey (PrimoPDF) or
+# (0.011, 0.015, 0.022); marks written on a page by hand were 0.29.
+NEAR_BLACK = 0.1
 C_CLEF_BY_LINE = {1: 'soprano', 2: 'mezzo', 3: 'alto', 4: 'tenor', 5: 'baritone'}
 # MusicXML dynamics
 VALID_DYNAMICS = {'pppppp', 'ppppp', 'pppp', 'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'ffff', 'fffff', 'ffffff',
@@ -65,6 +71,7 @@ BASE = types.SimpleNamespace(
     DOT_IN_BOX=None,     # (left, right) of the drawn dot, in font sizes left of its box's right end (Capella)
     BRACE_HEIGHT=None,   # brace glyph height / font size, origin at its bottom (None: use the glyph bbox)
     DYN_EXTRA='',        # glyphs that may be part of a dynamic run without naming it (e.g. parentheses)
+    PLACED={},           # {page index: {(font, x, y): character}}: pages read by their glyphs' shapes (`shapes.decode_page`)
     decode=None,         # (glyph character, font name) -> character of the tables (None: as is)
     extra_fonts=(),      # names of other fonts whose glyphs are music symbols too
     music_fonts_by_heads=0,  # n > 0: also every font with at least n noteheads (font names vary per PDF)
@@ -166,6 +173,39 @@ def stroked_arcs(draws):
     return [Arc.of_pieces(g) for g in groups.values()]
 
 
+def dashed_arcs(arcs):
+    """A dashed slur drawn as a filled shape per dash (an editor's slur, Sibelius): four or more short arcs of about one
+    length, each starting where the one before ends but for a gap shorter than a dash, at about its height, are one arc,
+    from the first one's left tip to the last one's right tip. Returns the arcs, the dashes replaced by their slurs."""
+    if len(arcs) < 4:
+        return arcs
+    short = sorted((a for a in arcs if 0.5 < a.xb - a.xa < 4), key=lambda a: a.xa)
+    used, out = set(), []
+    for i, a in enumerate(short):
+        if id(a) in used:
+            continue
+        chain = [a]
+        for b in short[i + 1:]:
+            e = chain[-1]
+            size = e.xb - e.xa
+            if b.xa - e.xb > size:
+                break
+            # (a dash's tips may be either corner of its ends: a dash's length of tolerance in height, twice near the
+            # ends of a short steep slur)
+            if id(b) not in used and b.xa > e.xb and abs(b.ya - e.yb) < size and (b.xb - b.xa) > 0.4 * size:
+                chain.append(b)
+        if len(chain) >= 4:
+            used.update(id(b) for b in chain)
+            whole = Arc.__new__(Arc)
+            whole.xa, whole.ya, whole.xb, whole.yb = a.xa, a.ya, chain[-1].xb, chain[-1].yb
+            whole.rect = pymupdf.Rect(a.rect)
+            for b in chain[1:]:
+                whole.rect |= b.rect
+            whole.dashed = True
+            out.append(whole)
+    return [a for a in arcs if id(a) not in used] + out
+
+
 def left_shapes(arcs, system, sp):
     """Filled curved shapes left of a system: braces (possibly drawn in two halves, merged here when they
     touch) and brackets. Returns [(rect, is_brace)]. A bracket's hooks reach about a staff space above
@@ -189,7 +229,10 @@ def left_shapes(arcs, system, sp):
 def read_page(page, fnt):
     """Glyphs of the music font, text spans, and the vector shapes of one page."""
     raw = page.get_text("rawdict")
-    glyphs, spans = [], []
+    placed = fnt.PLACED.get(page.number)
+    if placed:
+        from .fonts import outlines
+    glyphs, spans, hyphens = [], [], []
     for b in raw["blocks"]:
         for l in b.get("lines", []):
             for s in l["spans"]:
@@ -200,14 +243,31 @@ def read_page(page, fnt):
                                   x0=s["bbox"][0], x1=s["bbox"][2], y=s["chars"][0]["origin"][1],
                                   top=s["bbox"][1], flags=s["flags"],
                                   chars=[(c["c"], c["origin"][0], c["bbox"][2]) for c in s["chars"]]))
+                if abs(l["dir"][0]) < 0.1 and txt.strip():
+                    # (written upwards beside a bracket, "Coro I": its height is its middle's)
+                    spans[-1].update(upwards=True, y=(s["bbox"][1] + s["bbox"][3]) / 2 + 0.3 * spans[-1]["size"])
                 for c in s["chars"]:
-                    ch = fnt.decode(c["c"], s["font"]) if fnt.decode else c["c"]
+                    ch = None
+                    if placed:
+                        ch = outlines.find(placed, s["font"].split('+')[-1], *c["origin"])
+                        if ch == '\u2010':
+                            # the hyphen between two syllables, drawn in the music font: a line, as elsewhere
+                            x, size = c["origin"][0], s["size"]
+                            hyphens.append((x, x + 0.24 * size, c["origin"][1] - 0.21 * size, 0.05 * size))
+                            continue
+                    if ch is None:
+                        ch = fnt.decode(c["c"], s["font"]) if fnt.decode else c["c"]
                     x, bb = c["origin"][0], c["bbox"]
                     if fnt.DOT_IN_BOX and ch == fnt.DOT:
                         # the dot is drawn at the right end of a wide box whose origin is at the note
                         x = bb[2] - fnt.DOT_IN_BOX[0] * s["size"]
                         bb = (x, bb[1], bb[2] - fnt.DOT_IN_BOX[1] * s["size"], bb[3])
-                    glyphs.append(Glyph(ch, x, c["origin"][1], s["size"], s["font"], bb))
+                    size = s["size"]
+                    if fnt.BRACE_HEIGHT and ch in fnt.BRACE_GLYPHS and s.get("ascender", 0) - s.get("descender", 0) > 0.5:
+                        # (a brace stretched to its staves is taller than wide: the span's size is the mean of both
+                        # scales, the height of the character's box over the font's line height the vertical one)
+                        size = (bb[3] - bb[1]) / (s["ascender"] - s["descender"])
+                    glyphs.append(Glyph(ch, x, c["origin"][1], size, s["font"], bb))
     if fnt.TEXT_SYMBOLS:
         # symbols set as text (dynamics letters in a text font: Capella, Sibelius's OpusText): glyphs
         tsym = re.compile(fnt.TEXT_SYMBOLS)
@@ -271,8 +331,9 @@ def read_page(page, fnt):
     hl, vl, beams, arcs, boxes, hooks, dashed, squares = [], [], [], [], [], [], [], []
     slant = []  # slanted hairlines: pieces of a beam drawn as a bundle (see hairline_beams)
     flat, ticks = [], []  # horizontal lines and short vertical ones drawn alone: bracket halves and hooks
+    vdashed = []  # dashed vertical lines: barlines between the staves (tick_barlines), never stems
     strokes = []  # short steep lines drawn alone (figured bass: the slash of a 6)
-    for d in page.get_drawings():
+    for d in common.page_drawings(page):
         kinds = {it[0] for it in d["items"]}
         if d["type"] == 's':
             if [it[0] for it in d["items"]] == ['l', 'l']:
@@ -301,6 +362,8 @@ def read_page(page, fnt):
                     if is_dashed:
                         if abs(a.y - b.y) < 0.01:
                             dashed.append((min(a.x, b.x), max(a.x, b.x), a.y))
+                        elif abs(a.x - b.x) < 0.01:
+                            vdashed.append((a.x, min(a.y, b.y), max(a.y, b.y), d["width"] or 0))
                     elif abs(a.y - b.y) < 0.01 and abs(a.x - b.x) > 0.01:
                         hl.append((min(a.x, b.x), max(a.x, b.x), a.y, d["width"] or 0))
                     elif abs(a.x - b.x) < 0.01 and abs(a.y - b.y) > 0.01:
@@ -310,8 +373,7 @@ def read_page(page, fnt):
                         slant.append((a.x, a.y, b.x, b.y, d["width"] or 0))
                 elif it[0] in ('re', 'qu'):
                     boxes.append(d["rect"])
-        # (black, or within 2% of it: PrimoPDF fills Encore's beams with 0.004 grey)
-        elif 'f' in d["type"] and d.get("fill") and len(d["fill"]) == 3 and max(d["fill"]) < 0.02:
+        elif 'f' in d["type"] and d.get("fill") and len(d["fill"]) == 3 and max(d["fill"]) < NEAR_BLACK:
             r = d["rect"]
             if kinds == {'re'} and len(d["items"]) == 1 and (
                     (min(r.width, r.height) < 0.8 and max(r.width, r.height) > 4 * min(r.width, r.height))
@@ -363,18 +425,20 @@ def read_page(page, fnt):
                for t in ticks for e in (a, b)):
             hooks.append(r)
     if fnt.STROKED_ARCS:
-        sa = stroked_arcs(page.get_drawings())
+        sa = stroked_arcs(common.page_drawings(page))
         arcs += sa
         # (a tie's body may be filled too, a rectangle along a stroked piece, end to end: not a beam)
         beams = [b for b in beams if not any(abs(r.x0 - b.x0) < 1 and abs(r.x1 - b.x1) < 1
                                              and r.y0 - 1 <= b.y0 and b.y1 <= r.y1 + 1 for a in sa for r in a.pieces)]
+    arcs = dashed_arcs(arcs)
+    hl += hyphens
     hb, hl = hairline_beams(hl, slant)
     beams = merge_beam_pieces(beams + hb)
     hl, vl = merge_hairlines(hl), [(x, y0, y1, w) for y0, y1, x, w in merge_hairlines([(y0, y1, x, w) for x, y0, y1, w in vl])]
     if ghl or gvl:
         hl += merge_collinear(ghl)
         vl += [(x, y0, y1, w) for y0, y1, x, w in merge_collinear([(y0, y1, x, w) for x, y0, y1, w in gvl])]
-    return dict(mus=mus, glyphs=glyphs, musfonts=musfonts, texts=texts, hl=hl, vl=vl, beams=beams, arcs=arcs, boxes=boxes, hooks=hooks, dashed=dashed, squares=squares, strokes=strokes,
+    return dict(mus=mus, glyphs=glyphs, musfonts=musfonts, texts=texts, hl=hl, vl=vl, beams=beams, arcs=arcs, boxes=boxes, hooks=hooks, dashed=dashed, vdashed=vdashed, squares=squares, strokes=strokes,
                 width=page.rect.width, height=page.rect.height)
 
 
@@ -783,6 +847,7 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
     u = sp / 4  # scale for tolerances in common (fitted to a 4pt staff space)
     hairpins = read_hairpins(page, u)
 
+    @functools.lru_cache(maxsize=None)
     def staff_of(y):
         return min(staves, key=lambda s: (s.dist(y), abs(s.center - y)))
 
@@ -975,6 +1040,14 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 and any(sys_[-1] is near_st for sys_ in systems):
             # or below its last staff (Finale): before the clef ends, where no lyric or figure starts
             t['kind'] = 'measure-number'
+    # the end of a metronome mark's line, in another style ("q = 40 - stets" then a bold italic "pp"), is no header
+    # line by itself, wherever it stands on the page (a running header may be set in several styles too)
+    for t in sorted(texts, key=lambda t: t['x0']):
+        if t['kind'] == 'header' and any(
+                o['kind'] is None and over_music(o) and o['y'] < top_staff.top and abs(o['y'] - t['y']) < 0.5
+                and o['font'] != t['font'] and '=' in o['text']
+                and abs(t['x0'] - o['x1']) < 0.5 * t['size'] for o in texts):
+            t['kind'] = None
     # figured bass (before lyrics and expressions: its digits are neither). LilyPond sets the figures' digits in
     # its music font, as time digits of a smaller size under the staff (a time signature stands inside it): each
     # a text of its own here, sized as drawn (a time digit is 2 spaces tall, half its em); figures, or put back
@@ -1247,7 +1320,7 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                     thick_brackets.append(dict(symbol='square', staves=cover, barthrough=through_(cover)))
         sysdata = []
         mensur = []  # (x, staff) of the barlines between the staves (Mensurstriche)
-        sys_barls = barls + tick_barlines(system, barls, sp, stems, mensur)
+        sys_barls = barls + tick_barlines(system, barls, sp, stems + P['vdashed'], mensur)
         sys_barls += missing_barlines(system, sys_barls, sp)
         for pi, st in enumerate(system):
             gs = sorted(by_staff[id(st)], key=lambda g: g.x)
@@ -1309,8 +1382,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             mid = (sts[0].top + sts[-1].yb) / 2
             for t in texts:
                 ty = t['y'] - 0.3 * t['size']
-                if t['kind'] not in (None, 'label') or t['x1'] > system[0].x0 + 0.5 or abs(ty - mid) > 2 * sp \
-                        or not re.search(r'[^\W\d_]', t['text']) or any(s.top <= ty <= s.yb for s in sts) \
+                if t['kind'] not in (None, 'label') or t['x1'] > system[0].x0 + 0.5 or abs(ty - mid) > (4 if t.get('upwards') else 2) * sp \
+                        or not re.search(r'[^\W\d_]', t['text']) or (any(s.top <= ty <= s.yb for s in sts) and not t.get('upwards')) \
                         or not all(any(u is not t for u in labels.get(id(s), ())) for s in sts):
                     continue
                 g['name'] = t['text'].strip()
@@ -1568,9 +1641,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             if t['kind'] == 'tempo':
                 x0, label, extra = t['tempo']
                 sd['words'].append((x0, label, 'tempo', extra))
-            elif t['boxed'] and t['text'].strip().isdigit():
-                pass  # a measure number in a box (Capella), not a rehearsal mark
             elif t['boxed']:
+                # (a number may be a measure number, as Capella boxes them: `common.boxed_numbers`)
                 sd['words'].append((t['x0'], t['text'].strip(), 'rehearsal'))
             else:
                 # a dashed line right after the text ("rit. - - -") makes it a text line
@@ -1787,7 +1859,7 @@ def tick_barlines(system, barls, sp, thin=(), mensur=None):
         if all(any(abs(v[0] - w[0]) < 0.5 for w in o) for o in xs[1:]):
             out += [(v[0], st.top, st.yb, v[3]) for st in system]
     # barlines between the staves (Mensurstriche): a stroke across a gap, from one staff's bottom line to the
-    # next one's top line (as thin as a stem, Capella: `thin`), at the same x in consecutive gaps (two at
+    # next one's top line (as thin as a stem, Capella, or dashed, LilyPond: `thin`), at the same x in consecutive gaps (two at
     # least, or the only gap): a barline of each staff around them (a continuo staff below may have its own)
     def gap(a, b):
         return [v for v in list(barls) + list(thin) if abs(v[1] - a.yb) < 0.5 * sp and abs(v[2] - b.top) < 0.5 * sp
@@ -2328,10 +2400,10 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
             # "U" is a breve, its family's capella "U" a fermata)
         a = fnt.ARTIC[g.c]
         gx = (g.bbox[0] + g.bbox[2]) / 2
-        if a == 'breath':
+        if a in ('breath', 'caesura', 'caesura-single'):
             prev = [ch for ch in chords if ch[0].x < g.x]
             if prev:
-                prev[-1][0].artic.append('breath')
+                prev[-1][0].artic.append(a)
             continue
         if a == 'arpeggio':
             # (a column of wiggle segments, rotated: only their origins count) the chord just right of it, its
@@ -2537,8 +2609,12 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
         hl_.slur_start += 1
         hr_.slur_stop += 1
         # both ends known: the slur is paired by its arc, not by order (a slur inside another one)
-        hl_.slur_keys_start.append(id(a))
-        hr_.slur_keys_stop.append(id(a))
+        # (a number of its own in the process: an id() would be reused by a later page's arcs)
+        key = next(ARC_KEYS)
+        if getattr(a, 'dashed', False):
+            key = ('dashed', key)
+        hl_.slur_keys_start.append(key)
+        hr_.slur_keys_stop.append(key)
 
 
 def resolve_open_arcs(parts):
@@ -2892,7 +2968,7 @@ def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
         hy = [(x0, x1) for x0, x1, y, w in hl if 0.1 * sp < x1 - x0 < 1.5 * sp
               and any(yv - 0.7 * size < y < yv - 0.05 * size for yv in ys)]
         # PyMuPDF may put several syllables in one span: split at spaces and at gaps between characters
-        words = []
+        words, fonts_ = [], []  # (fonts_: the font of each word)
         for t in toks:
             cur, prev_x1 = [], None
             # (gaps between characters split only where the program merges syllables into one span,
@@ -2916,6 +2992,20 @@ def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
                 prev_x1 = xe
             if cur:
                 words.append(cur)
+            fonts_ += [t['font']] * (len(words) - len(fonts_))
+        joined = []
+        for w, font in zip(words, fonts_):
+            # a syllable goes on in another font (a phonetic sign its font lacks: "[", "\u0254\u0303", "]"), touching; or an
+            # elision sign ties two syllables sung on one note, a sign of its own between them
+            if joined:
+                pw, pfont = joined[-1]
+                gap = w[0][1] - pw[-1][2]
+                if (font != pfont and abs(gap) < 0.03 * size) \
+                        or (gap < 0.5 * size and (pw[-1][0] in ELISIONS or (len(w) == 1 and w[0][0] in ELISIONS))):
+                    joined[-1] = (pw + w, font)
+                    continue
+            joined.append((w, font))
+        words = [[('\u203f' if c in ELISIONS else c, x, xe) for c, x, xe in w] for w, _ in joined]
         syl = []
         for w in words:
             # the text is kept as printed (a '-' typed in a syllable is part of it); hyphens drawn
@@ -3021,6 +3111,22 @@ def read_header(first_page_info, width):
     return info
 
 
+def title_page(doc, n):
+    """The title on the title pages (the first `n` pages, without music), for a score whose first page of music has
+    none: the largest text there, if clearly larger (1.5 times) than any other; else None."""
+    lines = [(round(s['size'], 1), s['text'].strip()) for pn in range(n)
+             for b in doc[pn].get_text('dict')['blocks'] for ln in b.get('lines', ()) for s in ln['spans']
+             if s['text'].strip()]
+    if not lines:
+        return None
+    big = max(size for size, _ in lines)
+    title = [t for size, t in lines if size == big]
+    others = [size for size, _ in lines if size != big]
+    if len(title) <= 3 and others and big >= 1.5 * max(others) and any(c.isalpha() for t in title for c in t):
+        return "\n".join(dict.fromkeys(title))
+    return None
+
+
 def assign_parts(allsys, log):
     """Part index of each staff. Systems may show only some staves (hidden empty staves); the system
     with the most staves defines the parts. A system's staves are found by their labels when they have
@@ -3051,6 +3157,12 @@ def assign_parts(allsys, log):
         named = [[k for k in range(n) if sd['label'] and key(sd) in (key(full[k], names[k]), key(full[k], abbrevs[k]))]
                  for sd in sysdata]
         idx = [ks[0] if len(ks) == 1 else None for ks in named]
+        # the score's only braced part (a vocal score's piano) is the system's only brace, whatever its clefs
+        pairs = [[i for i, f in enumerate(sds) if f.get('staffno', 1) == 2] for sds in (full, sysdata)]
+        if len(pairs[0]) == len(pairs[1]) == 1:
+            for d in (-1, 0):
+                if idx[pairs[1][0] + d] is None:
+                    idx[pairs[1][0] + d] = pairs[0][0] + d
         # a label naming a group of parts ("Sopran" for "Sopran 1", "Sopran 2": they sing together) is the
         # first of them, in staff order
         for j, sd in enumerate(sysdata):
@@ -3061,7 +3173,7 @@ def assign_parts(allsys, log):
                                and full[k].get('staffno', 1) == sd.get('staffno', 1)), None)
         if None in idx:
             # labels missing or unknown: by clef, range and continuity with the previous system
-            idx = profile.match(sysdata, prev, idx, full[0].get('groups', ()))
+            idx = profile.match(sysdata, prev, idx, full[0].get('groups', ()), named)
             if idx is None:
                 log(f"p{sysdata[0]['page']} s{sysdata[0]['sysno']}: {len(sysdata)} staves instead of {n} "
                     f"that neither labels nor clefs identify; staves taken from the top")
@@ -3098,28 +3210,36 @@ class PartProfile:
             self.sum[sd['part']] += sum(ps)
             self.cnt[sd['part']] += len(ps)
 
-    def match(self, sysdata, prev, fixed, groups=()):
+    def match(self, sysdata, prev, fixed, groups=(), named=None):
         """Best order-preserving choice of parts for the system's staves: clefs must match (and the
         staves whose label is known keep their part); then the staff's mean pitch should be near the
         part's, and the parts of the previous system are preferred. `groups`: the staff groups of the system with
         every staff: staves all in one group are preferably the parts of one group, the one of its name ("Coro I",
-        also for "Coro I + II")."""
+        also for "Coro I + II"). `named`: per staff the parts its label names ("S." in both choirs): one of them."""
         n, k = len(self.clefs), len(sysdata)
         whole = next((g for g in sysdata[0].get('groups', ()) if k > 1 and len(g['staves']) == k), None)
         best = None
         for combo in itertools.combinations(range(n), k):
             if any(f is not None and f != c for f, c in zip(fixed, combo)):
                 continue
-            if any(self.clefs[c] != sd['staff'].clef or self.staffno[c] != sd.get('staffno', 1)
-                   for c, sd in zip(combo, sysdata)):
+            if named and any(ks and c not in ks for c, ks in zip(combo, named)):
                 continue
-            score = 0.0
+            if any(f is None and (self.clefs[c] != sd['staff'].clef or self.staffno[c] != sd.get('staffno', 1))
+                   for c, sd, f in zip(combo, sysdata, fixed)):
+                continue
+            # (a label naming several parts, "S." of two choirs, is the first's: one choir alone; their ranges are alike)
+            score = -2.0 * sum(c != ks[0] for c, ks in zip(combo, named or ()) if ks)
             for c, sd in zip(combo, sysdata):
                 ps = self.pitches(sd)
                 if ps and self.cnt[c]:
                     score -= abs(sum(ps) / len(ps) - self.sum[c] / self.cnt[c]) / 3  # in thirds
                 if c in prev:
                     score += 1
+            # (the staves of one bracket are of one group: not the sopranos of a choir with the basses of the other)
+            for g in sysdata[0].get('groups', ()) if groups else ():
+                mine = {combo[j] for j in g['staves']}
+                if 1 < len(mine) < n and not any(mine <= set(f['staves']) for f in groups):
+                    score -= 2 * k
             for g in groups if whole else ():
                 if g.get('name') and whole.get('name') and set(combo) <= set(g['staves']):
                     score += k * (2 if g['name'] == whole['name'] else
@@ -3187,38 +3307,94 @@ def braced_parts(allsys, nparts):
     return braces
 
 
+def page_list(pns):
+    """'p3', 'p3-5, p8': the sorted page numbers as a warning names them."""
+    runs = []
+    for pn in pns:
+        if runs and pn == runs[-1][1] + 1:
+            runs[-1][1] = pn
+        else:
+            runs.append([pn, pn])
+    return ', '.join(f"p{a}" if a == b else f"p{a}-{b}" for a, b in runs)
+
+
+def is_scan(page):
+    """Whether a page without staves is a picture: images over half of it at least."""
+    return sum(abs(pymupdf.Rect(i['bbox']) & page.rect) for i in page.get_image_info()) > 0.5 * abs(page.rect)
+
+
 def convert(src, dst, first_page=None, last_page=None, *, fnt):
     """Convert PDF `src` to MusicXML `dst` with the font profile `fnt`. Returns the list of warnings.
     The whole score is always read (time signature, part names and ties come from earlier pages);
     only the measures of the requested pages are written."""
+    from . import fonts  # (here: the font modules import this one)
+    from .fonts import shapes
     doc = pymupdf.open(src)
     p0, p1 = first_page or 1, last_page or len(doc)
     logs = common.Log()
     allsys = []
     header = None
     habits = {}  # conventions measured on the pages read so far (see parse_page)
+    fnts, by_shape = {}, []  # the profile of a page in another music font; such pages and their font's family
     pages, before = {}, {}  # page -> (systems, info, warnings); the habits a page was first read with
     for pn in range(1, len(doc) + 1):
         before[pn] = copy.deepcopy(habits)
         msgs = []
         sy, _, inf = parse_page(doc[pn - 1], pn, msgs.append, habits, fnt=fnt)
         pages[pn] = (sy, inf, msgs)
+
+    def silent():
+        return [pn for pn, (sy, _, _) in pages.items()
+                if sy and not any(sd['chords'] or sd['rests'] for s_ in sy for sd in s_)]
+    # staves without any music on some pages only: pages from another program, their music font not the document's (a
+    # document without any music is the caller's: see `read_by_shapes`); a font renumbered by a PDF printer is read by its
+    # glyphs' shapes
+    empty = silent()
+    if empty and any(sy for pn, (sy, _, _) in pages.items() if pn not in empty):
+        for pn in empty:
+            got = shapes.decode_page(doc, doc[pn - 1])
+            if got:
+                family, placed = got
+                font = fonts.family(family).font
+                fnts[pn] = profile(fnt, PLACED={pn - 1: placed},
+                                   **{a: getattr(font, a) for a in fonts.generic.FONT_ATTRS if hasattr(font, a)})
+                by_shape.append((pn, family))
+                msgs = []
+                sy, _, inf = parse_page(doc[pn - 1], pn, msgs.append, copy.deepcopy(before[pn]), fnt=fnts[pn])
+                pages[pn] = (sy, inf, msgs)
+    for family in dict.fromkeys(f for _, f in by_shape):
+        logs.append(f"{page_list([pn for pn, f in by_shape if f == family])}: another music font, renumbered by the "
+                    f"PDF printer; read by its glyphs' shapes as {family}")
+    empty = silent()
+    if empty and any(sy for pn, (sy, _, _) in pages.items() if pn not in empty):
+        # (staves whose notes are drawn as pictures or outlines: read, they would be empty measures)
+        for pn in empty:
+            pages[pn] = ([], {}, [])
+        if [pn for pn in empty if p0 <= pn <= p1]:
+            logs.append(f"{page_list([pn for pn in empty if p0 <= pn <= p1])}: staves whose notes are in no font "
+                        f"(pictures or outlines), not read (their music is missing)")
+    first = next((pn for pn in pages if pages[pn][0]), None)
+    scans = [pn for pn in pages if first and pn > first and p0 <= pn <= p1 and pn not in empty
+             and not pages[pn][0] and is_scan(doc[pn - 1])]
+    if scans:
+        logs.append(f"{page_list(scans)}: scanned images, not read (their music is missing)")
     # a page whose lyrics were too sparse to confirm their style (a few syllables under many notes), when a
     # later page confirms that style: read again with it
     for pn, style in sorted(habits.get('lyric_sparse', {}).items()):
         if style == habits.get('lyric_style'):
             h = dict(before[pn], lyric_style=style)
             msgs = []
-            sy, _, inf = parse_page(doc[pn - 1], pn, msgs.append, h, fnt=fnt)
+            sy, _, inf = parse_page(doc[pn - 1], pn, msgs.append, h, fnt=fnts.get(pn, fnt))
             pages[pn] = (sy, inf, msgs)
     for pn in range(1, len(doc) + 1):
         sy, inf, msgs = pages[pn]
         if p0 <= pn <= p1:
             for m in msgs:
                 logs.append(m)
-        allsys += sy
-        if sy and header is None:
+        if sy and not allsys:
             header = inf.get('header', [])  # the first page with music (page 1 may be a title page)
+            first_music = pn
+        allsys += sy
     if not allsys:
         raise common.UnsupportedPDF(f"{src}: no staves found")
     names, abbrevs = assign_parts(allsys, logs.append)
@@ -3242,6 +3418,10 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
             if ms and not ms[0]['time']:
                 ms[0]['time'] = ms[0]['meter']
     info = read_header(header or [], doc[0].rect.width)
+    if not info.get('title') and first_music > 1:
+        title = title_page(doc, first_music - 1)
+        if title:
+            info['title'] = title
     sc = to_music21(parts, info.get('title', ''), logs.append, names=names, abbrevs=abbrevs, slurs=True,
                     braces=braces, groups=groups)
     if len(names) == 1 and not any(sd['label'] for sy in allsys for sd in sy):
@@ -3307,9 +3487,9 @@ def layer_voices(st, sd, sp, log, where):
             or any(abs(c1[0].x - c2[0].x) < 0.5 * sp and c1[0].dur != c2[0].dur
                    for i, c1 in enumerate(chs) for c2 in chs[i + 1:]) \
             or bool(unisons) \
-            or any(abs(r['x'] - ch[0].x) < 0.5 * sp for r in rs for ch in bare)
+            or any(abs(r["x"] - ch[0].x) < 0.5 * sp for r in rs for ch in chs)
         # (two chords of different values at one x, their stems the same way: one voice has one chord at a time; a
-        # rest at the x of a stemless note, at its normal height too: a half rest under a whole note)
+        # rest at the x of a chord, at its normal height too: a half rest under a whole note, a held note over a rest)
         if not two:
             continue
         strong = set()  # chords whose voice comes from another chord at the same x

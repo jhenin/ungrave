@@ -189,6 +189,7 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
 - `scripts/inspect_staff.py`: dumps chords (with voices), rests, leftover glyphs and beams for one staff
   (any backend).
+- `scripts/timings.py`: seconds per stage of a conversion (see Speed, below).
 - `scripts/assess.py`: the self-assessment of each system of a conversion (below), with the places it objects to.
 - `scripts/offsets.py`: how far apart linked elements are (head-stem, flag, beam, dot, accidental, articulation), for
   the links `parse_page` made and for the nearest rival, per backend over the reference PDFs (histograms in sp,
@@ -813,6 +814,42 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   `∆` is the half inverted triangle, its stem at its middle. Checked by drawing MakeMusic's fonts: MaestroWide, Petrucci
   and Broadway Copyist agree; Engraver (all four), Jazz (`k`, `∆`) and Encore's layout (`k`, `»`) don't ([unset]). Words after a metronome mark's number ("q = 96 rit. - - -") are a text of
   their own.
+
+## Scores put together from several sources, dashed lines (learned with a long vocal score, a LilyPond and a MuseScore one)
+
+- Black is a fill whose components are all under `vector.NEAR_BLACK` (0.1; a publisher's was (0.011, 0.015, 0.022), over the
+  earlier 2%: no beam, arc or brace was read). Marks written on a page by hand were 0.29 grey: not read.
+- Orso (OrsoStd, OrsoSpecial, OrsoText) has Opus's layout (`fonts/opus.py`'s names; a font family's `[blank]` replaces its
+  parent's: opus.toml repeats Maestro's). OpusSpecial 0xBC/0xBD: staccatissimo wedges.
+- Dashed slurs drawn as one small filled shape per dash: `vector.dashed_arcs` joins a chain of four or more; written
+  `line-type="dashed"` (arcs with both ends on one system). Slurs are paired by a number of their own (`ARC_KEYS`), not by
+  `id()`, which a later page's arcs reused. A slur still open more than two systems later lost its end: dropped with a
+  warning (`common.to_music21`, `since`); a slur end rather takes a start from its system or the one before.
+- Dashed vertical strokes between the staves (`P['vdashed']`, LilyPond) are only candidates for `tick_barlines`' Mensurstriche,
+  never stems. `common.carry_over` splits rests printed across such a barline too.
+- A brace glyph stretched to its staves: its height is its box's over the font's line height (the span's size is the mean
+  of both scales). The score's only braced part is the system's only brace, whatever its clefs (`assign_parts`). A label
+  naming several parts ("S." in two choirs) limits `PartProfile.match` to them, the first's preferred; the staves of one
+  bracket are of one group.
+- A page whose staves hold no music while other pages are read (a page from another program): `shapes.decode_page` reads each
+  *glyph* by its shape (`PLACED` in that page's profile), not each character: three renumbered subsets shared one font name
+  and the same codes. The lyric hyphens drawn in its music font are the token `‐` -> a line. If that fails the page is left out
+  with a warning (its notes are pictures or outlines), as are scanned pages after the first page of music (`is_scan`).
+- Numbers in boxes: measure numbers (Capella) when most count the measures, else rehearsal marks (`common.boxed_numbers`).
+- A rest at the x of any chord means two voices (a held chord over a rest at its normal height), not only of a stemless one.
+- Lyrics: a syllable going on in another font, touching ("[" + a phonetic sign + "]"), is one; an elision sign (U+203F, SMuFL
+  U+E550-E552) joins its two neighbours (`ELISIONS`).
+- Header: the end of a metronome mark's line in another style (a bold "pp") is no title; without a title over the music, the
+  title pages' largest text, if 1.5 times any other (`title_page`). Clef `treble15ma`; caesura (`caesura`, `caesura-single`).
+
+## Speed (`scripts/timings.py`: seconds per stage, `--proof`, `--profile`)
+
+- Reading is a third of a conversion, music21 (building and writing the score) most of the rest. Its look-up of a note's
+  spanners goes through all of them: `common.indexed_spanners` replaces it while writing. `common.key_signature` (one
+  object per key, for look-ups), `common.page_drawings` (extracted once per page), the garbage collector off during
+  `convert` (`without_gc`). None of these changes a byte of the output: check with a diff of every score.
+- The proof is mostly verovio's own time; pages are made PDF only when used (`proof.Pages`: two renderings of a score that
+  hides staves). A 1200-measure, 10-part score: about 15 s, its proof 25 s, 1 GB of memory.
 
 ## Figured bass (learned with Capella continuo parts)
 

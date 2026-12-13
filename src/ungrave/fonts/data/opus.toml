@@ -51,10 +51,16 @@ extends = "maestro"
 "0xB0" = ""
 "0x22" = ""
 "0xF2" = "▬"
+"0xBC" = "ÿ"  # staccatissimo wedge, below the note (seen in Orso, 0.3 x 0.9 sp)
+"0xBD" = "´"  # above it (same)
 "0x65" = ""  # the small notehead of a voice's range (Sibelius, early music: before the first barline), not read
 "0x20" = ""
 "0x3C" = ""
 "0x3E" = ""
+
+[blank]  # known glyphs with nothing to read: a trill's wavy line; '‐', the hyphen of the lyrics drawn in the music font
+# (a token, known by its shape only: `vector.read_page` makes a line of it); the others are Maestro's
+chars = ["U+0020", "(", ")", "»", "~", "‐"]
 
 [dynamic]  # the letters it spells
 "U+E521" = "m"  # OpusText's letter m (TEXT_SYMBOL_MAP, fonts/opus.py)

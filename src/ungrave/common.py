@@ -9,6 +9,8 @@ take a `u` argument scale them by u = staff space / 4.
 """
 import collections
 import copy
+import contextlib
+import functools
 import os
 import re
 import tempfile
@@ -17,7 +19,7 @@ from fractions import Fraction as F
 
 DIATONIC = 'CDEFGAB'
 # bottom staff line of each clef
-CLEF_BOTTOM = {'treble': ('E', 4), 'treble8': ('E', 3), 'treble8va': ('E', 5), 'bass': ('G', 2),
+CLEF_BOTTOM = {'treble': ('E', 4), 'treble8': ('E', 3), 'treble8va': ('E', 5), 'treble15ma': ('E', 6), 'bass': ('G', 2),
                'bass8': ('G', 1), 'alto': ('F', 3), 'tenor': ('D', 3), 'soprano': ('C', 4),
                'mezzo': ('A', 3), 'baritone': ('B', 2),
                # percussion: positions as in the treble clef; a one-line staff (`percussion1`, written with
@@ -34,8 +36,27 @@ def note_name(clef, steps):
     return DIATONIC[idx % 7], idx // 7
 
 
+@functools.lru_cache(maxsize=None)
+def key_signature(fifths):
+    """The music21 key signature of `fifths`, to look things up in, not to put in a score: one object per key, as
+    music21 takes long to work out its altered notes, for each object anew."""
+    from music21 import key
+    return key.KeySignature(fifths)
+
+
+def page_drawings(page):
+    """`page.get_drawings()`, extracted once per page object."""
+    if not hasattr(page, '_ungrave_drawings'):
+        page._ungrave_drawings = page.get_drawings()
+    return page._ungrave_drawings
+
+
 def m21_clef(name):
     from music21 import clef
+    if name == 'treble15ma':
+        c = clef.TrebleClef()
+        c.octaveChange = 2
+        return c
     return {'treble': clef.TrebleClef, 'treble8': clef.Treble8vbClef, 'treble8va': clef.Treble8vaClef,
             'bass': clef.BassClef, 'bass8': clef.Bass8vbClef, 'alto': clef.AltoClef,
             'tenor': clef.TenorClef, 'soprano': clef.SopranoClef, 'mezzo': clef.MezzoSopranoClef,
@@ -115,7 +136,8 @@ class Note:
         self.slur = None
         self.slur_start = 0  # number of slurs starting / ending on this note (backends that output slurs)
         self.slur_stop = 0
-        self.slur_keys_start = []  # the arcs (ids) of slurs starting / ending here, when both ends are known
+        self.slur_keys_start = []  # the arcs (keys) of slurs starting / ending here, when both ends are known
+                                   # (a dashed slur's is ('dashed', key))
         self.slur_keys_stop = []
         self.lyrics = {}
         self.tuplet = None
@@ -273,7 +295,7 @@ def read_hairpins(page, u=1.0):
     path or item. Tip on the left = crescendo, on the right = diminuendo.
     Returns a list of (x_left, x_right, y_tip, kind)."""
     segs = []
-    for d in page.get_drawings():
+    for d in page_drawings(page):
         if d["type"] != 's':
             continue
         for it in d["items"]:
@@ -447,7 +469,7 @@ def carry_over(parts):
     """A note printed across a barline that doesn't cross its staff (Mensurstriche, an early-music edition's
     barlines between the staves): its measure is overfull and the next one short, each by the part of the note
     after the barline. That part goes to the next measure as a note tied from the first part (MusicXML measures
-    add up). Per voice, in order: a measure overfull by d whose last event is a chord longer than d (both parts
+    add up). Per voice, in order: a measure overfull by d whose last event is a chord or rest longer than d (both parts
     plain note values) carries d over when the measures after it then add up: the next one lacks exactly d (or
     is empty), or is itself overfull, and so on, through open barlines (a carried note may push the next
     measure's last note across its barline, a breve may cover the next measure)."""
@@ -465,6 +487,8 @@ def carry_over(parts):
         if not m.get('open_bar') or not ev:
             return False
         k, _, ch = ev[-1]
+        if k == 'r':
+            return ch['dur'] > over and _plain(over) and _plain(ch['dur'] - over)
         return k == 'c' and not ch[0].tuplet and not ch[0].grace and ch[0].dur > over \
             and _plain(over) and _plain(ch[0].dur - over)
 
@@ -488,6 +512,12 @@ def carry_over(parts):
                 if over <= 0 or not splits(m, ev, over) or not fits(ms, i + 1, v, over):
                     continue
                 ch = ev[-1][2]
+                if ev[-1][0] == 'r':
+                    # (a rest printed across the barline: a rest on each side of it)
+                    ch['dur'] -= over
+                    nxt = ms[i + 1]
+                    nxt['events'].insert(0, ('r', nxt['xa'] + 0.5, dict(ch, dur=over)))
+                    continue
                 first = ch[0].dur - over
                 cont = []
                 for h in ch:
@@ -687,7 +717,7 @@ def untie_pitch_changes(parts):
     for ms in parts:
         tied = {}
         for m in ms:
-            keyalt = {p_.step: p_.alter for p_ in key.KeySignature(m['key']).alteredPitches}
+            keyalt = {p_.step: p_.alter for p_ in key_signature(m['key']).alteredPitches}
             measure_acc = {}
             for kind, x, obj in m['events']:
                 if kind != 'c':
@@ -712,6 +742,24 @@ def untie_pitch_changes(parts):
                         tied[kt] = (alter, h)
 
 
+def boxed_numbers(parts):
+    """Numbers in boxes are rehearsal marks (1, 2, 3...) or measure numbers (Capella): measure numbers when most of them
+    are the number of the measure they stand in (one off, after an upbeat), or grow as the measures do from one to the
+    next (a count going on from elsewhere). Measure numbers are removed."""
+    marks = sorted({(i, int(w[1])) for ms in parts for i, m in enumerate(ms, 1) for w in m['words']
+                    if len(w) > 2 and w[2] == 'rehearsal' and w[1].isdigit()})
+    counted = {k for k, (i, n) in enumerate(marks) if n in (i - 1, i)}
+    for k in range(1, len(marks)):
+        (i0, n0), (i1, n1) = marks[k - 1], marks[k]
+        if i1 - i0 == n1 - n0 > 0:
+            counted |= {k - 1, k}
+    if 2 * len(counted) > len(marks):
+        for ms in parts:
+            for m in ms:
+                m['words'] = [w for w in m['words']
+                              if not (len(w) > 2 and w[2] == 'rehearsal' and w[1].isdigit())]
+
+
 def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=False, braces=(), groups=()):
     """music21 Score of `parts` (see build). Events with several voices (`voice_of`) are written as
     music21 Voices. `braces`: lists of part indices that are the staves of one part (e.g. keyboard).
@@ -720,6 +768,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     from music21 import (stream, note, chord, meter, key, tie, dynamics, metadata, pitch, expressions,
                          spanner, articulations, bar, tempo, duration, layout)
     untie_pitch_changes(parts)
+    boxed_numbers(parts)
     check_onsets(parts, names or [f'P{i + 1}' for i in range(len(parts))], log)
     in_brace = {i for b in braces for i in b}
     names = names or ['Soprano', 'Contralto', 'Tenor', 'Bass']
@@ -802,7 +851,10 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 if i is not None:
                     keys.remove(open_slurs[i][0])
                 else:
-                    i = next((j for j, (k, _) in enumerate(open_slurs) if k is None), 0 if open_slurs else None)
+                    # (rather one begun on this system or the last)
+                    free = [j for j, (k, _) in enumerate(open_slurs) if k is None]
+                    i = next((j for j in free if open_slurs[j][1].since >= system - 1),
+                             free[0] if free else 0 if open_slurs else None)
                 if i is None:
                     log(f"{m['where']} {names[pi]} m{mn}: slur end without a start")
                     continue
@@ -811,9 +863,22 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             for j in range(sum(hh.slur_start for hh in chd)):
                 sl = spanner.Slur(n)
                 p.insert(0, sl)
-                open_slurs.append((starts[j] if j < len(starts) else None, sl))
+                key = starts[j] if j < len(starts) else None
+                if isinstance(key, tuple):  # ('dashed', arc)
+                    sl.style.lineType = 'dashed'
+                sl.since = system  # (the system it starts on: see below)
+                open_slurs.append((key, sl))
         volta_measures = []  # (Measure, (bracket key, numbers, closed)) in order
+        system = 0
         for mn, m in enumerate(ms, 1):
+            if m['newsys']:
+                system += 1
+                # a slur ends on its system or the next one, or the one after (an arc across a whole system is not
+                # read): one still open then lost its end, and would take that of a later slur
+                for e in [e for e in open_slurs if e[1].since < system - 2]:
+                    log(f"{names[pi]}: slur without an end")
+                    p.remove(e[1])
+                    open_slurs.remove(e)
             M = stream.Measure(number=(mn - 1 if pickup else mn) - sum(1 for k in split2 if k <= mn))
             if mn in split2:
                 M.numberSuffix = 'X'
@@ -838,7 +903,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             if m['key'] != prevkey:
                 M.append(key.KeySignature(m['key']))
                 prevkey = m['key']
-            ks = key.KeySignature(m['key'])
+            ks = key_signature(m['key'])
             keyalt = {p_.step: p_.alter for p_ in ks.alteredPitches}
             measure_acc = {}
             mlen = F(m['meter'][0] * 4, m['meter'][1])
@@ -987,6 +1052,11 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                                 n.articulations.append(articulations.StrongAccent())
                             elif a == 'breath':
                                 n.articulations.append(articulations.BreathMark())
+                            elif a in ('caesura', 'caesura-single'):
+                                c_ = articulations.Caesura()
+                                if a == 'caesura-single':
+                                    c_.placement = 'single'  # (music21 has no kinds: see write_musicxml)
+                                n.articulations.append(c_)
                             elif a == 'falloff':
                                 n.articulations.append(articulations.Falloff())
                             elif a == 'arpeggio':
@@ -1287,6 +1357,33 @@ def page_layout(page, sp, extent=None):
     return dict(width=W, height=H, sp=sp, margins=(box.x0, box.y0, W - box.x1, H - box.y1))
 
 
+@contextlib.contextmanager
+def indexed_spanners():
+    """While music21 writes a score: its look-up of an element's spanners, which goes through every spanner of the
+    score for each note (a time growing with notes x slurs: 6 s for a quartet), done with an index of each bundle's
+    spanners by element, rebuilt when the bundle's size changes. Same result, in the same order. Writing doesn't
+    change what a spanner spans."""
+    from music21.spanner import SpannerBundle
+    plain = SpannerBundle.getBySpannedElement
+    indexes = {}  # id of a bundle -> (bundle, number of spanners, {id of an element: its spanners})
+
+    def look_up(self, element):
+        hit = indexes.get(id(self))
+        if hit is None or hit[1] != len(self._storage):
+            by_element = {}
+            for sp in self._storage:
+                for e in {id(e) for e in sp.spannerStorage._elements}:
+                    by_element.setdefault(e, []).append(sp)
+            # (the bundle kept: an id is reused once its object is gone)
+            hit = indexes[id(self)] = (self, len(self._storage), by_element)
+        return self.__class__(hit[2].get(id(element), []))
+    SpannerBundle.getBySpannedElement = look_up
+    try:
+        yield
+    finally:
+        SpannerBundle.getBySpannedElement = plain
+
+
 def write_musicxml(sc, dst, info, log, page=None):
     """Add metadata and header credits from `info` (title, subtitle, composer, arranger, lyricist),
     then write `sc` to `dst` without music21's re-notation. `page` (from page_layout) sets the page
@@ -1338,7 +1435,8 @@ def write_musicxml(sc, dst, info, log, page=None):
     # written to a temporary plain file first: the XML is edited below, and a .mxl is zipped at the end
     with tempfile.TemporaryDirectory() as tmp:
         plain = os.path.join(tmp, 'score.musicxml')
-        sc.write('musicxml', fp=plain, makeNotation=False)
+        with indexed_spanners():
+            sc.write('musicxml', fp=plain, makeNotation=False)
         with open(plain, encoding='utf-8') as f:
             xml = f.read()
     # tag header credits with their role so MuseScore maps them to title/composer/arranger fields
@@ -1349,6 +1447,7 @@ def write_musicxml(sc, dst, info, log, page=None):
             if i > 0 and j >= 0:
                 k = j + len('<credit page="1">')
                 xml = xml[:k] + f'\n    <credit-type>{key_}</credit-type>' + xml[k:]
+    xml = re.sub(r'<caesura placement="single"\s*/>', '<caesura>single</caesura>', xml)
     # music21 writes spread="0" on a crescendo's start wedge (valid MusicXML), but MuseScore takes it as
     # the hairpin's height and draws a flat line. Without spread, readers use their default opening.
     xml = re.sub(r'(<wedge\b[^>]*?) spread="[^"]*"', r'\1', xml)
