@@ -495,6 +495,16 @@ def read_page(page, fnt):
                     r = d["rect"] if len(polys) == 1 else pymupdf.Rect(
                         min(p[0] for p in pp), min(p[1] for p in pp), max(p[0] for p in pp), max(p[1] for p in pp))
                     beams.append(Beam(r, pp))
+    breves, used = drawn_breves(hl, vl, mus, fnt)
+    if breves:
+        mus, glyphs = mus + breves, glyphs + breves
+        hl, vl = [l for l in hl if l not in used], [l for l in vl if l not in used]
+        flat = [f for f in flat if not any(abs(f[0].y - g.y) < g.size and g.bbox[0] - 1 < f[2].x0
+                                           and f[2].x1 < g.bbox[2] + 1 for g in breves)]
+        # (a dash typed inside the shape is part of its drawing)
+        texts = [t for t in texts if t["text"].strip(' -') or not all(
+            any(g.bbox[0] - 1 < x and xe < g.bbox[2] + 1 and abs(t["y"] - g.y) < 0.25 * g.size for g in breves)
+            for c, x, xe in t["chars"] if c.strip())]
     # a horizontal bracket half drawn alone, with its hook (a short vertical line) touching one of its ends
     for a, b, r in flat:
         if any(abs(t[0].x - e.x) < 0.5 and min(abs(t[0].y - e.y), abs(t[1].y - e.y)) < 0.5
@@ -518,6 +528,37 @@ def read_page(page, fnt):
         vl += [(x, y0, y1, w) for y0, y1, x, w in merge_collinear([(y0, y1, x, w) for x, y0, y1, w in gvl])]
     return dict(mus=mus, glyphs=glyphs, musfonts=musfonts, texts=texts, hl=hl, vl=vl, beams=beams, arcs=arcs, boxes=boxes, hooks=hooks, dashed=dashed, vdashed=vdashed, squares=squares, strokes=strokes,
                 width=page.rect.width, height=page.rect.height)
+
+
+def drawn_breves(hl, vl, mus, fnt):
+    """Breves drawn with lines, |=|, not with the music font (a Capella score's final notes): two thick level bars, one
+    above the other, between two thin vertical lines reaching beyond both (one may go on as a stem: two mirrored
+    ones side by side are a final note). (their glyphs, as the font's breve; the lines they are made of).
+    Proportions in the distance between the bars, a little under a staff space."""
+    char = next((c for c, kind in fnt.NOTEHEADS.items() if kind == 'breve'), None)
+    heads = [g for g in mus if g.c in fnt.NOTEHEADS]
+    if char is None or not heads:
+        return [], set()
+    out, used = [], set()
+    bars = sorted((l for l in hl if l[3] > 0.5 and l[1] - l[0] < 30), key=lambda l: l[2])
+    for i, a in enumerate(bars):
+        for b in bars[i + 1:]:
+            gap = b[2] - a[2]
+            if gap > a[1] - a[0]:
+                break
+            if not (1.5 * gap < a[1] - a[0] < 3.5 * gap and abs(a[3] - b[3]) < 0.1 * a[3] and a[3] < 0.6 * gap
+                    and abs(a[0] - b[0]) < 0.1 * gap and abs(a[1] - b[1]) < 0.1 * gap):
+                continue
+            sides = [[v for v in vl if abs(v[0] - x) < 0.15 * gap and v[3] < 0.5 * a[3]
+                      and 0.3 * gap < a[2] - v[1] and 0.3 * gap < v[2] - b[2] and v[2] - v[1] < 8 * gap]
+                     for x in (min(a[0], b[0]), max(a[1], b[1]))]
+            if not all(sides):
+                continue
+            x0, x1, y = sides[0][0][0], sides[1][0][0], (a[2] + b[2]) / 2
+            like = min(heads, key=lambda g: abs(g.y - y) + 0.1 * abs(g.x - x0))  # (its staff's size)
+            out.append(Glyph(char, x0, y, like.size, like.font, (x0, y - like.size / 2, x1, y + like.size / 2)))
+            used.update([a, b], *sides)
+    return out, used
 
 
 def merge_beam_pieces(beams):
@@ -2516,6 +2557,12 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
                 prev[-1][0].artic.append('falloff')
             continue
         cand = [ch for ch in chords if abs(ch[0].x + ch[0].w / 2 - gx) < 1.2 * sp]
+        if a.startswith('fermata'):
+            # over a final note printed as two breves side by side: on the second, where it ends
+            cand = [c for ch in chords for c in chords
+                    if 0 < c[0].x - ch[0].x < 1.5 * ch[0].w and ch[0].x < gx < c[0].x + c[0].w
+                    and all(h.kind == 'breve' for h in ch + c)
+                    and sorted(h.steps for h in c) == sorted(h.steps for h in ch)] or cand
         if cand:
             # (one glyph may draw several: "accent staccato")
             min(cand, key=lambda ch: abs(ch[0].x + ch[0].w / 2 - gx))[0].artic.extend(a.split())
@@ -2545,7 +2592,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         # neither: at the end of a line drawn from the chord before it (a fall-off), that chord's, if no rest or
         # barline stands between them
         prev = [ch for ch in chords if ch[0].x < gx]
-        if prev and not any(prev[-1][0].x < x < gx for x in [r['x'] for r in rests] + list(bars)):
+        if prev and 'falloff' in prev[-1][0].artic and not any(prev[-1][0].x < x < gx for x in [r['x'] for r in rests] + list(bars)):
             prev[-1][0].artic.append(a)
     # unknown glyphs
     # (to read a new glyph, add it to its family's data file, fonts/data/*.toml: see `ungrave-glyphs`)

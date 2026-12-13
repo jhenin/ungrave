@@ -641,8 +641,9 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   capella.toml; its name is stable, so `music_fonts_by_heads` is off (with "U" a notehead, any text font with a
   capital U would be a music font) and `TEXT_SYMBOL_MAP` is empty. A final note printed as two breves side by side
   is read as two breves (flagged by the duration check). Its "U" also inherits capella's fermata through `extends`:
-  a notehead character is never read as an articulation (every breve had a fermata). Not handled: a fermata centred
-  over such a two-breve final note stays unattached.
+  a notehead character is never read as an articulation (every breve had a fermata). A fermata over such a two-breve
+  final note is the second one's. Capella may also draw these breves with lines, |=|, two thick bars between two thin
+  verticals (the inner ones longer, stems): `vector.drawn_breves` (in `read_page`) makes them the font's breve glyphs.
 - Lyric hyphen convention, measured per page (`vector.lyric_convention`): hyphens drawn as short lines in the
   lyric rows (MuseScore: a '-' typed in a syllable is then text, and spans are split at character gaps,
   `LYRIC_GAP_SPLIT`), or typed as '-' (Finale, Sibelius, Capella: every '-' after a letter ends a syllable,
@@ -682,8 +683,8 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   with its text in parentheses ("(dim.)", MuseScore's continuation text), extends the part's previous line.
 - Fermatas over rests are read (the fermata goes to the rest under it when no note is); with neither, a fermata
   within a staff space of a barline is that barline's (`sd['bar_fermatas']`, MusicXML `<barline><fermata>`, written
-  by `common.barline_fermatas`: music21 doesn't write a `Barline.pause`). Seen only on capella3Regular's final note
-  drawn as two breves around a double barline, in the staves where that line is read as a barline. The footer is
+  by `common.barline_fermatas`: music21 doesn't write a `Barline.pause`). Checked
+  by a unit test only (the score it was made for had breves drawn with lines, read since). The footer is
   below the music's lowest lyrics, dashed lines and dynamics (a "cresc." under the last staff is not a footer).
 - Bracket ends (SMuFL U+E003/U+E004, `BRACKET_ENDS`) are known glyphs that join nothing: their boxes are
   line-height text boxes that reach a tightly packed next system (they had merged a page's systems).

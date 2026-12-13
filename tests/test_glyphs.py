@@ -1063,6 +1063,36 @@ class TestVectorRules(unittest.TestCase):
                          ["duration 16 != 4  events=[('c', 507)]"] + ["duration 16 != 4  events=[('c', 520)]"] * 7)
         self.assertFalse([w for w in warnings if 'start at' in w])
 
+    def test_drawn_breves_lines(self):
+        # |=| drawn with lines: two thick bars between two thin verticals reaching beyond them, one of which may go on
+        # as a stem; not without both verticals (a beam pair, ledger lines)
+        from types import SimpleNamespace
+        from ungrave import common, vector
+        fnt = SimpleNamespace(NOTEHEADS={'b': 'black', 'B': 'breve'})
+        mus = [common.Glyph('b', 50, 100, 16, 'F', (50, 92, 55, 108))]
+        bars = [(100, 108, 98.4, 1.2), (100, 108, 101.6, 1.2)]
+        sides = [(100, 96, 104, 0.4), (108, 96, 114, 0.4)]
+        staff = [(20, 300, 92 + 4 * i, 0.4) for i in range(5)]
+        got, used = vector.drawn_breves(bars + staff, sides, mus, fnt)
+        self.assertEqual([(g.c, g.x, g.y, g.size) for g in got], [('B', 100, 100, 16)])
+        self.assertEqual(used, set(bars + sides))
+        self.assertEqual(vector.drawn_breves(bars + staff, sides[:1], mus, fnt), ([], set()))
+
+    @unittest.skipUnless(private_rule("drawn_breves"), "private score not present")
+    def test_drawn_breves(self):
+        # the final note of each of the 7 parts, two breves side by side drawn with lines: its fermata on the second
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("drawn_breves")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertFalse([w for w in warnings if "not attached" in w or "syllables for" in w])
+        self.assertEqual(xml.count("<fermata"), 7)
+        self.assertNotRegex(xml, r"<words[^>]*>[\s-]*</words>")  # (the dashes typed inside the drawn breves)
+        for part in re.findall(r"<part id.*?</part>", xml, re.S):
+            last = re.findall(r"<note\b.*?</note>", part, re.S)[-2:]
+            self.assertTrue(all("<type>breve</type>" in n for n in last))
+            self.assertEqual(["<fermata" in n for n in last], [False, True])
+
     @unittest.skipUnless(private_rule("lilypond_figures"), "private score not present")
     def test_lilypond_figures(self):
         # LilyPond: figured bass set in the music font (time digits of a smaller size under the staff, small
