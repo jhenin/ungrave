@@ -175,7 +175,7 @@ for a development install.)
 ## Current limits
 
 - Not handled: segno and coda, D.C./D.S., ottava lines, chord symbols, lyric extender lines, measures split
-  across a line break, beams from one staff to the other (cross-staff). Figured bass: figures above the staff,
+  across a line break. Figured bass: figures above the staff,
   accidentals typed as text (# b) and continuation lines are not read.
 - A PDF holding several instrumental parts one after the other (a book of parts) comes out as one long part.
 - Slurs from one staff to another are dropped (with a warning).

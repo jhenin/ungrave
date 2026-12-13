@@ -323,16 +323,14 @@ class TestZumSchlussMuseScore(Base, unittest.TestCase):
     where one of them is hidden."""
     PDF, REF = SCHLUSS_MS, SCHLUSS_MS.with_suffix(".mxl")
     TOTAL, TITLE, BACKEND = 208, "Neue Liebeslieder", "musescore"
-    # Not handled: Piano I m12-14, beams from one staff to the other (cross-staff), with their slurs. The source:
+    # Piano I m12-14: beams from one staff to the other (cross-staff). The source:
     # Alto m23 is a breve rest in a 9/4 measure (we write a measure rest); Piano I m20-21, hidden there, has no
     # rest in its lower staff; Piano II m14, m24 and m25, the same notes with the voices numbered otherwise (m24-25:
     # the eighths move from one voice to the other, the quarters sharing their heads in the other voice); Piano
     # II m26, the last chord printed as one chord of stemless notes, two voices in the source.
-    KNOWN = [(1, 23), (4, 12), (4, 13), (4, 14), (4, 'slurs'), (5, 20), (5, 21)] \
+    KNOWN = [(1, 23), (5, 20), (5, 21)] \
         + [(6, m) for m in (14, 24, 25, 26)]
-    KNOWN_WARNINGS = (r"m26: duration 6 != 9",  # a 6-beat last measure in 9/4, as printed
-                      r"Piano m1[234]: duration",  # cross-staff beams
-                      r"unmatched arc start")  # slurs of the cross-staff beams
+    KNOWN_WARNINGS = (r"m26: duration 6 != 9",)  # a 6-beat last measure in 9/4, as printed
 
 
 TEDEUM = HERE / "Blacking_Te_Deum.pdf"

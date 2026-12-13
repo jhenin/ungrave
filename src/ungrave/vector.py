@@ -226,9 +226,84 @@ def left_shapes(arcs, system, sp):
     return out
 
 
+class Erased:
+    """What is painted over on a page by the eraser of a PDF annotation program: thick opaque white strokes, at least
+    `WIDTH` pt wide, hide what was drawn before them (measures crossed out, replaced by another page's)."""
+    WIDTH = 8
+
+    def __init__(self, page):
+        self.strokes = []  # (seqno, half width, points along the stroke)
+        for d in common.page_drawings(page):
+            if d["type"] == 's' and d.get("color") and min(d["color"]) > 0.97 and (d["width"] or 0) >= self.WIDTH \
+                    and d.get("stroke_opacity", 1) > 0.97 and all(it[0] in 'lc' for it in d["items"]):
+                pts = []
+                for it in d["items"]:
+                    a, b = it[1], it[-1]
+                    n = max(1, int(abs(b - a) / (0.2 * d["width"])) + 1)
+                    pts += [(a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n) for k in range(n + 1)]
+                self.strokes.append((d["seqno"], d["width"] / 2, pts))
+        self.seq = {}
+        if self.strokes:
+            for s in page.get_texttrace():
+                for c in s["chars"]:
+                    k = (round(c[2][0], 1), round(c[2][1], 1))
+                    self.seq[k] = max(self.seq.get(k, 0), s["seqno"])
+
+    def __bool__(self):
+        return bool(self.strokes)
+
+    def at(self, x, y, seqno=-1):
+        """Whether the point is painted over by a stroke drawn after `seqno`."""
+        return any(n > seqno and any((x - px) ** 2 + (y - py) ** 2 < r * r for px, py in pts) for n, r, pts in self.strokes)
+
+    def char(self, c):
+        x, y = c["origin"]
+        n = next((self.seq[k] for dx in (0, -0.1, 0.1) for dy in (0, -0.1, 0.1)
+                  for k in [(round(x + dx, 1), round(y + dy, 1))] if k in self.seq), -1)
+        return self.at((x + c["bbox"][2]) / 2, y, n)
+
+    def share(self, x0, y0, x1, y1, seqno=-1):
+        """The share of a line that is painted over."""
+        n = max(4, int(max(abs(x1 - x0), abs(y1 - y0)) / 4))
+        return sum(self.at(x0 + (x1 - x0) * (k + 0.5) / n, y0 + (y1 - y0) * (k + 0.5) / n, seqno) for k in range(n)) / n
+
+    def drawing(self, d):
+        """Whether a drawing is hidden: most of it, or all of a long horizontal line (a staff line partly painted over
+        stays whole, for its staff)."""
+        r = d["rect"]
+        y = (r.y0 + r.y1) / 2
+        if r.width > 5 * r.height:
+            return self.share(r.x0, y, r.x1, y, d["seqno"]) > (0.97 if r.width > 100 else 0.5)
+        x = (r.x0 + r.x1) / 2
+        return self.share(x, r.y0, x, r.y1, d["seqno"]) > 0.5
+
+    def barlines(self, hl, vl):
+        """`vl` without the barlines that close a painted-over stretch of the staves (the music left begins after it: no
+        empty measure before)."""
+        out = []
+        for v in vl:
+            x, y0, y1, _ = v
+            lines = [h for h in hl if y0 - 0.5 <= h[2] <= y1 + 0.5 and h[0] - 1 <= x <= h[1] + 1]
+            if len(lines) >= 5 and x > min(h[0] for h in lines) + 5 and x < max(h[1] for h in lines) - 2 \
+                    and self.share(x - 4, y0, x - 4, y1) > 0.8:
+                continue
+            out.append(v)
+        return out
+
+
 def read_page(page, fnt):
     """Glyphs of the music font, text spans, and the vector shapes of one page."""
     raw = page.get_text("rawdict")
+    erased = Erased(page)
+    if erased:
+        for b in raw["blocks"]:
+            for l in b.get("lines", []):
+                for s in l["spans"]:
+                    kept = [c for c in s["chars"] if not erased.char(c)]
+                    if kept and len(kept) < len(s["chars"]):
+                        s["bbox"] = (min(c["bbox"][0] for c in kept), s["bbox"][1],
+                                     max(c["bbox"][2] for c in kept), s["bbox"][3])
+                    s["chars"] = kept
     placed = fnt.PLACED.get(page.number)
     if placed:
         from .fonts import outlines
@@ -333,7 +408,8 @@ def read_page(page, fnt):
     flat, ticks = [], []  # horizontal lines and short vertical ones drawn alone: bracket halves and hooks
     vdashed = []  # dashed vertical lines: barlines between the staves (tick_barlines), never stems
     strokes = []  # short steep lines drawn alone (figured bass: the slash of a 6)
-    for d in common.page_drawings(page):
+    drawings = [d for d in common.page_drawings(page) if not (erased and erased.drawing(d))]
+    for d in drawings:
         kinds = {it[0] for it in d["items"]}
         if d["type"] == 's':
             if [it[0] for it in d["items"]] == ['l', 'l']:
@@ -425,7 +501,7 @@ def read_page(page, fnt):
                for t in ticks for e in (a, b)):
             hooks.append(r)
     if fnt.STROKED_ARCS:
-        sa = stroked_arcs(common.page_drawings(page))
+        sa = stroked_arcs(drawings)
         arcs += sa
         # (a tie's body may be filled too, a rectangle along a stroked piece, end to end: not a beam)
         beams = [b for b in beams if not any(abs(r.x0 - b.x0) < 1 and abs(r.x1 - b.x1) < 1
@@ -435,6 +511,8 @@ def read_page(page, fnt):
     hb, hl = hairline_beams(hl, slant)
     beams = merge_beam_pieces(beams + hb)
     hl, vl = merge_hairlines(hl), [(x, y0, y1, w) for y0, y1, x, w in merge_hairlines([(y0, y1, x, w) for x, y0, y1, w in vl])]
+    if erased:
+        vl = erased.barlines(hl, vl)
     if ghl or gvl:
         hl += merge_collinear(ghl)
         vl += [(x, y0, y1, w) for y0, y1, x, w in merge_collinear([(y0, y1, x, w) for x, y0, y1, w in gvl])]
@@ -961,6 +1039,9 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             ids = {id(v) for v in thin_bars}
             barls += thin_bars
             stems = [v for v in stems if id(v) not in ids]
+    if hsize:
+        ids = {id(v) for v in stems + barls}
+        stems += [v for v in vl if id(v) not in ids and v[3] <= stem_w + 0.05 and small_stem(v, mus, sp, hsize, fnt)]
     # multi-measure rests (H-bars): before the barlines are used, their end strokes leave them
     mmrests = multi_rests(staves, hl, barls, beams, mus, texts, sp, fnt)
     if mmrests:
@@ -1342,11 +1423,18 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 # (a measure rest: it lasts its measure, `multi` measures in all)
                 sdata['rests'].append(dict(x=(m['x0'] + m['x1']) / 2, y=st.center, dur=F(4), glyph='multirest',
                                            w=m['x1'] - m['x0'], multi=m['n']))
-            # (voices are told apart geometrically: rests off their place, stems both ways at one x)
-            (fnt.voices or layer_voices)(st, sdata, ssp, log, where)
             if figures.get(id(st)):
                 attach_figures(sdata, figures[id(st)], ssp)
             sysdata.append(sdata)
+        guests = cross_staff_beams(system, sysdata, sp)
+        for st, sdata in zip(system, sysdata):
+            # (voices are told apart geometrically: rests off their place, stems both ways at one x)
+            (fnt.voices or layer_voices)(st, sdata, st.sp if abs(st.sp - sp) > 0.02 * sp else sp, log, where)
+        for host, ch, group in guests:
+            # (a chord of the beam printed on the neighbouring staff: in the beam's voice, on the beam's staff)
+            for h in ch:
+                h.voice = common.voice_of('c', group[0])
+            sysdata[host]['chords'] = sorted(sysdata[host]['chords'] + [ch], key=lambda c: c[0].x)
         # braces (filled curves left of the system covering several staves): the staves are one part,
         # named by the text beside the brace
         # brackets drawn as narrow filled shapes left of the staves (Finale), square brackets as 3-line
@@ -2182,6 +2270,12 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
                 elif h.shape and abs(x - (h.x + h.w / 2)) < 0.15 * h.w and max(h.y - y0, y1 - h.y) > 2 * sp \
                         and min(abs(h.y - y0), abs(h.y - y1)) < sp:     # at the middle of a triangle (Maestro)
                     cands.append((0.5, v, -1 if h.y - y0 > y1 - h.y else 1))
+        # a head between the stem of its own column, going up at its right edge, and one going down there, of the next
+        # chord a step away (two voices set tight): its column's
+        own = [c for c in cands if c[2] < 0 and right_edge(c[1][0])
+               and any(k is not h and abs(k.x - h.x) < 0.3 and abs(k.y - c[1][2]) < 0.6 * sp for k in heads)]
+        if own:
+            cands = [c for c in cands if c in own or not (c[2] > 0 and right_edge(c[1][0]))]
         # prefer a stem that ends at this head over one that only passes through it (crossed voices)
         # ... and a stem whose tip is well beyond this head (a stem reaches ~3 sp past its last head)
         cands = [(c + (0.3 if abs(h.y - (v_[2] if d_ < 0 else v_[1])) > 0.6 * sp else 0)
@@ -2215,7 +2309,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
     # column of that chord (a cluster)
     for h in list(loose):
         if h.kind in ('half', 'black'):
-            ch = next((ch for ch in chords if any(k.kind == h.kind and abs(k.steps - h.steps) == 1
+            ch = next((ch for ch in chords if any(k.kind == h.kind and k.grace == h.grace and abs(k.steps - h.steps) == 1
                                                   and 0 < abs(k.x - h.x) <= 1.2 * k.w for k in ch)), None)
             if ch:
                 h.stem = ch[0].stem
@@ -2336,7 +2430,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         for h in ch:
             h.beams, h.dur, h.chord = nbeam, dur, ch
             h.tremolo = strokes
-            h.beam_rects = ch_beams
+            h.beam_rects = h.all_beams = ch_beams
             h.beam_types = []
             h.flag_beams = nbeam if not ch_beams else 0
     # a long beam reaching a single chord of this staff belongs to another staff (a stem of this staff
@@ -3409,6 +3503,7 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     common.measured_symbols(parts)
     single_voice_runs(parts)
     common.carry_over(parts)
+    common.voices_by_rhythm(parts)
     fix_ties(parts)
     resolve_open_arcs(parts)
     link_hyphens(parts)
@@ -3442,6 +3537,69 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     return logs
 
 
+def cross_staff_beams(system, sysdata, sp):
+    """Beams drawn between two staves (a keyboard part's), over the chords of the upper staff with their stems down to it
+    and those of the lower one with their stems up: the chords of both are one beam group and one voice, on the staff that
+    has most of them (the first one's when even). Sets their values and beams, takes the others (the "guests",
+    `Note.home`: the offset of the staff they are printed on) out of their staff, and returns them:
+    [(index of the group's staff, chord, the group's chords on it)]."""
+    guests = []
+    for i, (up, low) in enumerate(zip(sysdata, sysdata[1:])):
+        def at(sd, d):
+            # {id(beam): (beam, chords)} of the chords whose stem ends at it
+            out = {}
+            for ch in sd['chords']:
+                s_ = ch[0].stem
+                if s_ and s_[2] == d:
+                    for r in ch[0].all_beams:
+                        if system[i].yb - sp < r.ymid_at(min(max(s_[0], r.x0), r.x1)) < system[i + 1].top + sp:
+                            out.setdefault(id(r), (r, []))[1].append(ch)
+            return out
+        a, b = at(up, 1), at(low, -1)
+        # (primary beams reaching both staves, each of their ends at a stem: one end at a stem of one staff only, since a
+        # stem of one staff may also end by chance on a beam of the other)
+        done = set()
+        for k in a:
+            if k not in b or k in done:
+                continue
+            r = a[k][0]
+
+            def ends(chs, r=r):
+                return {e for ch in chs for e, x in (('l', r.x0), ('r', r.x1)) if abs(ch[0].stem[0] - x) < 0.3 * sp}
+            ea, eb = ends(a[k][1]), ends(b[k][1])
+            if ea | eb != {'l', 'r'} or not (ea - eb or {'l', 'r'} - eb) or not (eb != {'l', 'r'}) and not (ea - eb):
+                continue
+            if eb == {'l', 'r'} or ea == {'l', 'r'}:
+                # all the beam is one staff's: the other's stems must stand clear of its chords
+                inner, outer = (a[k][1], b[k][1]) if eb == {'l', 'r'} else (b[k][1], a[k][1])
+                if any(abs(c[0].stem[0] - o[0].stem[0]) < sp for c in inner for o in outer):
+                    continue
+            chs = sorted(a[k][1] + b[k][1], key=lambda ch: ch[0].stem[0])
+            rects = {id(r_) for ch in chs for r_ in ch[0].all_beams}
+            done |= rects
+            for ch in chs:
+                h0 = ch[0]
+                old = common.BASE_DUR[h0.kind] / (2 ** h0.beams) * (2 - F(1, 2 ** max(h.dots for h in ch)))
+                n = max(len(h0.all_beams), h0.flag_beams)
+                new = common.BASE_DUR[h0.kind] / (2 ** n) * (2 - F(1, 2 ** max(h.dots for h in ch)))
+                for h in ch:
+                    h.beams, h.beam_rects, h.beam_types = n, h0.all_beams, []
+                    h.dur = h.dur * new / old
+                    h.cross = True
+            common.set_beam_types(chs)
+            host = i if len(a[k][1]) > len(b[k][1]) or (len(a[k][1]) == len(b[k][1]) and chs[0] in a[k][1]) else i + 1
+            other, mine, theirs = (low, a[k][1], b[k][1]) if host == i else (up, b[k][1], a[k][1])
+            st = other['staff']
+            for ch in theirs:
+                for h in ch:
+                    h.home = 1 if host == i else -1
+                    h.clef = st.clef_at(ch[0].x)
+                guests.append((host, ch, mine))
+            out = {id(ch) for ch in theirs}
+            other['chords'] = [ch for ch in other['chords'] if id(ch) not in out]
+    return guests
+
+
 def layer_voices(st, sd, sp, log, where):
     """Finale layers: a measure has two voices when a rest is moved off its normal place (above or
     below the staff center) or when an up-stem and a down-stem chord start at the same x. Then voice 1
@@ -3464,7 +3622,7 @@ def layer_voices(st, sd, sp, log, where):
             # stem-up one, by less than a head)
             dx = abs(u[0].x - d[0].x)
             gap = min(abs(a.steps - b.steps) for a in u for b in d)
-            return dx < 0.5 * sp or dx < 0.8 * u[0].w or (dx <= 1.2 * u[0].w and gap <= 1) \
+            return dx < 0.5 * sp or dx < 0.8 * u[0].w or (dx <= 1.2 * u[0].w and gap <= 1 and u[0].x < d[0].x) \
                 or (gap == 0 and u[0].x < d[0].x <= u[0].x + u[0].w + 0.5 * sp)
         # (a stemless note at the x of a stemmed chord can't be in it: another voice)
         bare = [ch for ch in chs if not ch[0].stem]
@@ -3570,6 +3728,15 @@ def measured_verticals(vl, staves, sp, mus, fnt, stem_w, habits):
     thin = sum(1 for v in bars if v[3] <= stem_w + 0.05)
     habits['verticals'] = same_width_verticals if thin > len(bars) / 2 else None
     return habits['verticals']
+
+
+def small_stem(v, mus, sp, hsize, fnt):
+    """Whether a vertical line under a stem's usual length is a grace note's: at the edge of a small notehead, one
+    end at its height."""
+    x, y0, y1, _ = v
+    return 1.2 * sp < y1 - y0 <= 1.5 * sp and any(
+        g.c in fnt.NOTEHEADS and g.size < 0.85 * hsize and min(abs(x - g.x), abs(x - g.bbox[2])) < 0.9
+        and min(abs(g.y - y0), abs(g.y - y1)) < 0.5 * sp for g in mus)
 
 
 def same_width_verticals(vl, staves, sp, mus, fnt):

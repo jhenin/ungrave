@@ -144,6 +144,9 @@ class Note:
         self.artic = []
         self.chord = [self]
         self.beam_rects = []
+        self.all_beams = []  # every beam its stem ends at, those of the neighbouring staff's chords too
+        self.cross = False  # in a beam joining chords of two staves
+        self.home = 0  # printed on another staff than its voice's: that staff's offset (`vector.cross_staff_beams`)
         self.beam_types = []
         self.grace = False  # a small notehead (grace note, or cue note)
         self.cue = False  # a cue note (small, in its measure's time: `vector.parse_staff`)
@@ -680,6 +683,102 @@ def single_voice_runs(parts):
                     h.voice = 1
 
 
+def voices_by_rhythm(parts):
+    """The voices of a measure, read from its stems and rests, checked on its length:
+    - two voices that never sound together and last the measure between them are one (stems turned mid-measure);
+    - a voice too long for the measure: its beams across two staves are a third voice; otherwise, when it is the only
+      one, its stemless notes and its others, or its stems up and down, if those then fit, one fills the measure and
+      notes of both stand side by side (a held note beside the moving voice).
+    A staff that falls short because chords printed on it belong to the neighbouring staff's voice (`Note.home`) gets
+    hidden rests in their place."""
+    def dur(e):
+        return e[2]['dur'] if e[0] == 'r' else e[2][0].dur
+
+    def put(e, v):
+        if e[0] == 'r':
+            e[2]['voice'] = v
+        else:
+            for h in e[2]:
+                h.voice = v
+    for pi, ms in enumerate(parts):
+        for mi, m in enumerate(ms):
+            ev = m['events']
+            if not ev or not m['meter'] or m.get('senza') or m.get('box', True) is None:
+                continue
+            mlen = F(m['meter'][0] * 4, m['meter'][1])
+            by = collections.defaultdict(list)
+            for e in ev:
+                by[voice_of(e[0], e[2])].append(e)
+            for v in list(by):
+                cross = [e for e in by[v] if e[0] == 'c' and e[2][0].cross]
+                if cross and len(cross) < len(by[v]) and sum(map(dur, by[v])) > mlen:
+                    for e in cross:
+                        put(e, 3)
+                    by[v] = [e for e in by[v] if e not in cross]
+                    by[3] += cross
+                    # (an arc between two equal notes the beam stood between is their tie, not a slur)
+                    left = [e[2] for e in by[v] if e[0] == 'c']
+                    for a, b in zip(left, left[1:]):
+                        keys = set(a[0].slur_keys_start) & set(b[0].slur_keys_stop)
+                        if len(a) == len(b) == len(keys) == 1 and a[0].steps == b[0].steps and a[0].clef == b[0].clef \
+                                and b[0].acc in (None, a[0].acc):
+                            k = keys.pop()
+                            a[0].slur_keys_start.remove(k)
+                            b[0].slur_keys_stop.remove(k)
+                            a[0].slur_start, b[0].slur_stop = a[0].slur_start - 1, b[0].slur_stop - 1
+                            a[0].tie_start = b[0].tie_stop = True
+            xs = sorted(e[1] for e in ev)
+            if len(by) == 2 and sum(map(dur, ev)) == mlen and all(b - a > 3 for a, b in zip(xs, xs[1:])):
+                for e in ev:
+                    put(e, 1)
+            elif len(by) == 1 and sum(map(dur, ev)) > mlen and all(e[0] == 'c' for e in ev):
+                bare = [e for e in ev if not e[2][0].stem]
+                up = [e for e in ev if e[2][0].stem and e[2][0].stem[2] < 0]
+                down = [e for e in ev if e[2][0].stem and e[2][0].stem[2] > 0]
+                for one, two in ((up, down + bare), (up + bare, down)):
+                    beside = any(abs(a[1] - b[1]) < 1.4 * a[2][0].w for a in one for b in two)
+                    if beside and max(sum(map(dur, one)), sum(map(dur, two))) == mlen:
+                        for e in one:
+                            put(e, 1)
+                        for e in two:
+                            put(e, 2)
+                        break
+    for pi, ms in enumerate(parts):
+        for mi, m in enumerate(ms):
+            away = [(x, o) for k, x, o in m['events'] if k == 'c' and o[0].home]
+            for home in {o[0].home for _, o in away}:
+                other = parts[pi + home][mi] if 0 <= pi + home < len(parts) and mi < len(parts[pi + home]) else None
+                if not other or not other['meter']:
+                    continue
+                mlen = F(other['meter'][0] * 4, other['meter'][1])
+                tot = collections.defaultdict(F)
+                for e in other['events']:
+                    tot[voice_of(e[0], e[2])] += dur(e)
+                # (each at its onset in its own voice: in a gap only if the staff's voice has come just that far)
+                gone, at = [], collections.defaultdict(F)
+                for e in m['events']:
+                    v = voice_of(e[0], e[2])
+                    if e[0] == 'c' and e[2][0].home == home:
+                        gone.append((e[1], at[v], e[2][0]))
+                    at[v] += dur(e)
+                if mlen in tot.values():
+                    continue
+                for v in sorted(tot) or [1]:
+                    evs = [(x, d, None) for x, d in ((e[1], dur(e)) for e in other['events'] if voice_of(e[0], e[2]) == v)]
+                    t, fill = F(0), []
+                    for x, d, h in sorted(evs + gone, key=lambda e: e[0]):
+                        if h is None:
+                            t += d
+                        elif t == d:
+                            fill.append((x, h))
+                            t += h.dur
+                    if t == mlen:
+                        other['events'] += [('r', x, dict(x=x, y=0, w=0, dur=h.dur, glyph='', voice=v,
+                                                          tuplet=h.tuplet, invisible=True)) for x, h in fill]
+                        other['events'].sort(key=lambda e: e[1])
+                        break
+
+
 def fix_ties(parts):
     # propagate cross-system/same-pitch tie stops: next note (of the same voice) after a tie_start with same steps
     for ms in parts:
@@ -913,9 +1012,35 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             words_list = sorted(m['words'])
             # pitches in x order over all voices (accidentals hold for the whole staff)
             spelled = {}
+            # (a chord printed on the neighbouring staff, in this one's voice, follows the accidentals of that staff, and
+            # this staff's notes those of the chords printed on it)
+            away = {}  # id(chord) -> the accidentals in force on its staff
+
+            def printed(pj, home, x1):
+                out = []
+                mj = parts[pj][mn - 1] if 0 <= pj < len(parts) and mn <= len(parts[pj]) else None
+                for k_, x_, o_ in mj['events'] if mj else ():
+                    if k_ == 'c' and o_[0].home == home and x_ < x1:
+                        out += [(x_, note_name(h_.clef or mj['clef'], h_.steps), h_.acc) for h_ in o_
+                                if h_.acc is not None and not h_.ficta]
+                return out
+            visits = [(pj, -d_) for pj, d_ in ((pi - 1, -1), (pi + 1, 1)) if printed(pj, -d_, 1e9)]
             for kind, x, obj in ev:
                 if kind != 'c':
                     continue
+                if obj[0].home:
+                    near_acc = sorted(printed(pi + obj[0].home, 0, x) + printed(pi, obj[0].home, x),
+                                      key=lambda a: a[0])
+                    away[id(obj)] = {k_: a_ for _, k_, a_ in near_acc}
+                own_acc = measure_acc
+                for pj, d_ in visits:
+                    for xa, k_, a_ in printed(pj, d_, x):
+                        if xa > max((x2 for k2, x2, o2 in ev if k2 == 'c' and x2 < x and any(
+                                h2.acc is not None and note_name(h2.clef or m['clef'], h2.steps) == k_ for h2 in o2)),
+                                    default=-1):
+                            own_acc[k_] = a_
+                if obj[0].home:
+                    measure_acc = away[id(obj)]
                 for chd in obj[0].graces + [obj]:  # (grace notes come first: their accidentals hold too)
                     pitches = []
                     for n, h in numbered(chd):
@@ -932,6 +1057,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                             tied[kt] = alter
                         pitches.append((step, octv, alter, h))
                     spelled[id(chd)] = pitches
+                measure_acc = own_acc
             vids = sorted({voice_of(k_, o_) for k_, _, o_ in ev}) or [1]
             multi = len(vids) > 1
             totals = {}
@@ -958,19 +1084,22 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 total = F(0)
                 only_rest = len(vev) == 1 and vev[0][0] == 'r' and (not multi or vev[0][2]['dur'] >= mlen)
                 for kind, x, obj in vev:
-                    if vi != ref_v:
+                    if vi != ref_v and not only_rest:
                         # a later voice may start after the measure start or pause (Finale layers: hidden
                         # rests): its onset is that of the first voice's event at the same x, if any
-                        near_ = [p_ for p_ in first_t if abs(p_[0] - x) < 8]
+                        near_ = [p_ for p_ in first_t if abs(p_[0] - x) < 8] or \
+                            [p_ for p_ in xt if abs(p_[0] - x) < 2]  # (of any voice already placed)
                         if near_:
                             # (a note shifted by a head width for a unison/second may stand at the
                             # first voice's next event: keep the voice's own time when one matches it)
-                            t_on = total if any(t_ == total for _, t_ in near_) else \
-                                min(near_, key=lambda p_: abs(p_[0] - x))[1]
+                            xn, t_on = min(near_, key=lambda p_: abs(p_[0] - x))
+                            if any(t_ == total for _, t_ in near_) or any(abs(e[1] - xn) < abs(x - xn) for e in vev):
+                                # (nor does it wait for an event at which another note of its own voice stands)
+                                t_on = total
                             if t_on > total:
                                 hidden_rest(C, total, t_on - total)
                                 total = t_on
-                    if vi == ref_v and kind == 'c' and obj[0].clef and obj[0].clef != prevclef:
+                    if vi == ref_v and kind == 'c' and obj[0].clef and obj[0].clef != prevclef and not obj[0].home:
                         # a clef change inside the measure, before the first note it applies to
                         M.insert(float(total), m21_clef(obj[0].clef))
                         prevclef = obj[0].clef
@@ -1018,6 +1147,9 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                         if obj[0].tuplet:
                             n.duration = tuplet_duration(dur, obj[0].tuplet)
                         set_noteheads(n, pitches)
+                        if obj[0].home:
+                            # (printed on the neighbouring staff: `<staff>`, see write_musicxml)
+                            n.id = f"{STAFF_MARK}{'up' if obj[0].home < 0 else 'down'}-{id(n)}"
                         if obj[0].cue:
                             for sub in [n] + list(getattr(n, 'notes', ())):
                                 sub.style.noteSize = 'cue'
@@ -1241,6 +1373,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     return sc
 
 
+STAFF_MARK = 'ungrave-staff-'  # (the id of a note printed on the staff above or below its voice's)
 FIGURE_MARK = 'ungrave-figured-bass:'
 
 
@@ -1460,6 +1593,47 @@ def write_musicxml(sc, dst, info, log, page=None):
         body = re.sub(r'\s*<tie type="[^"]*"\s*/>', '', body)
         return mo.group(1) + '\n        <cue />' + body + mo.group(3)
     xml = re.sub(r'(<note\b[^>]*>)(.*?)(</note>)', cue, xml, flags=re.S)
+    # voices numbered per staff in a braced part, as notation programs do (1-4 the first staff's, 5-8 the second's):
+    # music21 counts on from the first staff's, or uses its numbers again. A lower staff whose voices are then 2 and 3 has
+    # its stems the wrong way round in verovio, and MuseScore joins a note printed on the other staff to that staff's
+    # voice of the same number. Each voice is written from the measure's start, after a <backup>.
+    def staff_voices(mo):
+        runs = re.split(r'(<backup>.*?</backup>)', mo.group(0), flags=re.S)
+        count, staves_ = {}, []
+        for run in runs[::2]:
+            staves_.append(None)
+            notes = [n_ for n_ in re.findall(r'<note\b.*?</note>', run, flags=re.S) if '<voice>' in n_ and '<staff>' in n_]
+            # (the first note that isn't marked as printed on the other staff tells the voice's)
+            own = next((n_ for n_ in notes if STAFF_MARK not in n_), None)
+            if own:
+                s = int(re.search(r'<staff>(\d+)</staff>', own).group(1))
+                count[s] = count.get(s, 0) + 1
+                staves_[-1] = 4 * (s - 1) + count[s]
+        if len(count) < 2 or max(count.values()) > 4:
+            return mo.group(0)
+        for k, v in enumerate(staves_):
+            if v:
+                runs[2 * k] = re.sub(r'<voice>\d+</voice>', f'<voice>{v}</voice>', runs[2 * k])
+        return ''.join(runs)
+    xml = re.sub(r'<measure\b.*?</measure>', staff_voices, xml, flags=re.S)
+    # notes printed on the neighbouring staff (beams across the staves of a braced part): that staff's number, for all
+    # the notes of a chord
+    if STAFF_MARK in xml:
+        step = 0
+
+        def other_staff(mo):
+            nonlocal step
+            head, body = mo.groups()
+            mark = re.search(STAFF_MARK + r'(up|down)-\d+', head)
+            if '<chord' not in body:
+                step = 0
+            if mark:
+                step = -1 if mark.group(1) == 'up' else 1
+                head = re.sub(r'\s+id="[^"]*"', '', head)
+            if step:
+                body = re.sub(r'<staff>(\d+)</staff>', lambda s: f'<staff>{int(s.group(1)) + step}</staff>', body)
+            return head + body
+        xml = re.sub(r'(<note\b[^>]*>)(.*?</note>)', other_staff, xml, flags=re.S)
     # an upbeat (measure 0) is not counted in the numbering
     xml = xml.replace('<measure implicit="no" number="0">', '<measure implicit="yes" number="0">')
     # (the second half of a measure split in two by a barline: see to_music21)

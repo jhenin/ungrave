@@ -251,7 +251,7 @@ another engraving of the same piece when there is one.
   its own way).
 
 - `Zum_Schluss-Wagner` (MuseScore through macOS Quartz, CPDL, ed. Jes Wagner; reference exported from its MuseScore
-  source): the same piece again, 208 measures (11 `KNOWN`: Piano I m12-14 cross-staff beams; source quirks, among
+  source): the same piece again, 208 measures (7 `KNOWN`: source quirks, among
   them voices numbered otherwise). Two voices in unison side by side: the stem-down head right after the stem-up
   one, within half a space (MuseScore's gap: 0.3 sp; the reverse order is one voice's consecutive notes). MuseScore 2's MScore font;
   the pianos on small staves (0.7) on the same pages as the voices: line widths (stems vs barlines) and the normal
@@ -858,6 +858,26 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - The proof is mostly verovio's own time; pages are made PDF only when used (`proof.Pages`: two renderings of a score that
   hides staves). A 1200-measure, 10-part score: about 15 s, its proof 25 s, 1 GB of memory.
 
+## Piano rhythms, erased passages (learned with a vocal score's piano part)
+
+- Beams from one staff to the other (`vector.cross_staff_beams`, before `layer_voices`): a beam between two staves with
+  stems down to it from above and up from below is one group and one voice, on the staff with most of its chords; the
+  others move there (`Note.home` = -1/1: the staff they are printed on), keep that staff's clef and accidentals, and are
+  written with its `<staff>` (`STAFF_MARK` ids, `write_musicxml`). Where they leave a gap in their own staff's voice it
+  gets hidden rests. Confirmed by a reference (Wagner, Piano I m12-14).
+- `common.voices_by_rhythm` (after `carry_over`: before it, notes over a Mensurstrich look overfull) checks the voices
+  read from stems on the measure's length: two voices never sounding together and filling it between them are one; an
+  overfull voice gives up its cross-staff beams to a third voice, or is split into stemless/stemmed or up/down, only if
+  notes of both stand side by side.
+- `to_music21` aligns a voice on another's event at the same x (8 pt) only if no other note of its own voice is nearer to
+  it (tight spacing had pushed notes on by half a beat); a voice of one whole-measure rest starts at the barline.
+- Seconds side by side: the stem-up head is on the left. A stem-down head first means consecutive notes.
+- Voice numbers in a braced part are 1-4 for the first staff, 5-8 for the second (`staff_voices`): music21's repeat from
+  staff to staff, and MuseScore then joins a note printed on the other staff to the wrong voice.
+- Thick opaque white strokes (`vector.Erased`, at least 8 pt wide, a PDF annotation program's eraser) hide what was drawn
+  before them: glyphs and lines under them are not read, nor the barline closing a stretch of staves wiped clean.
+- A grace note's stem may be shorter than 1.5 sp (`small_stem`); a small head is never a normal chord's displaced note.
+
 ## Figured bass (learned with Capella continuo parts)
 
 - Figures (`vector.figured_bass`, in `parse_page` before lyrics and expressions): small upright digits in a text font
@@ -978,7 +998,7 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
 - Percussion: the instrument of each line of a multi-line percussion staff (drum set) is not named (positions are
   written as display steps). Notehead shapes are read only where the tables give them.
 - All: segno/coda, D.C./D.S., ottava lines and chord
-  symbols are not handled. Nor are beams from one staff to the other (cross-staff). MuseScore: SMuFL brace glyphs
+  symbols are not handled. MuseScore: SMuFL brace glyphs
   join systems but don't make braced parts (no `BRACE_HEIGHT`). Slurs from one staff to another are dropped (warning).
 - Finale: only one score seen (no slurs, tuplets, hairpins or key changes in it). Two stemless notes in
   two voices at one x come out as a chord. A third layer becomes voice 1 or 2. Header texts other than
