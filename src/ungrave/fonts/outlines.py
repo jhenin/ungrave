@@ -130,9 +130,10 @@ def _program(doc, xref):
 
 class Outline:
     """A glyph as drawn on the page: `ops` in page coordinates (('m', p), ('l', p), ('c', p1, p2, p3), ('z',)),
-    `bbox` (x0, y0, x1, y1) of its ink (None: it draws nothing)."""
-    def __init__(self, ops):
+    `bbox` (x0, y0, x1, y1) of its ink (None: it draws nothing), `glyph` (font program, glyph number)."""
+    def __init__(self, ops, glyph=None):
         self.ops = ops
+        self.glyph = glyph
         pts = [p for o in ops for p in o[1:]]
         self.bbox = (min(x for x, _ in pts), min(y for _, y in pts), max(x for x, _ in pts),
                      max(y for _, y in pts)) if pts else None
@@ -189,7 +190,7 @@ def _placed(prog, gid, ox, oy, size, cos, sin):
         # glyph space (y up) -> page space (y down), turned by the text direction
         gx, gy = p[0] * size, p[1] * size
         return (ox + gx * cos + gy * sin, oy + gx * sin - gy * cos)
-    return Outline([(o[0],) + tuple(place(p) for p in o[1:]) for o in ops])
+    return Outline([(o[0],) + tuple(place(p) for p in o[1:]) for o in ops], (prog, gid))
 
 
 def char_outlines(doc, page):

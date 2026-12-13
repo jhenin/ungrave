@@ -10,6 +10,7 @@ import sys
 from fractions import Fraction
 
 from music21 import converter
+from music21.stream import Score
 
 
 def ql(n):
@@ -53,9 +54,10 @@ def rank_verses(part):
 def compare(converted, reference, verbose=False, ignore=(), lyrics=True):
     """Returns (number of differing measures, number of measures compared, report lines).
     `lyrics=False`: lyrics are not compared (a reference exported without them).
+    `converted`, `reference`: files, or scores read by music21 (their verses are renumbered).
     `ignore`: (part index, measure number) pairs known to differ, or (part index, 'slurs'); not counted
     (reported as such)."""
-    a, b = converter.parse(converted), converter.parse(reference)
+    a, b = (x if isinstance(x, Score) else converter.parse(x) for x in (converted, reference))
     pa, pb = list(a.parts), list(b.parts)
     for p in pa + pb:
         rank_verses(p)

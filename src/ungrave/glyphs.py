@@ -338,6 +338,7 @@ def survey(pdf, pages=None, backend=None, fnt=None):
     sv.fonts = _fonts_of(doc, pages)
     gnames = names.glyph_names(doc, max(pages))
     allheads = []
+    crossed = {}  # (font program, glyph) -> whether it is drawn as an x: one answer for all its occurrences
     for pn in pages:
         page = doc[pn - 1]
         r = vector.read_page(page, base)
@@ -385,7 +386,9 @@ def survey(pdf, pages=None, backend=None, fnt=None):
                         ink = ol.bbox if ol is not None else None
                         st = _nearest_staff(staves, y)
                         nc = sum(op[0] == 'm' for op in ol.ops) if ol is not None else 0
-                        hs = _hints(x, y, c["bbox"], staves, stems, ink, nc, ol is not None and x_shaped(ol.ops))
+                        if ol is not None and ol.glyph not in crossed:
+                            crossed[ol.glyph] = x_shaped(ol.ops)
+                        hs = _hints(x, y, c["bbox"], staves, stems, ink, nc, ol is not None and crossed[ol.glyph])
                         o = Occ(pn, x, y, tuple(c["bbox"]), s["size"], hs,
                                 ink, ol, st.sp if st else None)
                         ch.occ.append(o)

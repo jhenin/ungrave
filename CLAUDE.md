@@ -189,6 +189,7 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
 - `scripts/inspect_staff.py`: dumps chords (with voices), rests, leftover glyphs and beams for one staff
   (any backend).
+- `scripts/regress.py`: the output of every test PDF against a saved baseline (below, Tests).
 - `scripts/timings.py`: seconds per stage of a conversion (see Speed, below).
 - `scripts/assess.py`: the self-assessment of each system of a conversion (below), with the places it objects to.
 - `scripts/offsets.py`: how far apart linked elements are (head-stem, flag, beam, dot, accidental, articulation), for
@@ -200,7 +201,13 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `scripts/compare.py`: note-by-note comparison of a conversion with a reference MusicXML/.mxl (a measure's
   voices in a canonical order, since voice numbers are the program's choice; hidden rests skipped;
   `ignore=` known differing (part, measure) pairs or (part, 'slurs')).
-- `tests/test_scores.py`: `.venv/bin/python -m pytest -q tests` (or `-m unittest discover tests`). One class
+- Tests, three levels (`tests/conftest.py`): `.venv/bin/python -m pytest -q --quick` while editing (2 s: a score per backend,
+  `QUICK_SCORES`, and the tests that convert little); `-m pytest -q` before a commit (all, 13 s in 8 processes with
+  pytest-xdist; `-n0` for one process; `-m unittest discover tests` also works); `scripts/regress.py` after a change to the
+  reading (7 s: `--save` on the code before it, then without: the scores whose MusicXML or warnings differ, `-v` how;
+  files in `tests/regress/`, gitignored). A class with a `setUpClass` stays in one process (`xdist_group`). A long
+  score is tested by an extract of a few pages (the whole PDF in `tests/private/full/`, which no test reads).
+- `tests/test_scores.py`. One class
   per reference score (`Base` subclass, with `KNOWN` differences and `KNOWN_WARNINGS`, each with its
   reason, or ceilings for a score expected to fail in places); every `X.pdf` + `X.mxl` pair in
   `tests/private/` gets one automatically, with its attributes from an optional `X.json` beside it (`KNOWN`
@@ -295,7 +302,7 @@ another engraving of the same piece when there is one.
 Aim for reasonable, general rules (engraving conventions), not a 100% match: the reference set is
 small and will grow; leftovers go to `KNOWN` with their reason. A byte-level check that the other
 scores' outputs don't change (except intended differences) is the regression test that matters; check
-that a conversion actually ran before trusting an "unchanged" result.
+that a conversion actually ran before trusting an "unchanged" result (`scripts/regress.py` does both).
 `compare.py` doesn't check other directions/dynamics/articulations; compare those separately when touching
 them. `<sound tempo>` values that aren't printed can't be recovered.
 

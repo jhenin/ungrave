@@ -96,8 +96,13 @@ python web/native_ref.py /tmp/native Victoria && python web/spike/same.py /tmp/n
 ## Testing
 
 ```sh
-python -m pytest -q tests     # or, without pytest: python -m unittest discover tests
+python -m pytest -q --quick      # while editing (seconds): one score per backend, the tests that convert little
+python -m pytest -q              # before a commit: every test, in parallel (-n0: in one process, for debugging)
+python scripts/regress.py --save # before changing how scores are read: the output of every test PDF, saved
+python scripts/regress.py        # after it: the scores whose output or warnings changed (-v: how)
 ```
+
+Without pytest, `python -m unittest discover tests` runs every test, one after the other.
 
 Each test converts a PDF in `tests/` and compares the result with the MusicXML file the PDF was
 exported from: every measure must match, apart from listed known differences (each with its

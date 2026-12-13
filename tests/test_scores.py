@@ -51,6 +51,7 @@ class Base:
     FERMATAS = True  # False: the reference was exported without the printed fermatas
     GROUPS = True  # False: the reference was exported without its staff groups
     INVISIBLE_DASHES = []  # texts of the reference's text lines printed without their dashes (read as words)
+    scores = None  # (see `parsed`)
 
     @classmethod
     def setUpClass(cls):
@@ -65,6 +66,15 @@ class Base:
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
+        cls.scores = None
+
+    @classmethod
+    def parsed(cls):
+        """The conversion and the reference as music21 reads them (once for the class)."""
+        if cls.scores is None:
+            from music21 import converter
+            cls.scores = converter.parse(str(cls.out)), converter.parse(str(cls.REF))
+        return cls.scores
 
     def test_detected(self):
         self.assertEqual(self.backend, self.BACKEND)
@@ -88,7 +98,7 @@ class Base:
 
     def test_same_as_reference(self):
         from compare import compare
-        bad, total, report = compare(str(self.out), str(self.REF), ignore=set(self.KNOWN), lyrics=self.LYRICS)
+        bad, total, report = compare(*self.parsed(), ignore=set(self.KNOWN), lyrics=self.LYRICS)
         if self.TOTAL is not None:
             self.assertEqual(total, self.TOTAL)
         if self.MAX_DIFFERING is not None:
@@ -99,18 +109,17 @@ class Base:
     def test_fermatas(self):
         """Fermatas on the same notes, the same way up. (Read from the XML: a <fermata> without a type
         is upright, but music21 reads it as inverted.)"""
-        from music21 import converter
-
-        def where(f):
+        def where(score):
             return sorted(((0 if self.FERMATA_ANY_PART else pi), n.measureNumber, float(n.offset))
-                          for pi, p in enumerate(converter.parse(f).parts)
+                          for pi, p in enumerate(score.parts)
                           for n in p.recurse().notesAndRests for e in n.expressions if e.classes[0] == 'Fermata')
 
         def types(xml):
             return sorted(re.findall(r'<fermata(?:\s[^>]*?type="(\w+)")?[^>]*?/?>', xml))
         if not self.FERMATAS:
             self.skipTest("the reference was exported without the printed fermatas")
-        self.assertEqual(where(str(self.out)), where(str(self.REF)))
+        out, ref = self.parsed()
+        self.assertEqual(where(out), where(ref))
         self.assertEqual([t or 'upright' for t in types(self.xml)], [t or 'upright' for t in types(self.ref_xml)])
 
     def test_dashes(self):

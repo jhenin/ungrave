@@ -944,24 +944,20 @@ class TestVectorRules(unittest.TestCase):
 
     @unittest.skipUnless(private_rule("mixed_sources"), "private score not present")
     def test_mixed_sources(self):
-        # a few pages of a long score put together from several sources: an almost black ink, Opus's layout under
+        # pages taken from a long score put together from several sources: an almost black ink, Opus's layout under
         # another name, dashed slurs drawn dash by dash, a brace taller than its font's size, two choirs of the same
-        # labels, a page in a music font renumbered by a printer (three subsets of one name), a scanned page
-        import pymupdf
+        # labels, pages in a music font renumbered by a printer (three subsets of one name), a scanned page, a page whose
+        # notes are pictures
         import ungrave
-        src = pymupdf.open(str(private_rule("mixed_sources")))
         with tempfile.TemporaryDirectory() as d:
-            doc = pymupdf.open()
-            for n in (18, 31, 19, 75, 91):
-                doc.insert_pdf(src, from_page=n - 1, to_page=n - 1)
-            doc.save(f"{d}/m.pdf")
-            warnings = ungrave.convert(f"{d}/m.pdf", f"{d}/r.musicxml", overwrite=True)
+            warnings = ungrave.convert(str(private_rule("mixed_sources")), f"{d}/r.musicxml")
             xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
-        self.assertTrue(any(w.startswith("p3: another music font") and w.endswith("as opus") for w in warnings), warnings)
-        self.assertTrue(any(w.startswith("p4: scanned images") for w in warnings), warnings)
+        self.assertTrue(any(w.startswith("p6-7: another music font") and w.endswith("as opus") for w in warnings), warnings)
+        self.assertTrue(any(w.startswith("p10: scanned images") for w in warnings), warnings)
+        self.assertTrue(any(w.startswith("p12: staves whose notes are in no font") for w in warnings), warnings)
         self.assertFalse([w for w in warnings if "no clef" in w or "neither labels" in w])
-        self.assertLessEqual(sum("unmatched arc" in w for w in warnings), 2)  # (each dash had been one)
-        self.assertLessEqual(sum("duration" in w for w in warnings), 5)  # (the piano's voices)
+        self.assertLessEqual(sum("unmatched arc" in w for w in warnings), 16)  # (each dash had been one)
+        self.assertLessEqual(sum("duration" in w for w in warnings), 27)  # (mostly the piano's voices)
         self.assertEqual(re.findall(r"<part-name[^>]*>([^<]*)<", xml)[:8], ["Soprano", "Alto", "Tenore", "Basso"] * 2)
         self.assertEqual(len(re.findall(r"<score-part ", xml)), 9)  # (two choirs and a piano on two staves)
         self.assertEqual(set(re.findall(r"<group-name>([^<]*)<", xml)), {"Coro I", "Coro II"})
