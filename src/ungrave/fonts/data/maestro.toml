@@ -3,7 +3,7 @@
 # (F): from the legacy-font conversion data Finale 27 shipped for Maestro (and Petrucci, Engraver: same codes for
 # these), as published by openmusx/smufl-mapping (MIT; source_json/legacy/Maestro.json), not yet seen in a test
 # score. Entries marked with a byte only and no (F) were read in test scores; Finale's data confirms those it maps,
-# and those copyist (fm-vector) has too. Not taken from it: the alternate dot 0x6B (one dot glyph per family).
+# and those copyist (fm-vector) has too. The alternate dot 0x6B is the metronome marks'.
 # Checked against the fonts (2026-12-06, scripts/check_legacy.py: MakeMusic's Maestro beside Finale Maestro, the
 # glyph at each mapped code point): every (F) entry draws its meaning; 0x6D "m" is the short trill in Maestro and
 # Opus alike (the dynamic m is 0xBD; OpusText's letter m is mapped to SMuFL's, fonts/opus.py).
@@ -27,6 +27,7 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 "–" = "black square"  # byte 0xD0 (F)
 "—" = "black triangle"  # byte 0xD1 (F)
 "‡" = "black inverted triangle"  # byte 0xE0 (F)
+"∆" = "half inverted triangle"  # byte 0xC6
 "Ñ" = "black cross"  # byte 0x84 (F)
 
 [rest]  # duration in quarters: 1, "1/2", 4 (whole), 8 (breve), 16 (longa)
@@ -157,13 +158,15 @@ extra_fonts = ["Maestro", "MaestroWide", "Petrucci"]  # Finale's fonts with this
 
 [metronome_note]  # note value of a metronome mark: 'quarter', 'half', 'eighth'...
 "q" = "quarter"  # byte 0x71
+"e" = "eighth"  # byte 0x65
 
 [symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra', 'repeat_dot'
 "." = "dot"
+"k" = "met_dot"  # byte 0x6B: the dot of a metronome note ("." serves there too)
 "+" = "time_plus"
 "(" = "dyn_extra"
 ")" = "dyn_extra"
 "U+0020" = "dyn_extra"
 
-[blank]  # known glyphs with nothing to read
-chars = ["U+0020", "(", ")"]
+[blank]  # known glyphs with nothing to read (» 0xC8: the '=' of a metronome mark)
+chars = ["U+0020", "(", ")", "»"]

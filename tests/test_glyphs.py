@@ -136,8 +136,9 @@ class TestTables(unittest.TestCase):
         self.assertIn("£", mae["TUPLET_DIGITS"])
         self.assertNotIn("£", eng["TUPLET_DIGITS"])
         # (Engraver draws a parenthesised head at 0xB4 and a head with a piece of tie at 0x84, not Maestro's
-        # whole diamond and cross: seen in the fonts, scripts/check_legacy.py)
-        self.assertEqual(set(mae["NOTEHEADS"]) - set(eng["NOTEHEADS"]), {"¥", "Ñ"})
+        # whole diamond and cross, and nothing at 0xC6, Maestro's hollow inverted triangle: seen in the fonts,
+        # scripts/check_legacy.py)
+        self.assertEqual(set(mae["NOTEHEADS"]) - set(eng["NOTEHEADS"]), {"¥", "Ñ", "∆"})
         self.assertIn("w", tables.load("opus")["NOTEHEADS"])
 
 
@@ -888,6 +889,30 @@ class TestVectorRules(unittest.TestCase):
         self.assertEqual(re.findall(r"<multiple-rest[^>]*>(\d+)<", xml), ["12", "3", "9", "6", "2"])
         self.assertEqual(len(re.findall(r"<measure ", xml)), 160)  # (four parts of 40)
         self.assertIn("<part-name />", xml)
+
+    @unittest.skipUnless(private_rule("cluster_chords"), "private score not present")
+    def test_cluster_chords(self):
+        # a double choir in clusters (Finale, MaestroWide): ties continued before a wide column of accidentals, G flat and
+        # G natural side by side, cautionary accidentals after the clef (no key signature), rests moved out of a beam's
+        # way (one voice), the brackets' names ("Coro I"), a metronome mark drawn in the music font then "rit."
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(private_rule("cluster_chords")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        self.assertFalse([w for w in warnings if not w.startswith(("header:", "source:"))])
+        self.assertEqual(re.findall(r"<group-name>([^<]*)<", xml), ["Coro I", "Coro II"])
+        self.assertEqual(re.findall(r"<part-name>([^<]*)<", xml), list("SATB") * 2)
+        self.assertEqual(set(re.findall(r"<fifths>([^<]*)<", xml)), {"0"})
+        self.assertNotIn("<voice>2</voice>", xml)
+        self.assertEqual(re.findall(r"<per-minute>(\d+)<", xml),
+                         "48 96 48 108 48 54 48 96 48 48 44 40 36".split())
+        self.assertEqual(xml.count(">inverted triangle</notehead>"), 4)
+        part = re.findall(r"<part id.*?</part>", xml, re.S)[0]
+        self.assertIn(">rit.<", re.search(r'<measure [^>]*number="18".*?</measure>', part, re.S)[0])
+        for n in (11, 12):  # (G flat and G natural in one chord, each tied to its own)
+            m = re.search(rf'<measure [^>]*number="{n}".*?</measure>', part, re.S)[0]
+            alters = [a for a in re.findall(r"<step>G</step>\s*(?:<alter>([^<]*)</alter>)?", m)][-2:]
+            self.assertEqual([float(a or 0) for a in alters], [-1, 0])
 
     @unittest.skipUnless(private_rule("mensurstriche"), "private score not present")
     def test_mensurstriche(self):

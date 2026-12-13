@@ -9,7 +9,7 @@ names = ["Jazz"]
 program = "finale"
 
 [unset]  # the parent's characters this font sets otherwise
-chars = ["'", "T", "m", "Ñ", "Ö", "ã", "é", "ê", "ë", "í", "ì", "ñ", "Æ", "–", "—", "‡", "‚", "´", "≤", "ÿ"]
+chars = ["'", "T", "m", "Ñ", "Ö", "ã", "é", "ê", "ë", "í", "ì", "ñ", "Æ", "–", "—", "‡", "‚", "´", "≤", "ÿ", "k", "∆"]
 # ': 0x27: articTenutoStaccatoBelow here; the parent reads [('articulation', '"staccatissimo"')]
 # T: 0x54: brassFlip here; the parent reads [('articulation', '"turn"')]
 # m: 0x6D: wiggleTrill here; the parent reads [('articulation', '"inverted-mordent"')]

@@ -13,7 +13,7 @@ program = "encore"
 FLAG_AT_HEAD = true  # a flag's origin is its notehead's
 
 [unset]  # the parent's characters this font sets otherwise
-chars = ["º", "•", "K"]
+chars = ["º", "•", "K", "k", "»"]
 # º: 0xBC: double flat here (E); the parent reads a tuplet digit 0
 # •: 0xA5: the '8' of an octave clef here; the parent reads a tuplet digit 8
 # K: 0x4B: the 16th flag, stem down here; the parent reads an internal flag (one beam, stacked)

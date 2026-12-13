@@ -669,6 +669,17 @@ def fix_ties(parts):
                 prev[v] = obj
 
 
+def numbered(ch):
+    """The notes of a chord, each with its rank from the left among those on its staff position (a cluster may have G flat
+    and G natural side by side: each has its own tie)."""
+    seen = collections.Counter()
+    rank = {}
+    for h in sorted(ch, key=lambda h: h.x):
+        rank[id(h)] = seen[h.steps]
+        seen[h.steps] += 1
+    return [(rank[id(h)], h) for h in ch]
+
+
 def untie_pitch_changes(parts):
     """A 'tie' whose second note carries a printed accidental giving another pitch than the first note
     is a slur between two notes on the same staff position (e.g. A natural -> A flat)."""
@@ -681,11 +692,12 @@ def untie_pitch_changes(parts):
             for kind, x, obj in m['events']:
                 if kind != 'c':
                     continue
-                for h in obj:
+                for n, h in numbered(obj):
                     step, octv = note_name(h.clef or m['clef'], h.steps)
                     k = (step, octv)
-                    if h.tie_stop and k in tied:
-                        alter, a = tied[k]
+                    kt = k + (n,)
+                    if h.tie_stop and kt in tied:
+                        alter, a = tied[kt]
                         if h.acc is not None and h.acc != alter:
                             a.tie_start = h.tie_stop = False
                             a.slur_start += 1
@@ -693,11 +705,11 @@ def untie_pitch_changes(parts):
                     if h.acc is not None and not h.ficta:
                         measure_acc[k] = h.acc
                     alter = h.acc if h.ficta else measure_acc.get(k, keyalt.get(step, 0))
-                    if h.tie_stop and k in tied:
-                        alter = tied[k][0]
+                    if h.tie_stop and kt in tied:
+                        alter = tied[kt][0]
                         measure_acc[k] = alter
                     if h.tie_start:
-                        tied[k] = (alter, h)
+                        tied[kt] = (alter, h)
 
 
 def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=False, braces=(), groups=()):
@@ -841,17 +853,18 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                     continue
                 for chd in obj[0].graces + [obj]:  # (grace notes come first: their accidentals hold too)
                     pitches = []
-                    for h in chd:
+                    for n, h in numbered(chd):
                         step, octv = note_name(h.clef or m['clef'], h.steps)
                         k = (step, octv)
+                        kt = k + (n,)
                         if h.acc is not None and not h.ficta:
                             measure_acc[k] = h.acc
                         alter = h.acc if h.ficta else measure_acc.get(k, keyalt.get(step, 0))
-                        if h.tie_stop and k in tied:
-                            alter = tied[k]
+                        if h.tie_stop and kt in tied:
+                            alter = tied[kt]
                             measure_acc[k] = alter
                         if h.tie_start:
-                            tied[k] = alter
+                            tied[kt] = alter
                         pitches.append((step, octv, alter, h))
                     spelled[id(chd)] = pitches
             vids = sorted({voice_of(k_, o_) for k_, _, o_ in ev}) or [1]
@@ -1146,7 +1159,8 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                                symbol='brace', barTogether=True)
         sc.insert(0, sg)
     for g in ([group] if group and len(group['staves']) > 1 else []) + list(groups):
-        sg = layout.StaffGroup([ps[i] for i in g['staves']], symbol=g['symbol'], barTogether=g['barthrough'])
+        sg = layout.StaffGroup([ps[i] for i in g['staves']], name=g.get('name'), symbol=g['symbol'],
+                               barTogether=g['barthrough'])
         sc.insert(0, sg)
     # texts of the dashed lines in the order their starts appear in the file (see write_musicxml)
     sc.dash_texts = [t for _, t in sorted(dash_texts, key=lambda d: d[0])]

@@ -791,6 +791,29 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   "Part 1" (warnings still call it so). A book of parts (a part per page or pages, each from m1) is read as one
   part, its parts one after the other: not handled as parts.
 
+## Clusters, two choirs (learned with a Finale double choir score set in MaestroWide)
+
+- An arc from the previous system ends before the first chord's accidentals, several columns of them in a cluster (up to
+  8 sp from the chord, over the usual 3 sp). With accidentals out of its heads' reach it goes to the staff whose first
+  chord it ends at, not simply the nearest (notes on ledger lines).
+- A cluster may hold two heads side by side on one staff position (G flat, G natural): their accidentals go to them in
+  order, and each has its own tie (`common.numbered`: rank of a note on its staff position, in the key of the ties). A
+  head needing a stem and having none, touching a stemmed chord a step away, is that chord's third column; three columns
+  of stemless heads are one chord (two in unison stay two voices).
+- More arcs running off a chord than it has notes: a tie each and a slur, even where the next system shows no
+  continuation of one of them (`resolve_open_arcs`).
+- Cautionary accidentals of a system's first chord are no key signature: `acc_next_to`/`acc_attached` count a chord's
+  displaced heads (a head width further). The dots of a chord with a second are no dotted barline, likewise.
+- A rest between two notes of one beam is moved out of the beam's way: not a second voice, in a measure where no two
+  events share an x.
+- A bracket's name ("Coro I": left of the staves, at the bracket's middle, between two staves, every staff having its own
+  label) is the group's (`g['name']` -> `<group-name>`), not a part's label. `PartProfile.match` uses it for a system
+  with fewer staves whose labels are ambiguous ("Coro I + II": the parts of Coro I).
+- Maestro's metronome glyphs: `e` eighth, `k` dot (`met_dot`, only in the music font: else a letter), `»` the '=' ([blank]);
+  `∆` is the half inverted triangle, its stem at its middle. Checked by drawing MakeMusic's fonts: MaestroWide, Petrucci
+  and Broadway Copyist agree; Engraver (all four), Jazz (`k`, `∆`) and Encore's layout (`k`, `»`) don't ([unset]). Words after a metronome mark's number ("q = 96 rit. - - -") are a text of
+  their own.
+
 ## Figured bass (learned with Capella continuo parts)
 
 - Figures (`vector.figured_bass`, in `parse_page` before lyrics and expressions): small upright digits in a text font

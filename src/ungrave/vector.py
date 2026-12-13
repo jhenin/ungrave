@@ -1112,7 +1112,9 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                    and -sp <= u_['x0'] - last['x1'] < 3 * sp]
             if not nxt:
                 break
-            last = min(nxt, key=lambda u_: u_['x0'])
+            last_, last = last, min(nxt, key=lambda u_: u_['x0'])
+            if re.search(r'\d\s*$', last_['text']) and re.match(r'\s*[^\W\d_]{2}', last['text']) and not met_note(last):
+                break  # (the mark ends with its number: "q = 96 rit. - - -", a text of its own)
             last['kind'] = 'tempo-part'
             run.append(last)
         notes, num = [], None  # notes: [beat type, dots]
@@ -1121,7 +1123,8 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
             for k, c in enumerate(txt):
                 if c in fnt.MET_NOTES and (u_ is t or met_note(u_)):
                     notes.append([fnt.MET_NOTES[c], 0])
-                elif notes and (c == fnt.MET_DOT or (c == '.' and not txt[:k].strip('.'))):
+                elif notes and ((c == fnt.MET_DOT and (u_.get('music') or not c.isalnum()))
+                                or (c == '.' and not txt[:k].strip('.'))):
                     notes[-1][1] += 1  # a dot after a note ("h." or "h" then ".")
             # ("= ca. 100": an approximate tempo)
             m = re.search(r'=\s*(?:(?:ca|c|circa|approx)\.?\s*)?(\d+(?:\.\d+)?)', txt)
@@ -1297,6 +1300,26 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
                 seen_.add((g['symbol'], tuple(g['staves'])))
                 sysdata[0]['groups'].append(g)
         sysdata[0]['groups'] += sysgroups
+        # a group's name ("Coro I"): left of the staves, at the middle of a bracket, between two staves, when each staff
+        # of the group has a label of its own
+        for g in sysdata[0]['groups']:
+            sts = [system[i] for i in g['staves']]
+            if len(sts) < 2:
+                continue
+            mid = (sts[0].top + sts[-1].yb) / 2
+            for t in texts:
+                ty = t['y'] - 0.3 * t['size']
+                if t['kind'] not in (None, 'label') or t['x1'] > system[0].x0 + 0.5 or abs(ty - mid) > 2 * sp \
+                        or not re.search(r'[^\W\d_]', t['text']) or any(s.top <= ty <= s.yb for s in sts) \
+                        or not all(any(u is not t for u in labels.get(id(s), ())) for s in sts):
+                    continue
+                g['name'] = t['text'].strip()
+                t['kind'] = 'label'
+                t.pop('staff', None)
+                for s in sts:
+                    if t in labels[id(s)]:
+                        labels[id(s)].remove(t)
+                break
         # braces: filled shapes, or brace glyphs (whose bbox is not their extent)
         merged = [r for r, brace in shapes if brace] + [
             pymupdf.Rect(g.x, brace_span(g, fnt)[0], g.bbox[2], brace_span(g, fnt)[1]) for g in mus
@@ -1873,7 +1896,8 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         if g.c == fnt.DOT and id(g) not in rdots and st.top - 0.5 * sp < g.y < st.yb + 0.5 * sp:
             col = [h for h in gs if h.c == fnt.DOT and abs(h.x - g.x) < 0.3 and st.top - 0.5 * sp < h.y < st.yb + 0.5 * sp]
             if len(col) >= 3 and max(h.y for h in col) - min(h.y for h in col) > 1.5 * sp and not all(
-                    any(0 < d.x - n.x < 3 * sp and abs(d.y - n.y) < 0.75 * sp for n in heads_) for d in col):
+                    any(0 < d.x - n.x < 3 * sp + (n.bbox[2] - n.bbox[0]) and abs(d.y - n.y) < 0.75 * sp
+                        for n in heads_) for d in col):
                 rdots.update(id(h) for h in col)
                 if not dotted or abs(dotted[-1] - g.x) > 0.3:
                     dotted.append(g.x)
@@ -1931,7 +1955,10 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
 
     def acc_next_to(g):
         # (>= -0.5: glyph boxes may end exactly where the notehead starts, Opus)
-        return [h for h in heads if abs(h.y - g.y) < 0.3 * sp and -0.5 <= h.x - g.bbox[2] < 1.0 * sp]
+        # (a head beside its stem or column, in a chord with a second: the accidental stands left of the head next to
+        # it, a head width further)
+        return [h for h in heads if abs(h.y - g.y) < 0.3 * sp and (-0.5 <= h.x - g.bbox[2] < 1.0 * sp or any(
+            0.5 * k.w < h.x - k.x <= 1.2 * k.w and -0.5 <= k.x - g.bbox[2] < 1.0 * sp for k in heads))]
 
     def acc_attached(g):
         """An accidental before a head at its height; or, a chord's accidentals standing in several columns, right
@@ -1940,7 +1967,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         if acc_next_to(g):
             return True
         return any(a.x > g.x and -0.5 * sp <= a.bbox[0] - g.bbox[2] < 0.5 * sp and any(
-            abs(h.y - g.y) < 0.3 * sp and abs(h.x - k.x) < 0.5 * sp for k in acc_next_to(a) for h in heads)
+            abs(h.y - g.y) < 0.3 * sp and abs(h.x - k.x) <= 1.2 * k.w for k in acc_next_to(a) for h in heads)
             for a in accs if a is not g)
 
     def chain_from(x):
@@ -2023,12 +2050,14 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         heads = [h for h in heads if h.x >= t0]
         accs = [g for g in accs if g.x >= t0 or id(g) in keyset]
     # accidentals on notes: nearest free accidental to the left at the same height
+    at_head = collections.defaultdict(list)
     for g in accs:
         if id(g) in keyset:
             continue
         cand = [h for h in heads if abs(h.y - g.y) < 0.3 * sp and 0 < h.x - g.x < 5 * sp]
         if cand:
             h = min(cand, key=lambda h: h.x - g.x)
+            at_head[id(h)].append(g)
             if h.acc is None or h.acc_x < g.x:
                 h.acc = fnt.ACCID[g.c]
                 h.acc_x = g.x
@@ -2042,8 +2071,21 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
             if above:
                 h = min(above, key=lambda h: h.y - g.y)
                 h.acc, h.acc_x, h.ficta = fnt.ACCID[g.c], g.x, True
+            elif far := [h for h in heads if abs(h.y - g.y) < 0.3 * sp and h.acc is None and 0 < h.x - g.x < 8 * sp
+                         and not any(g.x < o.x < h.x - 1.2 * o.w for o in heads)]:
+                # (the farthest of a wide chord's columns of accidentals)
+                h = min(far, key=lambda h: h.x)
+                h.acc, h.acc_x = fnt.ACCID[g.c], g.x
             else:
                 log(f"{where}: accidental at x{g.x:.0f} not attached to a note")
+    # two heads side by side on one staff position, with two accidentals before them (a cluster, G flat and G natural):
+    # in their order
+    for h in heads:
+        if len(at_head[id(h)]) == 2:
+            twin = [k for k in heads if abs(k.y - h.y) < 0.3 * sp and 0.5 * sp < k.x - h.x < 1.2 * h.w]
+            if len(twin) == 1 and twin[0].acc is None:
+                for k, g in zip((h, twin[0]), sorted(at_head[id(h)], key=lambda g: g.x)):
+                    k.acc, k.acc_x = fnt.ACCID[g.c], g.x
     # chords: heads sharing a stem; stemless heads (whole notes) by x
     hstem = {}
     taken = {}
@@ -2065,6 +2107,9 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
                     cands.append((0.5 + abs(x - h.x), v, -1))
                 elif right_edge(x) and y1 > h.y + sp:                  # head on the left of a down stem (second)
                     cands.append((0.5 + min(abs(x - (h.x + h.w)), 0.59), v, 1))
+                elif h.shape and abs(x - (h.x + h.w / 2)) < 0.15 * h.w and max(h.y - y0, y1 - h.y) > 2 * sp \
+                        and min(abs(h.y - y0), abs(h.y - y1)) < sp:     # at the middle of a triangle (Maestro)
+                    cands.append((0.5, v, -1 if h.y - y0 > y1 - h.y else 1))
         # prefer a stem that ends at this head over one that only passes through it (crossed voices)
         # ... and a stem whose tip is well beyond this head (a stem reaches ~3 sp past its last head)
         cands = [(c + (0.3 if abs(h.y - (v_[2] if d_ < 0 else v_[1])) > 0.6 * sp else 0)
@@ -2094,6 +2139,16 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
         for h in hs:
             h.stem = stem
         chords.append(hs)
+    # a head that needs a stem and has none, touching a head of a stemmed chord of its value a step away: a third
+    # column of that chord (a cluster)
+    for h in list(loose):
+        if h.kind in ('half', 'black'):
+            ch = next((ch for ch in chords if any(k.kind == h.kind and abs(k.steps - h.steps) == 1
+                                                  and 0 < abs(k.x - h.x) <= 1.2 * k.w for k in ch)), None)
+            if ch:
+                h.stem = ch[0].stem
+                ch.append(h)
+                loose.remove(h)
     bare = []
     for c in cluster([h.x for h in loose], 0.5 * sp):
         ch = sorted((h for h in loose if c[0] <= h.x <= c[-1]), key=lambda h: h.y)
@@ -2105,6 +2160,13 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_s
             bare[-1] = sorted(bare[-1] + ch, key=lambda h: h.y)
         else:
             bare.append(ch)
+    # three columns of stemless heads side by side, the first two on one staff position: a cluster (G flat, G natural
+    # and F), one chord; two columns are two voices in unison (see layer_voices)
+    for a_, b_ in list(zip(bare, bare[1:])):
+        if a_[0].dur == b_[0].dur and len(cluster([h.x for h in b_], 0.5 * sp)) > 1 and any(
+                h.steps == k.steps and 0 < k.x - h.x < h.w for h in a_ for k in b_):
+            b_[:] = sorted(a_ + b_, key=lambda h: h.y)
+            bare = [c for c in bare if c is not a_]
     chords += bare
     chords.sort(key=lambda ch: min(h.x for h in ch))
     # put the leftmost head first (it is the chord position)
@@ -2350,7 +2412,21 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
             hs = [h for d in sysdata if d['staff'] is s for ch in d['chords'] for h in ch]
             return sum(any(abs(x - (h.x + h.w / 2)) < 1.5 * sp and abs(y - h.y) < 1.5 * sp for h in hs)
                        for x, y in ((a.xa, a.ya), (a.xb, a.yb)))
-        st = max(system, key=lambda s: (touched(s), s is st))
+        near, best = st, max(system, key=lambda s: (touched(s), s is st))
+        st = best
+        if not touched(best):
+            # (an arc from the previous system ends before the first chord's accidentals, out of their heads' reach:
+            # it is another staff's than the nearest when the heads it ends at are clearly that one's, notes on ledger
+            # lines)
+            def ends_at(s):
+                hs = [h for d in sysdata if d['staff'] is s for ch in d['chords'] for h in ch]
+                x0 = min((h.x for h in hs), default=None)
+                if x0 is None or not a.xa < x0 - sp or not -2 * sp < x0 - a.xb < 8 * sp:
+                    return 1e9
+                return min(abs(h.y - a.yb) for h in hs if h.x < x0 + 1.5 * sp)
+            cand = min(system, key=ends_at)
+            if ends_at(cand) < 2 * sp and ends_at(near) > ends_at(cand) + sp:
+                st = cand
         sd = next(d for d in sysdata if d['staff'] is st)
         # (grace chords too: an arc may start or end on one; never a tie, see below)
         chords = sd['chords'] + [g for ch in sd['chords'] for g in ch[0].graces]
@@ -2394,7 +2470,10 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
         if not starts_before and abs(cx(L) - a.xa) > 3 * sp:
             log(f"{where}: unmatched arc start at x{a.xa:.0f}")
             continue
-        if not ends_after and abs(cx(R) - a.xb) > 3 * sp:
+        # (an arc from the previous system ends before the accidentals of the first chord, a wide cluster's a few
+        # columns of them)
+        if not ends_after and abs(cx(R) - a.xb) > 3 * sp and not (
+                starts_before and 0 < cx(R) - a.xb < 8 * sp and cx(R) < first_x + 0.5 * sp):
             log(f"{where}: unmatched arc end at x{a.xb:.0f}")
             continue
         ordered = sorted(chords, key=cx)
@@ -2434,6 +2513,9 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
                 for T in tie_targets(L_, a):
                     x = min(L_, key=lambda h: abs(h.y - a.ya))
                     y = min(T, key=lambda h: abs(h.y - a.yb))
+                    if x.tie_start:  # (two heads on one staff position, G flat and G natural: a tie each)
+                        x = next((h for h in L_ if h.steps == x.steps and not h.tie_start), x)
+                        y = next((h for h in T if h.steps == y.steps and not h.tie_stop), y)
                     # (the arc may stand well above or below the heads, e.g. on the stem side: Sibelius)
                     if x.steps == y.steps and not x.tie_start and abs(x.y - a.ya) < 2.5 * sp and not (x.grace or y.grace) \
                             and not (slur_tips_ and slur_tips(a, x, sp)):
@@ -2488,6 +2570,14 @@ def resolve_open_arcs(parts):
                             mi = next(k for k, x, o in timeline if o is ch)
                             same = [y for k, x, o in timeline if k == mi + 1 for y in o
                                     if y.steps == h.steps and getattr(y, 'pending_cont', 0)][:1]
+                        if not same and not h.tie_start and len(ch) > 1 \
+                                and sum(getattr(q, 'open_arcs', 0) for q in ch) > len(ch):
+                            # more arcs than notes: a tie each and a slur, though the next system shows no
+                            # continuation of this note's
+                            y = next((y for y in nxt if y.steps == h.steps and not y.tie_stop), None)
+                            if y:
+                                h.tie_start = y.tie_stop = True
+                                continue
                         if same and not h.tie_start:
                             h.tie_start = True
                             same[0].tie_stop = True
@@ -2971,7 +3061,7 @@ def assign_parts(allsys, log):
                                and full[k].get('staffno', 1) == sd.get('staffno', 1)), None)
         if None in idx:
             # labels missing or unknown: by clef, range and continuity with the previous system
-            idx = profile.match(sysdata, prev, idx)
+            idx = profile.match(sysdata, prev, idx, full[0].get('groups', ()))
             if idx is None:
                 log(f"p{sysdata[0]['page']} s{sysdata[0]['sysno']}: {len(sysdata)} staves instead of {n} "
                     f"that neither labels nor clefs identify; staves taken from the top")
@@ -3008,11 +3098,14 @@ class PartProfile:
             self.sum[sd['part']] += sum(ps)
             self.cnt[sd['part']] += len(ps)
 
-    def match(self, sysdata, prev, fixed):
+    def match(self, sysdata, prev, fixed, groups=()):
         """Best order-preserving choice of parts for the system's staves: clefs must match (and the
         staves whose label is known keep their part); then the staff's mean pitch should be near the
-        part's, and the parts of the previous system are preferred."""
+        part's, and the parts of the previous system are preferred. `groups`: the staff groups of the system with
+        every staff: staves all in one group are preferably the parts of one group, the one of its name ("Coro I",
+        also for "Coro I + II")."""
         n, k = len(self.clefs), len(sysdata)
+        whole = next((g for g in sysdata[0].get('groups', ()) if k > 1 and len(g['staves']) == k), None)
         best = None
         for combo in itertools.combinations(range(n), k):
             if any(f is not None and f != c for f, c in zip(fixed, combo)):
@@ -3027,6 +3120,10 @@ class PartProfile:
                     score -= abs(sum(ps) / len(ps) - self.sum[c] / self.cnt[c]) / 3  # in thirds
                 if c in prev:
                     score += 1
+            for g in groups if whole else ():
+                if g.get('name') and whole.get('name') and set(combo) <= set(g['staves']):
+                    score += k * (2 if g['name'] == whole['name'] else
+                                  1 if re.match(re.escape(g['name']) + r'\b', whole['name']) else 0)
             if best is None or score > best[0]:
                 best = (score, list(combo))
         return best and best[1]
@@ -3197,7 +3294,15 @@ def layer_voices(st, sd, sp, log, where):
         unisons = [(b1, b2) for i, b1 in enumerate(bare) for b2 in bare[i + 1:]
                    if 0.5 * sp <= abs(b2[0].x - b1[0].x) < b1[0].w
                    and {h.steps for h in b1} & {h.steps for h in b2}]
-        two = any(abs(off(r)) > 1.5 for r in rs) or any(together(u, d) for u in ups for d in downs) \
+        # (a rest between two notes of one beam is moved out of the beam's way: in a measure where nothing sounds
+        # together that is one voice)
+        xs = sorted([r['x'] for r in rs] + [ch[0].x for ch in chs])
+        apart = all(q - p > 0.5 * sp for p, q in zip(xs, xs[1:]))
+
+        def in_beam(r):
+            return any(c1[0].x < r['x'] < c2[0].x and {id(q) for q in c1[0].beam_rects} & {id(q) for q in c2[0].beam_rects}
+                       for c1 in chs for c2 in chs)
+        two = any(abs(off(r)) > 1.5 and not (apart and in_beam(r)) for r in rs) or any(together(u, d) for u in ups for d in downs) \
             or any(abs(b[0].x - ch[0].x) < 0.5 * sp for b in bare for ch in ups + downs) \
             or any(abs(c1[0].x - c2[0].x) < 0.5 * sp and c1[0].dur != c2[0].dur
                    for i, c1 in enumerate(chs) for c2 in chs[i + 1:]) \
