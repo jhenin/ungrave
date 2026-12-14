@@ -1121,6 +1121,55 @@ class TestVectorRules(unittest.TestCase):
         tempo_on_top([[top], [low]])
         self.assertEqual((top.words, low.words), ([(25, 'Slowly', 'tempo', mark)], [(9, 'dolce')]))
 
+    def test_voices_search(self):
+        # the voices of a measure that doesn't add up: found when a voice fills it with what is printed and no convention is
+        # much broken; notes that follow each other are never put together; several overfull parts: the meter's fault
+        from fractions import Fraction as F
+        from ungrave import voices
+        from ungrave.model import Note
+
+        def note(x, dur, up, y=10):
+            n = Note(Glyph('', x, y, 16, '', (x, y - 8, x + 5, y + 8)), 'black', 0)
+            n.w, n.dur, n.stem = 5, F(dur), (x, y - 14, -1) if up else (x, y + 14, 1)
+            return ('c', x, [n])
+
+        def rest(x, dur):
+            return ('r', x, Rest(F(dur), x=x, y=10))
+
+        def read(*parts):
+            ms = [Measure(events=list(ev), meter=(4, 4), xa=0, xb=200, key=0, clef='treble') for ev in parts]
+            voices.repair([[m] for m in ms])
+            return [[(voices.voice_of(k, o), x) for k, x, o in m.events if not (k == 'r' and o.invisible)] for m in ms]
+        whole = [note(10, 2, True), note(110, 2, True)]  # (another part: the measure is 4 long)
+        # a held half note under two quarters, then one voice alone
+        held = [note(10, 1, True), note(11, 2, False, 20), note(60, 1, True), note(110, 2, True)]
+        self.assertEqual(read(whole, held)[1], [(1, 10), (2, 11), (1, 60), (1, 110)])
+        apart = [note(10, 2, True), note(60, 2, True), note(110, 2, True)]  # (6 long, one after the other)
+        self.assertEqual(read(whole, apart)[1], [(1, 10), (1, 60), (1, 110)])
+        short = [note(10, 1, True), rest(60, 1)]  # (something wasn't read: no silence is put in its place)
+        m = Measure(events=short, meter=(4, 4), xa=0, xb=200, key=0, clef='treble')
+        voices.repair([[Measure(events=whole, meter=(4, 4), xa=0, xb=200, key=0, clef='treble')], [m]])
+        self.assertEqual(len(m.events), 2)
+
+    def test_dots_tell_voices(self):
+        # whole notes over each other, the lower ones dotted, the upper one not: two voices; a chord drawn twice is one
+        from ungrave import staff, vector
+        from ungrave.graph import LinkGraph
+        from ungrave.model import Note
+        fnt = vector.BASE
+
+        def head(y, kind='whole', stem=None):
+            n = Note(Glyph('w', 50, y, 16, '', (50, y - 8, 57, y + 8)), kind, int(-y / 2))
+            n.w, n.stem = 7, stem
+            return n
+        a, b, c = head(84), head(94), head(102)
+        dots = [Glyph(fnt.DOT, 60, y, 16, '', (60, y, 62, y)) for y in (94, 102)]
+        owner = {id(dots[0]): id(b), id(dots[1]): id(c)}
+        got = staff.split_by_dots([[a, b, c]], dots, 4, fnt, owner, LinkGraph())
+        self.assertEqual([[h.y for h in ch] for ch in got], [[94, 102], [84]])
+        stem = (50, 110, 1)
+        self.assertEqual(len(staff.once([[head(90, 'half', stem)], [head(90, 'half', stem)], [head(90, 'half', (57, 70, -1))]])), 2)
+
     def test_score_conventions(self):
         # what the score's pages show: a height where lyrics usually stand (not one seen once in a crowded score), the
         # side of the dynamics once the votes are clear, the page's hyphens before the score's

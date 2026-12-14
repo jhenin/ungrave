@@ -14,7 +14,7 @@ from fractions import Fraction as F
 
 import pymupdf
 
-from . import common, musicxml
+from . import common, musicxml, voices
 from .common import build, fix_ties, page_layout, single_voice_runs
 from .extract import (bar_contours, dashed_arcs, drawn_breves, glyph_lines, merge_beam_pieces, merge_collinear,  # noqa: F401
                       music_fonts, read_hairpins, read_page, stroked_arcs)
@@ -398,6 +398,7 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     single_voice_runs(parts)
     common.carry_over(parts)
     common.voices_by_rhythm(parts)
+    voices.repair(parts)
     fix_ties(parts)
     resolve_open_arcs(parts)
     link_hyphens(parts)

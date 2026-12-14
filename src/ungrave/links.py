@@ -455,6 +455,17 @@ def place_hairpins(L, system, sysdata, hairpins):
             (kind, xl, xr, 'above' if y < st.center else 'below'))
 
 
+def centred_beam(sd, num, sp):
+    """Whether a number stands over the middle of a beam group of that many notes."""
+    n, x0, x1 = num[:3]
+    groups = collections.defaultdict(list)
+    for ch in sd.chords:
+        if ch[0].beam_rects:
+            groups[id(ch[0].beam_rects[0])].append(ch)
+    return any(len(g) == n and abs((min(c[0].x for c in g) + max(c[0].x + c[0].w for c in g)) / 2 - (x0 + x1) / 2) < 1.2 * sp
+               for g in groups.values())
+
+
 def read_tuplets(L, system, sysdata, where, texts, log):
     """Tuplets: each number printed at the staves of a system gets its notes (`match_number`)."""
     P, fnt, sp, staff_of = L.P, L.fnt, L.sp, L.staff_of
@@ -474,6 +485,14 @@ def read_tuplets(L, system, sysdata, where, texts, log):
                  (r[0].bbox[1] + r[0].bbox[3]) / 2, r[0].font == fnt.TEXT_SYMBOL_FONT) for r in runs_]
         nums += [(int(t.text.strip()), t.x0, t.x1, t.y - 0.35 * t.size, False) for t in texts
                  if t.kind == 'tuplet' and staff_of(t.y) is st]
+        for t in texts:
+            if t.kind == 'maybe-tuplet' and staff_of(t.y) is st and 3 <= int(t.text.strip()) <= 15:
+                num = (int(t.text.strip()), t.x0, t.x1, t.y - 0.35 * t.size, True)
+                sj = si - 1 if t.y < st.top else si + 1 if t.y > st.yb else si
+                for k in dict.fromkeys((si, sj)):
+                    if 0 <= k < len(system) and centred_beam(sysdata[k], num, sp) \
+                            and match_number(system[k], sysdata[k], *num, P.hooks, sp, strict=True) is True:
+                        break
         for num in nums:
             n, nx0, _, _, as_text = num
             if as_text and n < 3:

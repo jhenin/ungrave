@@ -516,8 +516,9 @@ def classify_texts(L, texts):
             # (centred on the page, flush right, or left of the staves), unlike a tempo mark over the music
             t.kind = 'header'
         elif t.text.strip().isdigit() and t.flags & 2:
-            # italic digits: measure number at the start of a system, else a tuplet number
-            t.kind = 'measure-number' if t.x0 < near_st.x0 + 2 * sp or not fnt.text_tuplets else 'tuplet'
+            # italic digits: measure number at the start of a system, else a tuplet number, or either (Finale numbers measures
+            # inside a system too: a tuplet only where a beam group or a bracket confirms it)
+            t.kind = 'measure-number' if t.x0 < near_st.x0 + 2 * sp else 'tuplet' if fnt.text_tuplets else 'maybe-tuplet'
         elif t.text.strip().isdigit() and t.x0 < near_st.x0 + 2 * sp and t.y < near_st.top \
                 and any(sys_[0] is near_st for sys_ in systems):
             # upright digits at the start of a system, above its top staff: a measure number (LilyPond)

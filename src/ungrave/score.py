@@ -368,7 +368,7 @@ class StaffWriter:
             only_rest = len(vev) == 1 and vev[0][0] == 'r' and (len(vids) == 1 or vev[0][2].dur >= mlen)
             events = out.voices[v] = []
             for kind, x, obj in vev:
-                if v != main and not only_rest:
+                if v != main and not only_rest and not (kind == 'r' and obj.invisible):
                     total = other_voice_onset(x, total, vev, main_t, placed)
                 if v == main:
                     if kind == 'c' and obj[0].clef and obj[0].clef != self.clef and not obj[0].home:

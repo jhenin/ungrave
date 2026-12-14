@@ -321,6 +321,8 @@ def head_stems(heads, stems, sp, links):
     hstem = {}
     taken = {}
     for h in heads:
+        if h.kind in ('whole', 'breve'):
+            continue  # (never a stem: the one at its side is another voice's, a quarter overlapping it)
         cands = []
 
         def right_edge(x, h=h):
@@ -463,11 +465,51 @@ def dot_owners(gs, heads, sp, hsize, fnt, links):
                     if row[0] <= g.y <= row[-1]:
                         dot_owner[id(g)] = id(h)
     by_id = {id(h): h for h in heads}
+    # (dots one above the other are of two notes: the second one of a head goes to its nearest neighbour without any)
+    for h in heads:
+        mine = sorted((g for g in gs if dot_owner.get(id(g)) == id(h)), key=lambda g: abs(g.y - h.y))
+        for g in mine[1:]:
+            if any(abs(g.x - o.x) < 0.3 * sp and abs(g.y - o.y) > 0.5 * sp for o in mine):
+                free = [k for k in heads if abs(k.x - h.x) < 1.2 * h.w and id(k) not in dot_owner.values()
+                        and abs(g.y - k.y) < 1.2 * sp and k.kind == h.kind]
+                if free:
+                    dot_owner[id(g)] = id(min(free, key=lambda k: abs(g.y - k.y)))
     for g in gs:
         h = by_id.get(dot_owner.get(id(g)))
         if h:
             links.add('dot', g, h, (g.x - (h.x + h.w)) / sp)
     return dot_owner
+
+
+def split_by_dots(chords, gs, sp, fnt, dot_owner, links):
+    """The chords, those of two voices taken apart: whole notes over each other, some with a dot and the others above or below
+    them without (a chord's notes all have one, but for two a step apart, which may share it)."""
+    dotted = {i for g in gs if g.c == fnt.DOT for i in [dot_owner.get(id(g))] if i}
+    out = []
+    for ch in chords:
+        one, two = [h for h in ch if id(h) in dotted], [h for h in ch if id(h) not in dotted]
+        if one and two and all(h.kind == 'whole' for h in ch) and (
+                max(h.y for h in one) < min(h.y for h in two) - 0.8 * sp or max(h.y for h in two) < min(h.y for h in one) - 0.8 * sp):
+            for part in (one, two):
+                for h in part:
+                    links.remove('chord', h)
+                    links.add('chord', h, part)
+            out += [one, two]
+        else:
+            out.append(ch)
+    return out
+
+
+def once(chords):
+    """The chords without those drawn a second time at one place with the same stem."""
+    out = []
+    for ch in chords:
+        h = ch[0]
+        if not (h.stem and any(o[0].stem and abs(o[0].x - h.x) < 0.3 and abs(o[0].stem[0] - h.stem[0]) < 0.3
+                               and o[0].stem[2] == h.stem[2] and o[0].kind == h.kind
+                               and sorted(k.steps for k in o) == sorted(k.steps for k in ch) for o in out)):
+            out.append(ch)
+    return out
 
 
 def read_rhythm(gs, chords, beams, sp, fnt, dot_owner, links):
@@ -746,6 +788,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, links, 
     hstem = head_stems(heads, stems, sp, links)
     chords = make_chords(heads, sp, hstem, links)
     dot_owner = dot_owners(gs, heads, sp, hsize, fnt, links)
+    chords = split_by_dots(once(chords), gs, sp, fnt, dot_owner, links)
     read_rhythm(gs, chords, beams, sp, fnt, dot_owner, links)
     drop_lone_beams(chords, sp, links)
     two_note_tremolos(chords, beams, sp, links)

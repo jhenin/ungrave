@@ -89,7 +89,7 @@ class Text:
     upwards: bool = False  # written upwards, beside a bracket
     music: bool = False  # a metronome note drawn in the music font
     symbols: bool = False  # music symbols set in a text font: read as glyphs
-    # 'label', 'header', 'footer', 'measure-number', 'tuplet', 'lyric', 'figure', 'tempo', 'tempo-part', 'volta',
+    # 'label', 'header', 'footer', 'measure-number', 'tuplet', 'maybe-tuplet', 'lyric', 'figure', 'tempo', 'tempo-part', 'volta',
     # 'used'; None: not known yet, at the end an expression
     kind: str | None = None
     staff: Any = None  # the staff of a lyric

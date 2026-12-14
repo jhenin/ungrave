@@ -27,6 +27,14 @@ project. One backend per source program: `encore`, `musescore`, `finale`,
 - `src/ungrave/score.py` (`make_score`): the `Measure`s of each staff -> the `Score` to write (`model.py`: `ScorePart`,
   `ScoreMeasure`, `Event`, `Mark`, `Span`), everything in time and nothing of PDF or XML: upbeats and split measures
   (`short_measures`), spelling, the voices on one timeline, slurs (`Slurs`), hairpins and dashed lines (`Lines`), endings.
+- `src/ungrave/voices.py` (`repair`, after `common.voices_by_rhythm`): the voices of the measures that don't add up, by a
+  search: the events from left to right, each in a voice and at a time (dynamic programming), at the least cost in broken
+  conventions (stems, beams, crossing, silences without a rest, times of other staves at the same x; weights at its top). Only
+  measures that fail (`unsound`, as the writer would place them), so a measure read rightly can't change. A solution is
+  taken only when cheap (`LIMIT`: a dear one explains away another misreading) and when a voice fills the measure with what is
+  printed; notes sound together only with heads touching; a part as overfull as others that don't fit either is left (the
+  meter is wrong). On a long vocal score with piano: 55 duration warnings -> 20 (with the rules below), each changed measure
+  checked on the page.
 - `src/ungrave/musicxml.py` (`score_xml`): the `Score` -> MusicXML text, with ElementTree; the only code that knows the
   format (`save`, `read`, `strip_breaks` too).
 - `src/ungrave/encore.py`: the Encore backend, a thin one like the others (`detect`, `PROFILE`, `convert` =
@@ -719,7 +727,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   line-height text boxes that reach a tightly packed next system (they had merged a page's systems).
 - Defaults for all profiles since they change no test score: `ITALIC_DYNAMICS` (an italic span spelling
   exactly a dynamic is one) and voices by `layer_voices`. `text_tuplets` stays a backend setting: Finale's
-  italic digits mid-system are measure numbers (could be measured: a tuplet needs a bracket or beam group).
+  italic digits mid-system may be measure numbers (a tuplet where a beam group confirms it).
 - `compare.py` rounds durations to 1/96 quarter (Sibelius exports triplets as 0.6640625) and counts
   measures by position (a pickup is numbered 0 or 1).
 
@@ -902,6 +910,14 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Another verse in a font of its own (another alphabet, a translation in italics): `texts.verse_rows`, right under a row of
   lyrics, its words under that row's. Italic rows of one or two words only once the score has longer ones in that font
   (`Conventions.verse_fonts`): else expressions ("unis.", "stagger breath").
+
+## Rhythm (found with the voices' search: what looked like voices and wasn't)
+
+- Italic digits inside a system, where the program numbers measures there too (`text_tuplets` False: Finale, Capella), are
+  `maybe-tuplet`: a tuplet where they stand over the middle of a beam group of that many notes, else nothing as before.
+- Whole notes over each other, some dotted and the others above or below them not: two voices (`split_by_dots`).
+- Dots one above the other belong to two notes. A whole note never has the stem beside it. A chord drawn twice at one place
+  with the same stem is one (`once`); with stems both ways, two voices.
 
 ## Speed (`scripts/timings.py`: seconds per stage, `--proof`, `--profile`)
 
