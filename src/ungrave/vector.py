@@ -226,84 +226,9 @@ def left_shapes(arcs, system, sp):
     return out
 
 
-class Erased:
-    """What is painted over on a page by the eraser of a PDF annotation program: thick opaque white strokes, at least
-    `WIDTH` pt wide, hide what was drawn before them (measures crossed out, replaced by another page's)."""
-    WIDTH = 8
-
-    def __init__(self, page):
-        self.strokes = []  # (seqno, half width, points along the stroke)
-        for d in common.page_drawings(page):
-            if d["type"] == 's' and d.get("color") and min(d["color"]) > 0.97 and (d["width"] or 0) >= self.WIDTH \
-                    and d.get("stroke_opacity", 1) > 0.97 and all(it[0] in 'lc' for it in d["items"]):
-                pts = []
-                for it in d["items"]:
-                    a, b = it[1], it[-1]
-                    n = max(1, int(abs(b - a) / (0.2 * d["width"])) + 1)
-                    pts += [(a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n) for k in range(n + 1)]
-                self.strokes.append((d["seqno"], d["width"] / 2, pts))
-        self.seq = {}
-        if self.strokes:
-            for s in page.get_texttrace():
-                for c in s["chars"]:
-                    k = (round(c[2][0], 1), round(c[2][1], 1))
-                    self.seq[k] = max(self.seq.get(k, 0), s["seqno"])
-
-    def __bool__(self):
-        return bool(self.strokes)
-
-    def at(self, x, y, seqno=-1):
-        """Whether the point is painted over by a stroke drawn after `seqno`."""
-        return any(n > seqno and any((x - px) ** 2 + (y - py) ** 2 < r * r for px, py in pts) for n, r, pts in self.strokes)
-
-    def char(self, c):
-        x, y = c["origin"]
-        n = next((self.seq[k] for dx in (0, -0.1, 0.1) for dy in (0, -0.1, 0.1)
-                  for k in [(round(x + dx, 1), round(y + dy, 1))] if k in self.seq), -1)
-        return self.at((x + c["bbox"][2]) / 2, y, n)
-
-    def share(self, x0, y0, x1, y1, seqno=-1):
-        """The share of a line that is painted over."""
-        n = max(4, int(max(abs(x1 - x0), abs(y1 - y0)) / 4))
-        return sum(self.at(x0 + (x1 - x0) * (k + 0.5) / n, y0 + (y1 - y0) * (k + 0.5) / n, seqno) for k in range(n)) / n
-
-    def drawing(self, d):
-        """Whether a drawing is hidden: most of it, or all of a long horizontal line (a staff line partly painted over
-        stays whole, for its staff)."""
-        r = d["rect"]
-        y = (r.y0 + r.y1) / 2
-        if r.width > 5 * r.height:
-            return self.share(r.x0, y, r.x1, y, d["seqno"]) > (0.97 if r.width > 100 else 0.5)
-        x = (r.x0 + r.x1) / 2
-        return self.share(x, r.y0, x, r.y1, d["seqno"]) > 0.5
-
-    def barlines(self, hl, vl):
-        """`vl` without the barlines that close a painted-over stretch of the staves (the music left begins after it: no
-        empty measure before)."""
-        out = []
-        for v in vl:
-            x, y0, y1, _ = v
-            lines = [h for h in hl if y0 - 0.5 <= h[2] <= y1 + 0.5 and h[0] - 1 <= x <= h[1] + 1]
-            if len(lines) >= 5 and x > min(h[0] for h in lines) + 5 and x < max(h[1] for h in lines) - 2 \
-                    and self.share(x - 4, y0, x - 4, y1) > 0.8:
-                continue
-            out.append(v)
-        return out
-
-
 def read_page(page, fnt):
     """Glyphs of the music font, text spans, and the vector shapes of one page."""
     raw = page.get_text("rawdict")
-    erased = Erased(page)
-    if erased:
-        for b in raw["blocks"]:
-            for l in b.get("lines", []):
-                for s in l["spans"]:
-                    kept = [c for c in s["chars"] if not erased.char(c)]
-                    if kept and len(kept) < len(s["chars"]):
-                        s["bbox"] = (min(c["bbox"][0] for c in kept), s["bbox"][1],
-                                     max(c["bbox"][2] for c in kept), s["bbox"][3])
-                    s["chars"] = kept
     placed = fnt.PLACED.get(page.number)
     if placed:
         from .fonts import outlines
@@ -408,8 +333,7 @@ def read_page(page, fnt):
     flat, ticks = [], []  # horizontal lines and short vertical ones drawn alone: bracket halves and hooks
     vdashed = []  # dashed vertical lines: barlines between the staves (tick_barlines), never stems
     strokes = []  # short steep lines drawn alone (figured bass: the slash of a 6)
-    drawings = [d for d in common.page_drawings(page) if not (erased and erased.drawing(d))]
-    for d in drawings:
+    for d in common.page_drawings(page):
         kinds = {it[0] for it in d["items"]}
         if d["type"] == 's':
             if [it[0] for it in d["items"]] == ['l', 'l']:
@@ -511,7 +435,7 @@ def read_page(page, fnt):
                for t in ticks for e in (a, b)):
             hooks.append(r)
     if fnt.STROKED_ARCS:
-        sa = stroked_arcs(drawings)
+        sa = stroked_arcs(common.page_drawings(page))
         arcs += sa
         # (a tie's body may be filled too, a rectangle along a stroked piece, end to end: not a beam)
         beams = [b for b in beams if not any(abs(r.x0 - b.x0) < 1 and abs(r.x1 - b.x1) < 1
@@ -521,8 +445,6 @@ def read_page(page, fnt):
     hb, hl = hairline_beams(hl, slant)
     beams = merge_beam_pieces(beams + hb)
     hl, vl = merge_hairlines(hl), [(x, y0, y1, w) for y0, y1, x, w in merge_hairlines([(y0, y1, x, w) for x, y0, y1, w in vl])]
-    if erased:
-        vl = erased.barlines(hl, vl)
     if ghl or gvl:
         hl += merge_collinear(ghl)
         vl += [(x, y0, y1, w) for y0, y1, x, w in merge_collinear([(y0, y1, x, w) for x, y0, y1, w in gvl])]

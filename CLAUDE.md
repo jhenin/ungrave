@@ -859,7 +859,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - The proof is mostly verovio's own time; pages are made PDF only when used (`proof.Pages`: two renderings of a score that
   hides staves). A 1200-measure, 10-part score: about 15 s, its proof 25 s, 1 GB of memory.
 
-## Piano rhythms, erased passages (learned with a vocal score's piano part)
+## Piano rhythms (learned with a vocal score's piano part)
 
 - Beams from one staff to the other (`vector.cross_staff_beams`, before `layer_voices`): a beam between two staves with
   stems down to it from above and up from below is one group and one voice, on the staff with most of its chords; the
@@ -875,8 +875,8 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Seconds side by side: the stem-up head is on the left. A stem-down head first means consecutive notes.
 - Voice numbers in a braced part are 1-4 for the first staff, 5-8 for the second (`staff_voices`): music21's repeat from
   staff to staff, and MuseScore then joins a note printed on the other staff to the wrong voice.
-- Thick opaque white strokes (`vector.Erased`, at least 8 pt wide, a PDF annotation program's eraser) hide what was drawn
-  before them: glyphs and lines under them are not read, nor the barline closing a stretch of staves wiped clean.
+- Music painted over in white (a PDF annotation program's eraser) is read all the same: leaving it out was tried and
+  removed, a quirk of one score (the owner's decision).
 - A grace note's stem may be shorter than 1.5 sp (`small_stem`); a small head is never a normal chord's displaced note.
 
 ## Figured bass (learned with Capella continuo parts)
@@ -1011,5 +1011,8 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
 - Output safety: `convert` refuses to replace a file ungrave didn't write (`ours`: `<software>ungrave` in the
   MusicXML encoding, `creator` of a proof PDF) unless `overwrite`/`--force`. The default output `X.mxl` is
   exactly a reference's name: in `tests/`, convert to `.musicxml` or elsewhere.
+- Be conservative about new features that a single test score calls for: a quirk of one PDF (how it was edited, annotated
+  or put together) is not a reason to add code; leave it as a known limit. If it is doubtful that a change is generally
+  useful, ask the owner before making it (example: leaving out passages painted over in white, added then removed).
 - Keep fixes general: no score-specific hacks. Each change must keep the reference score's output
   unchanged except for the intended difference.
