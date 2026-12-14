@@ -7,7 +7,7 @@ import traceback
 os.environ['UNGRAVE_DATA'] = ''  # no user glyph data: glyphs are taught in the desktop app
 import pymupdf  # noqa: E402
 import ungrave  # noqa: E402
-from ungrave import common  # noqa: E402
+from ungrave import musicxml  # noqa: E402
 
 _proof = None
 
@@ -21,9 +21,8 @@ def version():
 
 
 def preload():
-    """Imports a conversion needs later (music21 takes seconds): run while the page waits for a file."""
-    import music21  # noqa: F401
-    from ungrave import common, vector  # noqa: F401
+    """Imports a conversion needs later: run while the page waits for a file."""
+    from ungrave import vector  # noqa: F401
 
 
 def unsupported_hint(pdf):
@@ -74,7 +73,7 @@ def convert(pdf, first, last, source, breaks):
     except Exception:
         return {'error': traceback.format_exc()}
     with open(xml, 'w', encoding='utf-8') as f:
-        f.write(common.read_musicxml(out))
+        f.write(musicxml.read(out))
     _proof = pymupdf.open(proof)
     return {'warnings': list(warnings), 'hint': glyph_hint(warnings), 'mxl': out, 'musicxml': xml,
             'proof': proof, 'pages': len(_proof),

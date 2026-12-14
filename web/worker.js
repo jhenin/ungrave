@@ -20,7 +20,7 @@ async function init() {
   importScripts(config.pyodide + 'pyodide.js');
   py = await loadPyodide({indexURL: config.pyodide});
   step('Loading PyMuPDF…');
-  await py.loadPackage(['micropip', 'requests']);
+  await py.loadPackage('micropip');
   await py.loadPackage(abs(config.pymupdf));
   step('Loading ungrave…');
   py.globals.set('wheels', py.toPy(wheels));

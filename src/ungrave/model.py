@@ -1,4 +1,4 @@
-"""What the stages of a conversion hand each other. Plain objects: no PDF, no music21.
+"""What the stages of a conversion hand each other. Plain objects: no PDF, no MusicXML.
 
 - `PageGraphic`: what a page draws (`extract.read_page`): music symbols, texts, lines and shapes, where they are. Only the
   reading of the PDF knows PyMuPDF's page objects.
@@ -297,3 +297,79 @@ class Measure:
     page: int = 0
     where: str = ''  # "pN sM", for the warnings
     box: tuple | None = None  # where it is printed (x0, y0, x1, y1); None for a hidden staff's
+
+
+@dataclass(eq=False, slots=True)
+class Span:
+    """Something drawn from one place to another: its two ends carry it."""
+    kind: str  # 'slur' | 'crescendo' | 'diminuendo' | 'dashes' | 'tremolo'
+    text: str | None = None  # of a dashed line
+    placement: str | None = None
+    dashed: bool = False  # a slur
+    strokes: int = 0  # of a two-note tremolo
+    since: int = 0  # number of the system it starts on
+
+
+@dataclass(eq=False, slots=True)
+class Event:
+    """A chord or a rest of a voice, in time."""
+    onset: Any  # quarters from the measure's start (Fraction)
+    dur: Any  # quarters; a grace chord's: its written value
+    chord: list | None = None  # [Note]; None: a rest
+    rest: Rest | None = None
+    pitches: list = field(default_factory=list)  # [(step, octave, alteration)] of the chord's notes
+    graces: list = field(default_factory=list)  # [Event] just before it
+    full: bool = False  # a rest of the whole measure
+    tuplet: tuple | None = None  # (actual, normal)
+    tuplet_ends: str | None = None  # 'start' | 'stop' | 'both': where its tuplet starts and ends
+    spans: list = field(default_factory=list)  # [(Span, 'start' | 'stop')]: slurs, two-note tremolos
+    figures: list = field(default_factory=list)  # figured bass: [(duration or None, figures)]
+
+
+@dataclass(eq=False, slots=True)
+class Mark:
+    """What stands at a time of a measure, beside its notes."""
+    onset: Any
+    kind: str  # 'clef' | 'words' | 'rehearsal' | 'tempo' | 'dynamic' | 'span'
+    value: Any = None  # the clef, text or dynamic's name; the Span; a tempo: (text, beat type, dots, number or None[, new
+    #                    beat type, its dots])
+    placement: str | None = None
+    end: str | None = None  # of a span: 'start' | 'stop'
+
+
+@dataclass(eq=False, slots=True)
+class ScoreMeasure:
+    """A measure of a staff, as it is written."""
+    number: str
+    implicit: bool = False  # not counted: an upbeat, the second half of a measure split in two
+    new: str | None = None  # 'system' | 'page': it starts one
+    time: tuple | None = None  # as `Measure.time`
+    senza: bool = False  # no time signature, from here on
+    clef: str | None = None  # the clef to write at its start
+    key: int | None = None  # the key to write at its start
+    start_clef: str = 'treble'  # in force at its start
+    lines: int | None = None  # the staff's number of lines, when it changes
+    hidden: bool | None = None  # the staff is hidden (True) or shown (False) from here on
+    multi: int | None = None  # the first of so many measures of rest, printed as one
+    voices: dict = field(default_factory=dict)  # {voice: [Event]}
+    main: int = 1  # the voice the marks were placed on
+    marks: list = field(default_factory=list)  # [Mark]
+    barstyle: str | None = None
+    bar_fermata: str | None = None
+    repeat_start: bool = False
+    repeat_end: bool = False
+    endings: list = field(default_factory=list)  # [(numbers, 'start' | 'stop' | 'discontinue')]
+
+
+@dataclass(eq=False, slots=True)
+class ScorePart:
+    name: str | None
+    abbrev: str | None
+    staves: list  # [[ScoreMeasure]]
+
+
+@dataclass(eq=False, slots=True)
+class Score:
+    title: str
+    parts: list  # [ScorePart]
+    groups: list  # [Group], their `staves` the indices of parts

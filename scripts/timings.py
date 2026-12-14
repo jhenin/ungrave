@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seconds spent in each stage of a conversion (reading, music21 score, accidentals..., export, proof):
+"""Seconds spent in each stage of a conversion (reading, interpretation, export, proof):
 
     .venv/bin/python scripts/timings.py score.pdf [more.pdf] [--proof] [--profile]
 
@@ -17,7 +17,7 @@ import time
 os.environ.setdefault('UNGRAVE_DATA', '')  # (the user's glyph data: neither read nor learned)
 
 import ungrave  # noqa: E402
-from ungrave import common, vector  # noqa: E402
+from ungrave import musicxml, vector  # noqa: E402
 
 
 def timed(module, name, spent):
@@ -40,11 +40,8 @@ def main():
     ap.add_argument('--proof', action='store_true', help='make the proof too')
     ap.add_argument('--profile', action='store_true')
     args = ap.parse_args()
-    t = time.perf_counter()
-    import music21  # noqa: F401  (its import is not the conversion's)
-    print(f"import music21 {time.perf_counter() - t:.1f} s")
     spent = {}
-    for module, name in ((vector, 'parse_page'), (vector, 'to_music21'), (vector, 'write_musicxml')):
+    for module, name in ((vector, 'parse_page'), (vector, 'make_score'), (musicxml, 'score_xml')):
         timed(module, name, spent)
     prof = cProfile.Profile() if args.profile else None
     print(f"{'':32}{'total':>8}{'read':>8}{'score':>8}{'write':>8}{'other':>8}{'proof':>8}{'MB xml':>8}{'MB mem':>8}")
@@ -65,8 +62,8 @@ def main():
                 proof = time.perf_counter() - t
             if prof:
                 prof.disable()
-            size = len(common.read_musicxml(dst)) / 1e6
-        r, s, w = (spent.get(k, 0) for k in ('parse_page', 'to_music21', 'write_musicxml'))
+            size = len(musicxml.read(dst)) / 1e6
+        r, s, w = (spent.get(k, 0) for k in ('parse_page', 'make_score', 'score_xml'))
         print(f"{pathlib.Path(path).stem[:30]:32}{total:8.1f}{r:8.1f}{s:8.1f}{w:8.1f}{total - r - s - w:8.1f}"
               f"{'' if proof is None else f'{proof:.1f}':>8}{size:8.1f}"
               f"{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:8.0f}")

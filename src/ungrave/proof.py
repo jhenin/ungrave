@@ -12,7 +12,7 @@ import re
 
 import pymupdf
 
-from .common import read_musicxml
+from . import musicxml
 
 RED = (0.85, 0.1, 0.1)
 GREY = (0.6, 0.6, 0.6)
@@ -201,7 +201,7 @@ def make_proof(src, result, warnings, dst, first_page=None, last_page=None):
                 other.append((n, w, []))
             else:
                 marks.setdefault(page, []).append((n, w, [b for pg, b in places if pg == page]))
-    xml = read_musicxml(result)
+    xml = musicxml.read(result)
     # a score that hides staves may still print empty ones: it is rendered both ways (empty staves
     # hidden first), and each page uses the rendering printing the number of staves closest to its own
     # the rendering's pages get the shape of the source's first page with music

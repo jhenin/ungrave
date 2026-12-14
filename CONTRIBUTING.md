@@ -50,12 +50,11 @@ conversion process: `ungrave-cli --worker JSON`, since a Windows window program 
 ### The web app (`web/`)
 
 ungrave itself, unchanged, run in the browser by [Pyodide](https://pyodide.org) (CPython in WebAssembly) in a Web
-Worker, with PyMuPDF's WebAssembly wheel (PyPI) and music21; the proof is `proof.py`'s, verovio's JavaScript toolkit
+Worker, with PyMuPDF's WebAssembly wheel (PyPI); the proof is `proof.py`'s, verovio's JavaScript toolkit
 standing in for its Python module (`verovio_shim.py`). `index.html` (the page), `worker.js` (loading, conversion),
 `app.py` (the Python side), `sw.js` (a service worker: later visits and offline use from the cache),
 `build_site.py` (the site: `docs/` at the root, the app at `app/`; the pinned versions of Pyodide, PyMuPDF, verovio
-and the wheels, from jsDelivr and PyPI, in `app/config.json`; only ungrave's wheel and music21's without its corpus,
-`trim_music21.py`, are served by the site). PyMuPDF's wheel must match Pyodide's ABI (Pyodide 0.29: CPython 3.13,
+and the wheels, from jsDelivr and PyPI, in `app/config.json`; only ungrave's wheel is served by the site). PyMuPDF's wheel must match Pyodide's ABI (Pyodide 0.29: CPython 3.13,
 `pyemscripten_2025_0`): change them together.
 
 ```sh
@@ -81,6 +80,8 @@ python web/native_ref.py /tmp/native Victoria && python web/spike/same.py /tmp/n
 - `python scripts/compare.py out.musicxml ref.mxl [--no-lyrics]`: compares the result note by note with a
   reference MusicXML or `.mxl` file (for example the one the PDF was exported from); `--no-lyrics` for a
   reference exported without its lyrics.
+- `python scripts/same_score.py a.musicxml b.musicxml` (or two folders): whether two MusicXML files say the same, whatever
+  the order of their elements; for changes to the writer, on `regress.py`'s folders `tests/regress/base` and `new`
 - `ungrave-glyphs score.pdf [--sheet s.pdf] [--write] [--wizard]` (also `python scripts/glyphs.py`): the fonts
   of a PDF and the characters ungrave doesn't read, with guesses; see "Adding glyphs or a font" below.
 - `python scripts/profile_dump.py score.pdf -o DIR`: the profile a PDF is read with, as behaviour: diff two
@@ -154,7 +155,9 @@ Each source program has its own backend, because every program draws slightly di
   profile plus `detect` and `convert`. Encore draws staff lines, stems and barlines as glyphs: `vector` reads
   their ink as lines (`LINE_GLYPHS`).
 - `common.py`: what doesn't depend on the program: measure assembly, beams, tuplets, lyric
-  alignment, ties, voices, and the music21/MusicXML output.
+  alignment, ties, voices.
+- `score.py`: the measures -> the score to write, everything placed in time (voices, spelling, slurs, hairpins, upbeats).
+- `musicxml.py`: writes that score, the only code that knows MusicXML (it decides nothing musical).
 - `fonts/`: the music font families (glyph tables as data files, see below) and `fonts.identify`, which names
   a PDF's family from its fonts' content. A PDF no backend claims by its metadata is read with the backend of
   its font family, or by the `generic` backend (`generic.py`) for a family defined by its data file alone.

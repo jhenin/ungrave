@@ -140,7 +140,7 @@ def full_system(allsys, nparts):
 
 def part_groups(allsys, nparts):
     """Staff groups (bracket/square...) of a system with every staff, as part indices (the staves of a
-    braced part count as that part), for to_music21(groups=...)."""
+    braced part count as that part), for `score.make_score`."""
     full = full_system(allsys, nparts)
     if not full:
         return []

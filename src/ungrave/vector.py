@@ -15,8 +15,8 @@ from fractions import Fraction as F
 
 import pymupdf
 
-from . import common
-from .common import build, fix_ties, page_layout, single_voice_runs, to_music21, write_musicxml
+from . import common, musicxml
+from .common import build, fix_ties, page_layout, single_voice_runs
 from .extract import (bar_contours, dashed_arcs, drawn_breves, glyph_lines, merge_beam_pieces, merge_collinear,  # noqa: F401
                       music_fonts, read_hairpins, read_page, stroked_arcs)
 from .layout import (find_staves, kept_extent, lay_out, missing_barlines, same_width_verticals, staff_barlines,  # noqa: F401
@@ -26,6 +26,7 @@ from .model import Glyph, Rest, SystemRead  # noqa: F401
 from .parts import (assign_parts, braced_parts, fill_hidden, join_braced, line_brackets, name_groups, name_staves,  # noqa: F401
                     part_groups, square_brackets, staff_groups)
 from .profiles import BASE, profile  # noqa: F401
+from .score import make_score
 from .staff import cross_staff_beams, layer_voices, parse_staff  # noqa: F401
 from .texts import (attach_figures, classify_texts, continue_header, drop_far_rows, figure_columns, link_hyphens,  # noqa: F401
                     lyric_convention, lyric_style, lyrics_for_staff, mark_boxed, mark_footer, mark_lyrics,
@@ -354,11 +355,11 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
         title = title_page(doc, first_music - 1)
         if title:
             info['title'] = title
-    sc = to_music21(parts, info.get('title', ''), logs.append, names=names, abbrevs=abbrevs, slurs=True,
-                    braces=braces, groups=groups)
-    if len(names) == 1 and not any(sd.label for sy in allsys for sd in sy):
+    unnamed = len(names) == 1 and not any(sd.label for sy in allsys for sd in sy)
+    score = make_score(parts, info.get('title', ''), logs.append, names, abbrevs, braces, groups)
+    if unnamed:
         # (a single part without a label, an instrumental part: no name, not "Part 1"; warnings still name it so)
-        sc.parts[0].partName = sc.parts[0].partAbbreviation = None
+        score.parts[0].name = score.parts[0].abbrev = None
     logs.geometry = common.geometry(allsys, parts, names)
     # the self-assessment of each system (see assess_system): not warnings, a side channel
     logs.assessment = [(f"p{sy[0].page} s{sy[0].sysno}", sy.assessment) for sy in allsys
@@ -369,6 +370,6 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     ext = [pages[pn][1]['extent'] for pn in pages if pages[pn][0] and pages[pn][1].get('extent')]
     ext = (min(e[0] for e in ext), min(e[1] for e in ext), max(e[2] for e in ext), max(e[3] for e in ext)) \
         if ext else None
-    write_musicxml(sc, dst, info, logs.append, page=page_layout(doc[allsys[0][0].page - 1], sps[len(sps) // 2],
-                                                                 ext))
+    logs.append(f"header: {info}")
+    musicxml.save(dst, musicxml.score_xml(score, info, page_layout(doc[allsys[0][0].page - 1], sps[len(sps) // 2], ext)))
     return logs

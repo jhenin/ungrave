@@ -30,7 +30,7 @@ os.environ['UNGRAVE_DATA'] = ''
 t = time.perf_counter()
 import pymupdf
 t_pymupdf = time.perf_counter() - t
-import ungrave, music21
+import ungrave
 t_import = time.perf_counter() - t
 `);
     mark('ungrave imported');

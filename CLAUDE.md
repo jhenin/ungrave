@@ -2,7 +2,7 @@
 
 Converts **vector** PDF scores to MusicXML by reading the music-font glyphs and vector paths
 directly (PyMuPDF). There is deliberately **no OCR or rasterization**; that is the point of the
-project. Output goes through music21. One backend per source program: `encore`, `musescore`, `finale`,
+project. One backend per source program: `encore`, `musescore`, `finale`,
 `sibelius`, `capella` and `lilypond` so far, and the owner wants to add other sources later.
 
 ## Layout
@@ -14,14 +14,18 @@ project. Output goes through music21. One backend per source program: `encore`, 
   (e.g. its printer driver replaced the program's name in the metadata) goes to the backend built on its music
   font family (`fonts.identify`, `FAMILY_BACKENDS`); the first warning then says so (`source: ...`).
 - `src/ungrave/common.py`: program-independent parts: `build` (measure
-  assembly from `StaffRead`s), beam types, tuplets, lyric DP, hairpins, `fix_ties`, `to_music21`
-  (voices, multi-staff parts), `write_musicxml` (credits). Tolerances there are Encore's; functions taking
+  assembly from `StaffRead`s), beam types, tuplets, lyric DP, hairpins, `fix_ties`. Tolerances there are Encore's; functions taking
   `u` scale them (u = staff space/4).
+- `src/ungrave/score.py` (`make_score`): the `Measure`s of each staff -> the `Score` to write (`model.py`: `ScorePart`,
+  `ScoreMeasure`, `Event`, `Mark`, `Span`), everything in time and nothing of PDF or XML: upbeats and split measures
+  (`short_measures`), spelling, the voices on one timeline, slurs (`Slurs`), hairpins and dashed lines (`Lines`), endings.
+- `src/ungrave/musicxml.py` (`score_xml`): the `Score` -> MusicXML text, with ElementTree; the only code that knows the
+  format (`save`, `read`, `strip_breaks` too).
 - `src/ungrave/encore.py`: the Encore backend, a thin one like the others (`detect`, `PROFILE`, `convert` =
   `vector.convert`): its glyph-drawn staves, stems and barlines are read as lines from their ink (`LINE_GLYPHS`).
 - `src/ungrave/model.py`: what the stages hand each other, as classes with declared fields (no dicts, no attributes added
   on the fly): `PageGraphic` (what a page draws: `Glyph`, `Text`, `HLine`, `VLine`, `Beam`, arcs), `SystemRead` (a list of
-  `StaffRead`, with the system's groups, voltas, assessment), `Note`, `Rest`, `Staff`, `Measure` (from `common.build`).
+  `StaffRead`, with the system's groups, voltas, assessment), `Note`, `Rest`, `Staff`, `Measure` (from `common.build`), `Score` and its parts (from `score.make_score`).
   `replace(x, field=...)` copies. Objects compare by identity. Line tuples unpack in field order.
 - The reading pipeline for PDFs with vector staff lines, stems and barlines and a music font, in stages:
   `extract.py` (`read_page`: PDF page -> `PageGraphic`; the only stage that knows how a program draws a thing: line
@@ -127,14 +131,14 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `src/ungrave/musescore.py`, `finale.py`, `sibelius.py`, `capella.py`, `lilypond.py`: thin backends: a font
   family's `FONT` plus the program's habits (`PROFILE`), `detect`, `convert` (= `vector.convert`). The
   habits come from one or two scores each: hypotheses, to be measured on the score where possible.
-- Boundary: `vector` and its stages read PDFs into `SystemRead`s; `common` builds `Measure`s and writes MusicXML.
+- Boundary: `vector` and its stages read PDFs into `SystemRead`s; `common` builds `Measure`s, `score` the `Score`, `musicxml` the file.
 - `src/ungrave/cli.py`: `ungrave-cli score.pdf [-o out] [-p 1-3] [-s <backend>]`; `ungrave-glyphs` (glyphs.py).
   `ungrave` (no suffix) is the window (`gui.app.main`; `python -m ungrave`): options given to it get a pointer to
   `ungrave-cli`. PySide6-Essentials is a regular dependency, so that `uvx ungrave` opens the window with nothing
   installed.
 - Distribution: `packaging/` (PyInstaller `ungrave.spec`: two programs in one folder, the window `ungrave` and the
   console `ungrave-cli`, which in the frozen app also runs the window's worker (`--worker JSON`,
-  `gui.app.worker_command`: a Windows window program has no stdout); music21's corpus and PyMuPDF's layout left
+  `gui.app.worker_command`: a Windows window program has no stdout); PyMuPDF's layout left
   out; on Linux every X11 library of Qt's xcb plugin must be bundled, `check_x11.sh`: a bundled libxkbcommon with the
   system's libxkbcommon-x11 is the likely crash of issue #1; `ungrave.iss` Inno Setup per-user installer with "Open with" for PDFs; `appimage.sh`; icon from
   `gui/icon.svg`). `.github/workflows/build.yml`: on a `v*` tag (or by hand) builds and smoke-tests the apps on
@@ -145,12 +149,11 @@ project. Output goes through music21. One backend per source program: `encore`, 
   screenshots of the window made by `scripts/screenshots.py`, offscreen, from two CPDL test scores).
   `ungrave --smoke` opens and closes the window; the macOS file-open event is handled in `gui.app.main`.
 - `web/`: the web app, ungrave unchanged in the browser (Pyodide 0.29 = CPython 3.13 in a Web Worker, PyMuPDF's
-  `pyemscripten_2025_0` wasm wheel from PyPI, music21; nothing in `src/` knows about it). `index.html` (page; proof
+  `pyemscripten_2025_0` wasm wheel from PyPI; nothing in `src/` knows about it). `index.html` (page; proof
   pages rendered when scrolled to), `worker.js`, `app.py` (Python side: `convert` with proof, `page_png`, hints worded
   for the browser), `verovio_shim.py` (a `verovio` module over verovio's JS toolkit: `proof.py` runs as is), `sw.js`
   (service worker, cache), `build_site.py` (the Pages site: `docs/` at the root, the app at `app/`, pinned asset URLs in
-  `app/config.json`: jsDelivr and PyPI; only ungrave's wheel and music21's without its corpus, `trim_music21.py`, on
-  the site). The workflow's `web` job builds it and checks, in headless Firefox (`test_app.sh`, `web/spike/serve.py`),
+  `app/config.json`: jsDelivr and PyPI; only ungrave's wheel on the site). The workflow's `web` job builds it and checks, in headless Firefox (`test_app.sh`, `web/spike/serve.py`),
   that the app's MusicXML equals the native one (`native_ref.py`, `web/spike/same.py`); `pages` deploys it on a tag
   (Pages source: GitHub Actions). No user data in the browser (`UNGRAVE_DATA=''`): glyph teaching stays in the desktop
   app. `web/spike/`: the feasibility test (`REPORT.md`: sizes, times).
@@ -186,13 +189,12 @@ project. Output goes through music21. One backend per source program: `encore`, 
   can't be spread that far, is then cut to its content, but not below the source's shape). MuPDF ignores verovio's CSS: polylines (hairpins) need a stroke colour and the
   `placeholder` groups (one dot each) are dropped. Warning prefixes `pN sM`
   (page and system, both from 1) are part of this interface: keep them.
-- Breaks: `to_music21` writes the source's system/page breaks (`<print new-system/new-page>`), so the
-  rendering follows the source pages; the CLI and the window strip them (`common.strip_breaks`) unless `--keep-breaks`
+- Breaks: `musicxml` writes the source's system/page breaks (`<print new-system/new-page>`), so the
+  rendering follows the source pages; the CLI and the window strip them (`musicxml.strip_breaks`) unless `--keep-breaks`
   / "Keep breaks" (off by default; `convert(breaks=True)` keeps them, the API default) after the proof is made, so
   the proof always follows the source's pages. A break may share its `<print>` with a hidden staff.
 - Hidden staves: a part left out of a system (filler measures, `box` None) gets `<staff-details
-  print-object="no">` there and `"yes"` when it returns (music21 `StaffLayout(hidden=...)`; `staff_details`
-  adds the staff number in braced parts). MuseScore honours it; verovio doesn't (see proof.py). Page margins
+  print-object="no">` there and `"yes"` when it returns (`ScoreMeasure.hidden`). MuseScore honours it; verovio doesn't (see proof.py). Page margins
   come from what the reading keeps of the pages with music, all of them (`layout.kept_extent`, per page in
   `parse_page`'s info, joined in `convert`): staves, music glyphs, written texts (`KEPT_TEXTS`), arcs and the
   verticals at the staves; not footers, page numbers, measure numbers, images or a printer's crop and registration
@@ -434,14 +436,14 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
 - MuseScore 3.6 draws a vocal score's barlines staff by staff, as short as stems and more of them: the page's
   `stem_w` (the commonest short vertical) is then the barlines' width; a thick bracket line is one over 2 `stem_w`.
 - Measured tremolos: strokes are short filled parallelograms centred on the stem (a beam, even a partial one,
-  starts at its stem): counted as `Note.tremolo`, not beams, written as music21 `Tremolo` marks. A tuplet number
+  starts at its stem): counted as `Note.tremolo`, not beams, written as `<tremolo type="single">`. A tuplet number
   at a single tremolo chord applies to it (six 16ths of tremolo in a beat: a dotted quarter in a 6:4 tuplet).
   Strokes drawn as one glyph: table role `[tremolo]` (value: strokes; Maestro `!`/`@`/`æ`, SMuFL U+E220-E224),
   across the stem between head and tip, or over/under a stemless head; in the wizard's/GUI's role menus.
   A tuplet number at a tremolo chord is its tremolo's only when it equals the tremolo's notes (a dotted quarter with
   two strokes: 6) and stands beyond the stem's tip. Two-note (fingered) tremolo: strokes between the stems of two
   consecutive chords touching neither: each note half its printed value (a 2:1 time modification, as MuseScore
-  exports it), `Note.tremolo2` -> music21 `TremoloSpanner` (`<tremolo type="start"/"stop">`).
+  exports it), `Note.tremolo2` -> `<tremolo type="start"/"stop">`.
 - Tuplet numbers between two staves (learned with an orchestral score): what confirms a number (a bracket, a beam group
   of n with the number on the beam's side, a tremolo of n notes) is looked for on its own staff and on the neighbour
   on its side before the looser rules (nearest run of n) on its own staff: a triplet's number under the clarinet had
@@ -480,11 +482,11 @@ profile for `vector`.
 - Staff groups: brackets are narrow filled shapes left of the staves (`cclccl`), square brackets
   (sub-groups) stroked 3-line paths; a bracket may hold a single staff. `parse_page` stores each system's
   groups (system staff indices, also MuseScore's thick-line bracket) in `SystemRead.groups`;
-  `part_groups` maps those of a full system to part indices for `to_music21(groups=...)`. The test
+  `part_groups` maps those of a full system to part indices for `score.make_score`. The test
   `test_groups` compares the part-list grouping with the reference.
 - Braced staves are one part: the label beside the brace names all of them, each gets `staffno`;
-  `assign_parts` matches staves by (label, staffno), and `to_music21(braces=...)` writes PartStaffs in a
-  brace StaffGroup (one `<part>` with `<staves>`).
+  `assign_parts` matches staves by (label, staffno), and `score.make_score(braces=...)` makes them
+  one `ScorePart` (one `<part>` with `<staves>`).
 - Two voices (Finale layers) on a staff: rests ~3 sp above/below the center, or up- and down-stem chords
   at one x, or shifted by a head width for a unison/second (`staff.layer_voices`). Voice 1 = stem up /
   rest above; two chords with stems the same way at one x: the upper one. A rest where one voice has a
@@ -565,7 +567,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   a long beam reaching only one chord of a staff belongs to another staff.
 - Chords joined by a beam are one voice (following a chord placed by a neighbour at the same x).
 - In a measure with voices, the timeline comes from the fullest voice; the others, voice 1 included,
-  are placed on it by x (`common.to_music21`).
+  are placed on it by x (`score.StaffWriter.place_events`).
 - A tie into another voice goes only to the very next chord.
 - A tie is a level arc whose two ends are at the tied noteheads themselves (the head of each chord
   nearest to the arc's end), each pair of consecutive equal notes being a tie; an arc from the top of
@@ -575,7 +577,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Dynamics must be valid MusicXML names, else warned and dropped.
 - Tuplet brackets: a bracket over two voices belongs to the voice on its side (above the staff: stems up and
   rests above the middle line). Bracket halves drawn alone: slanted lines, or horizontal ones with a hook (a short
-  vertical line) touching one end. `makeTupletBrackets` runs per voice (music21 skips a measure's voices).
+  vertical line) touching one end. `score.tuplet_ends` says where each voice's tuplets start and end.
   A bracket holds n notes, or fewer making n equal units of a plain value (a quarter and a half under a 3); a note
   is under it from its head's centre (MuseScore 3 starts a bracket there).
 - Three voices at one x: two with stems the same way drawn like a chord (two overlapping stems at one x,
@@ -592,8 +594,8 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   the middle line, before it (end) or after it (start); the dots are removed from the staff's glyphs
   (`StaffRead.repeats`). Voltas: a horizontal line above the system's top staff with a hook down at its start and
   the number ("1.", "1, 2.") inside (`read_voltas`, `SystemRead.voltas`); a bracket without a number at the
-  system start continues the previous one; no hook at its end = open (`type="discontinue"`, `open_endings`).
-  Written as music21 `bar.Repeat` and `RepeatBracket` in every part; `compare.py` compares them per measure.
+  system start continues the previous one; no hook at its end = open (`type="discontinue"`, `StaffWriter.endings`).
+  Written in every part; `compare.py` compares them per measure.
   Only seen in CS-015 (Opus dots): MuseScore's SMuFL repeat dots, forward repeats and open/continued endings
   are untested.
 - Composite rhythm (idea from Sapp's SCORE paper): `common.check_onsets` warns when events at the same x (1 pt)
@@ -621,8 +623,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   `implicit="yes"`; a hidden part's rest there lasts the upbeat.
 - A measure split in two by a barline (a double barline at a key change mid-measure, Sibelius numbering both halves
   as one; a line broken at a half-barline, LilyPond): two consecutive measures each equally short in every part
-  with music, together one measure of their meter, are written as N and an implicit `NX` (`common.to_music21`,
-  `short`/`split2`); no duration warning. Verovio counts the `NX` in its displayed numbers.
+  with music, together one measure of their meter, are written as N and an implicit `NX` (`score.short_measures`); no duration warning. Verovio counts the `NX` in its displayed numbers.
 - Sibelius's Helsinki fonts (HelsinkiStd, HelsinkiSpecialStd, HelsinkiTextStd; Sibelius 26 on macOS through Qt,
   creator "Sibelius version ...") have Opus's layout: they are in `opus.MUSIC_FONTS`/`SPECIAL_FONTS`/`TEXT_FONTS`
   (they had gone to the finale backend through the maestro family).
@@ -670,7 +671,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   channel (`Log.assessment`, never warnings; an error in it is recorded, never raised). `read_system` takes the
   page state it changes as arguments (text kinds, labels, dashed lines, groups) so that a system can be read
   again on copies of it (plan: trying other settings on one system). Known blind spot: a voice starting late
-  without printed rests (padded by x in `to_music21`). Tests: `MAX_ASSESSMENT` per score.
+  without printed rests (padded by x in `score.py`). Tests: `MAX_ASSESSMENT` per score.
 - A page whose lyrics were too sparse to confirm their style (a few "doo"s under many notes) is read again with
   that style once a later page confirms it (`habits['lyric_sparse']`, `vector.convert`, from the habits the page
   was first read with; each page's warnings are buffered so a re-read replaces them).
@@ -693,8 +694,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Dashed lines continued across a system break: a line starting before its staff's first note, without text or
   with its text in parentheses ("(dim.)", MuseScore's continuation text), extends the part's previous line.
 - Fermatas over rests are read (the fermata goes to the rest under it when no note is); with neither, a fermata
-  within a staff space of a barline is that barline's (`StaffRead.bar_fermatas`, MusicXML `<barline><fermata>`, written
-  by `common.barline_fermatas`: music21 doesn't write a `Barline.pause`). Checked
+  within a staff space of a barline is that barline's (`StaffRead.bar_fermatas`, MusicXML `<barline><fermata>`). Checked
   by a unit test only (the score it was made for had breves drawn with lines, read since). The footer is
   below the music's lowest lyrics, dashed lines and dynamics (a "cresc." under the last staff is not a footer).
 - Bracket ends (SMuFL U+E003/U+E004, `BRACKET_ENDS`) are known glyphs that join nothing: their boxes are
@@ -744,7 +744,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Clef `percussion` (Maestro `ã`, SMuFL unpitchedPercussionClef1/2); on a one-line staff it is `percussion1` (also
   the default there: no warning), written with `<staff-lines>1` (a `StaffLayout` in the measure where it starts;
   a hidden staff's layout shares it). Positions as the treble clef's; a one-line staff's line is E4 (MusicXML counts
-  lines from the bottom; MuseScore round-trips it so). `common.unpitched` rewrites notes under a percussion clef as
+  lines from the bottom; MuseScore round-trips it so). Notes under a percussion clef are written as
   `<unpitched>` (display step/octave), each position a part uses an instrument of its own (`<score-instrument>`,
   `<instrument id>`), named after the part and the position ("Shaker F4"). Checked in MuseScore 4
   (`mscore4portable -o x.pdf x.musicxml`, QT_QPA_PLATFORM=offscreen): without instruments it places unpitched notes
@@ -756,8 +756,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   treble 8), and a percussion part has no key (fillers had the system's).
 - Notehead shapes: a `[notehead]` value is the kind then the shape, as MusicXML names it ("black x", "half diamond",
   "black inverted triangle"; `tables.HEAD_SHAPES`, `head_value`); `tables.load` splits it (`split_heads`) into
-  `NOTEHEADS` (kinds, as before) and the profile's `HEAD_SHAPES`; `Note.shape` -> music21 `notehead`
-  (`common.set_noteheads`). smufl.toml gives the SMuFL shapes theirs (moon, triangle right: none in MusicXML). The
+  `NOTEHEADS` (kinds, as before) and the profile's `HEAD_SHAPES`; `Note.shape` -> `<notehead>`. smufl.toml gives the SMuFL shapes theirs (moon, triangle right: none in MusicXML). The
   glyph tool: `smufl_role` gives SMuFL names' shapes, the wizard's/GUI's notehead menu offers the common shapes and
   takes any typed one (`=whole slash`), and the survey's `x-shaped` hint (`glyphs.x_shaped`: on the outline's grid,
   the corners and centre inked, the middles of the sides not) guesses "black x".
@@ -787,7 +786,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   high chords 5 sp above the right hand). An augmentation dot outside the staves goes to the staff of the head it
   follows (a cello's dotted note above its staff, nearer the viola's).
 - SMuFL rests on a ledger line (U+E4F3-F5); bowings and harmonics (`up-bow`, `down-bow`, `harmonic`: MusicXML
-  `<technical>`, `common.TECHNICAL`; Maestro 0xB2/0xB3, and its staccatissimo wedges 0xAB/0xD8); arpeggio wiggles
+  `<technical>`, `musicxml.ARTICULATIONS`; Maestro 0xB2/0xB3, and its staccatissimo wedges 0xAB/0xD8); arpeggio wiggles
   (`arpeggio`: a column of segments left of a chord, its heads within it -> `<arpeggiate>`); the trill wiggle is
   [blank] (the "tr" is read). Not read: ottava lines (U+E510), a rest printed once for two voices, tuplets whose
   number is printed only on the first group.
@@ -796,15 +795,15 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 
 - Small noteheads (under 0.85 of the normal head size) are read like the others (stems, beams, flags), then: in a
   measure with no normal-size chord they are cue notes (`Note.cue`: in the measure's time; written with
-  `<type size="cue">` and, by `write_musicxml`, `<cue/>` without `<tie>`, as MusicXML wants); else a small chord with
+  `<type size="cue">` and `<cue/>` without `<tie>`, as MusicXML wants); else a small chord with
   a stem just before a normal chord (6 sp, same measure) is a grace chord of it (`Note.graces`). A short slanted
   stroke across a grace chord's stem (`PageGraphic.strokes`, MuseScore 4) is its slash (`Note.slash`, acciaccatura): the
   references agree (slashed and plain ones). A small clef in a cue passage is an ordinary clef change.
 - Multi-measure rests (`layout.multi_rests`): a thick horizontal bar (0.4-1.5 sp thick, stroked or filled, level) on
   the middle line, the count above the staff over its middle (time digits of the music font, or a text). Its end
   strokes, 2 sp tall, had been read as tick barlines (a one-staff system: every staff has them): they leave the
-  barlines. A rest `multi=N` in its measure; `build` makes N measures of it (the first one `multi`), `to_music21`
-  writes `<multiple-rest use-symbols="no">` (music21 `MultiMeasureRest`) on the first.
+  barlines. A rest `multi=N` in its measure; `build` makes N measures of it (the first one `multi`);
+  `<multiple-rest use-symbols="no">` is written on the first.
 - Dynamics side by side (MuseScore's "f mf", the mf 0.5 sp after the f): a run spelling no dynamic is split into the
   fewest dynamics it is made of (`split_run`).
 - A single part without any label (an instrumental part: its name is in the page header) gets no part name, not
@@ -843,7 +842,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Dashed slurs drawn as one small filled shape per dash: `extract.dashed_arcs` joins a chain of four or more; written
   `line-type="dashed"` (arcs with both ends on one system). Slurs are paired by a number of their own (`ARC_KEYS`), not by
   `id()`, which a later page's arcs reused. A slur still open more than two systems later lost its end: dropped with a
-  warning (`common.to_music21`, `since`); a slur end rather takes a start from its system or the one before.
+  warning (`score.Slurs`, `Span.since`); a slur end rather takes a start from its system or the one before.
 - Dashed vertical strokes between the staves (`PageGraphic.vdashed`, LilyPond) are only candidates for `tick_barlines`' Mensurstriche,
   never stems. `common.carry_over` splits rests printed across such a barline too.
 - A brace glyph stretched to its staves: its height is its box's over the font's line height (the span's size is the mean
@@ -863,29 +862,27 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 
 ## Speed (`scripts/timings.py`: seconds per stage, `--proof`, `--profile`)
 
-- Reading is a third of a conversion, music21 (building and writing the score) most of the rest. Its look-up of a note's
-  spanners goes through all of them: `common.indexed_spanners` replaces it while writing. `common.key_signature` (one
-  object per key, for look-ups), `common.page_drawings` (extracted once per page), the garbage collector off during
-  `convert` (`without_gc`). None of these changes a byte of the output: check with a diff of every score.
+- Reading is two thirds of a conversion, writing a sixth (with music21, writing took half). `common.page_drawings`
+  (extracted once per page), the garbage collector off during `convert` (`without_gc`).
 - The proof is mostly verovio's own time; pages are made PDF only when used (`proof.Pages`: two renderings of a score that
-  hides staves). A 1200-measure, 10-part score: about 15 s, its proof 25 s, 1 GB of memory.
+  hides staves). A 1200-measure, 10-part score: about 8 s, its proof 25 s, 440 MB of memory.
 
 ## Piano rhythms (learned with a vocal score's piano part)
 
 - Beams from one staff to the other (`staff.cross_staff_beams`, before `layer_voices`): a beam between two staves with
   stems down to it from above and up from below is one group and one voice, on the staff with most of its chords; the
   others move there (`Note.home` = -1/1: the staff they are printed on), keep that staff's clef and accidentals, and are
-  written with its `<staff>` (`STAFF_MARK` ids, `write_musicxml`). Where they leave a gap in their own staff's voice it
+  written with its `<staff>` (`PartWriter.chord`). Where they leave a gap in their own staff's voice it
   gets hidden rests. Confirmed by a reference (Wagner, Piano I m12-14).
 - `common.voices_by_rhythm` (after `carry_over`: before it, notes over a Mensurstrich look overfull) checks the voices
   read from stems on the measure's length: two voices never sounding together and filling it between them are one; an
   overfull voice gives up its cross-staff beams to a third voice, or is split into stemless/stemmed or up/down, only if
   notes of both stand side by side.
-- `to_music21` aligns a voice on another's event at the same x (8 pt) only if no other note of its own voice is nearer to
+- `score.other_voice_onset` aligns a voice on another's event at the same x (8 pt) only if no other note of its own voice is nearer to
   it (tight spacing had pushed notes on by half a beat); a voice of one whole-measure rest starts at the barline.
 - Seconds side by side: the stem-up head is on the left. A stem-down head first means consecutive notes.
-- Voice numbers in a braced part are 1-4 for the first staff, 5-8 for the second (`staff_voices`): music21's repeat from
-  staff to staff, and MuseScore then joins a note printed on the other staff to the wrong voice.
+- Voice numbers in a braced part are 1-4 for the first staff, 5-8 for the second (`PartWriter.staff`): with numbers repeated from
+  staff to staff MuseScore joins a note printed on the other staff to the wrong voice.
 - Music painted over in white (a PDF annotation program's eraser) is read all the same: leaving it out was tried and
   removed, a quirk of one score (the owner's decision).
 - A grace note's stem may be shorter than 1.5 sp (`small_stem`); a small head is never a normal chord's displaced note.
@@ -905,10 +902,8 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   its suffix, alone a figure of its own (prefix); two digits on one row are two columns ("343" set tight).
   `attach_figures`: a column goes to the last chord/rest starting at or before it; further ones over a held note get
   the fraction of the way to the next event (`Note.figures` / `Rest.figures`: [(fraction, figures)]).
-- Writing: music21 (10.5) neither reads nor writes `<figured-bass>`. `to_music21` inserts a placeholder
-  TextExpression (`common.FIGURE_MARK`) before the note; `write_musicxml` replaces its `<direction>` with the
-  `<figured-bass>` elements (`figure_times`: several columns over one note each get a `<duration>`, on a grid of
-  the note's halves, quarters...). music21's bundled musicxml.xsd wrongly requires `<extend>` in every `<figure>`
+- Writing: `<figured-bass>` elements before the note (`score.figure_times`: several columns over one note each get a
+  `<duration>`, on a grid of the note's halves, quarters...). music21 (10.5) doesn't read them; its bundled musicxml.xsd wrongly requires `<extend>` in every `<figure>`
   (the LilyPond suite's 74a fails it too). The proof draws verovio's SMuFL figure accidentals (U+EA63-EA67) as
   Unicode (MuPDF lacks the music font). Not handled: figures above the staff, typed accidentals ('#', 'b'),
   continuation lines.
@@ -942,8 +937,8 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
   and the clef after an ambitus (`ambitus_clef`; the line had made an empty first measure, and, as the thinnest
   barline, every real barline heavy). Two lines of one bracket (a thick one and a thin one beside it) are one group.
 - Musica ficta: an accidental centred above a note (higher than the chord's top head, its origin over 1 sp above the
-  head's centre: 1.48 sp over a half note with its stem up) is that note's only (`Note.ficta`: not carried through the measure). Written as an ordinary `<accidental>` (music21 doesn't
-  write `<accidental-mark>`).
+  head's centre: 1.48 sp over a half note with its stem up) is that note's only (`Note.ficta`: not carried through the measure). Written as an ordinary `<accidental>`, not
+  `<accidental-mark>`.
 - Ligature brackets (square brackets over notes) are not read.
 - Lyrics: LilyPond keeps a minimum space between words (0.173 em, many at that floor) and leaves the hyphen out
   between syllables too close for one (0.03-0.15 em): two syllables of a row nearer than `LYRIC_WORD_SPACE` (0.16 em,
@@ -957,51 +952,45 @@ per size (`Emmentaler-16`, `-13`...: `FONTS`, all `extra_fonts`).
   are never a label (they had made "20 Sopran 1"). A label naming a group of parts ("Sopran" in a chorale
   over "Sopran 1"/"Sopran 2") is the first of them that keeps the staff order (`assign_parts`).
 
-## music21 gotchas
+## Writing MusicXML (`score.py`, `musicxml.py`)
 
-- Output: `.mxl` by default (CLI), plain `.musicxml` when the name says so. `write_musicxml` always
-  edits the plain XML text, then `write_mxl` zips it (fixed entry dates). Regression diffs and the tests use
-  `.musicxml`.
-- Write with `makeNotation=False`. Otherwise music21 re-beams, and it splits overfull measures
-  (Encore allows them; the reference score's last measure is 5/8 in 4/8). Accidental display and
-  tuplet brackets are therefore made explicitly (`makeAccidentals`, `makeTupletBrackets`).
-- Beams are written explicitly from the PDF polygons (start/continue/stop/partial hooks).
-- Tempo marks are system marks: `to_music21` writes each once, in the top part (a mark in another part is shown
-  again by MuseScore). A tempo text ("Joyfully") is a separate words direction before the metronome's,
-  `placement="above" system="only-top"` (`tempo_directions`): in one direction with the metronome, MuseScore
-  and verovio carry the words over to the next metronome mark. Metric modulations ("(h = h.)": two notes,
-  no number) are music21 `MetricModulation`s. Text expressions carry a placement (above/below their staff's
-  middle line; readers put them below without one). The proof moves tempo marks of a hidden top staff to the
-  top visible part (verovio drops them) and draws verovio's SMuFL metronome notes as Unicode notes.
+- music21 wrote the files until 2026-12-14; now it only reads them in the tests and `scripts/compare.py` (development
+  dependency). Writing decides nothing musical: what isn't printed comes from `score.make_score`.
+- Output: `.mxl` by default (CLI), plain `.musicxml` when the name says so (`musicxml.save`; `write_mxl`: fixed entry dates).
+  No date, part ids P1, P2...: the same score gives the same bytes. Regression diffs and the tests use `.musicxml`.
+- Accidentals are written where the PDF prints one (`Note.acc`), and only there. (music21 worked them out by its own rules:
+  of 9000 printed, 600 cautionary ones were lost and 500 added; now they equal the references' in nearly every score.)
+- Beams are written from the PDF polygons (start/continue/stop/partial hooks). Overfull measures stay as they are.
+- `<divisions>`: the least number making every duration of the part whole (`part_divisions`). A value no single note
+  can write gets no `<type>`.
+- Numbers of slurs, wedges and dashed lines are given once the part is written (`SpanNumbers`), since an end may stand in a
+  voice written before its start's: two open at a time in the file never share a number.
+- Marks (`Mark`) stand before the first voice's event that starts with them; hairpins, dashed lines and marks between two
+  notes come after the staff's voices, in order of time, placed with <backup>/<forward> (hairpins often start mid-note).
+- Tempo marks are system marks: `score.tempo_on_top` keeps each once, in the top part (a mark in another part is shown
+  again by MuseScore). A tempo text ("Joyfully") is a direction of its own before the metronome's,
+  `placement="above" system="only-top"`: in one direction with the metronome, MuseScore and verovio carry the words over to
+  the next metronome mark. Metric modulations ("(h = h.)") play at the tempo they give. The proof moves tempo marks of a
+  hidden top staff to the top visible part (verovio drops them) and draws verovio's SMuFL metronome notes as Unicode notes.
 - Dynamics and hairpins carry an explicit `placement` ('above'/'below' relative to the staff they are
   assigned to; backends pass it as the 3rd/4th tuple element). Without it MuseScore uses its own default.
-  A dynamic after a measure's last note gets a time offset interpolated from x, like hairpin ends.
-- `write_musicxml` strips `spread` from `<wedge>`: MuseScore 4.7 reads the crescendo start's `spread="0"`
-  as the hairpin height and draws a flat line.
-- Hairpins are anchored with `spanner.SpannerAnchor` at time offsets interpolated from x-positions,
-  because they often start mid-note.
-- Page size, margins and staff size go in `<defaults>` (`page_layout` → `layout.ScoreLayout`), in tenths of
+  A dynamic after a measure's last note gets a time interpolated from x, like hairpin ends.
+- No `spread` on a `<wedge>`: MuseScore 4.7 reads a start's `spread="0"` as the hairpin height and draws a flat line.
+- Page size, margins and staff size go in `<defaults>` (`common.page_layout`), in tenths of
   the PDF's staff space. Without them MuseScore uses its own defaults (Letter, 7 mm staves).
-- `<credit-type>` (title/composer/arranger) is added to the written XML afterwards by string
-  editing, since music21 doesn't emit it; MuseScore needs it to recognise the header fields.
+- `<credit-type>` (title/composer/arranger): MuseScore needs it to recognise the header fields.
 - Ties are per note within chords, and a tied-over note keeps the accidental of the note it is tied from.
   But an arc to a note on the same staff position with a printed accidental giving another pitch is a
-  slur, not a tie (`untie_pitch_changes`, run at the start of `to_music21`).
-- Ornaments are articulation values of the tables (`trill`, `mordent`, `inverted-mordent`, `turn`,
-  `inverted-turn`; `common.ORNAMENTS` -> music21 expressions). They are added after `makeAccidentals`
-  (`sc.pending_ornaments`, in `write_musicxml`): music21 would resolve the auxiliary note, print its accidental as
-  an `<accidental-mark>` the source doesn't show, and count it in the measure.
-- music21's `Fermata()` defaults to `type="inverted"` (below the note): set the type from the glyph
-  (articulation `'fermata'` = upright, `'fermata-below'` = inverted).
-- Voices: chords/rests carry a `voice` (`common.voice_of`); a measure with several becomes music21 Voices.
-  Accidentals are spelled in x order over all voices. A later voice starting late or pausing is padded
-  with hidden rests (`print-object="no"`), its events placed at the first voice's onset at the same x
-  (within 6pt); `fix_ties`, tie matching and `resolve_open_arcs` work per voice, with a fallback to
-  another voice (a tie may go from one Finale layer to the other).
-- Dashed lines are music21 `spanner.Line`s, which it writes as `<bracket>`; `write_musicxml` rewrites them
-  as `<dashes>` and puts the line's text (`sc.dash_texts`, in file order) as `<words>` in the same
-  direction, as MuseScore exports text lines. music21 reads such a start back onto the next note, so
-  re-parsed start measures can look one measure late; the XML positions are right.
+  slur, not a tie (`untie_pitch_changes`, run at the start of `make_score`).
+- Fermatas: `type="upright"` or `"inverted"` (below the note) from the glyph ('fermata', 'fermata-below').
+- Voices: chords/rests carry a `voice` (`common.voice_of`). Accidentals are spelled in x order over all voices
+  (`score.spell`). A later voice starting late or pausing is padded with hidden rests (`print-object="no"`,
+  `score.fill_gaps`), its events placed at the main (fullest) voice's onset at the same x; `fix_ties`, tie matching and
+  `resolve_open_arcs` work per voice, with a fallback to another voice (a tie may go from one Finale layer to the other).
+- Dashed lines are `<words>` then `<dashes>` in one direction, as MuseScore exports text lines. music21 reads such a start
+  back onto the next note, so re-parsed start measures can look one measure late; the XML positions are right.
+- `scripts/same_score.py A B` (files or folders, e.g. `tests/regress/base tests/regress/new`): do two MusicXML files say the
+  same, whatever the order of the elements, the divisions and the ids? For changes to the writer.
 
 ## Known limits / next steps
 

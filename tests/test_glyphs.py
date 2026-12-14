@@ -14,7 +14,7 @@ import re
 import tempfile
 import unittest
 
-from ungrave.model import Measure, Rest, Staff, StaffRead, SystemRead, Text
+from ungrave.model import Glyph, Measure, Rest, Staff, StaffRead, SystemRead, Text
 
 HERE = pathlib.Path(__file__).parent
 PRIVATE = HERE / "private"
@@ -41,6 +41,20 @@ FAMILIES = {"Schütz die mit Tränen.pdf": "smufl", "Victoria.pdf": "maestro", "
             "Brahms-Neue_Liebeslieder-15.pdf": "opus", "Zum_schluss,_op.65_no.15_Brahms.pdf": "capella",
             "IMSLP19716-PMLP46230-O_Magnum_Mysterium.pdf": "emmentaler",
             "CS-015_Panis_ecce_panis_ewus_etc-v1.pdf": "opus"}
+
+
+def one_note(clef='treble', name='P', steps=(2,), figures=()):
+    """The `Score` of one 2/4 measure per staff position of `steps`, a half note on each, `figures` under the first."""
+    from fractions import Fraction as F
+    from ungrave.model import Note
+    from ungrave.score import make_score
+    ms = []
+    for st in steps:
+        n = Note(Glyph('', 10, 0, 1, '', (10, 0, 12, 2)), 'half', st)
+        n.dur, n.clef = F(2), clef
+        ms.append(Measure(events=[('c', 10, [n])], meter=(2, 4), time=None, key=0, clef=clef, xa=0, xb=50))
+    ms[0].events[0][2][0].figures = list(figures)
+    return make_score([ms], '', print, [name], [None])
 
 
 class TestTables(unittest.TestCase):
@@ -603,23 +617,19 @@ class TestVectorRules(unittest.TestCase):
     def test_figure_times(self):
         # several columns over one note: each lasts until the next, on a grid of the note's halves, quarters...
         from fractions import Fraction as F
-        from ungrave import common
+        from ungrave import musicxml, score as score_
         a, b, c = [(None, '7', None)], [(None, '6', None)], [(None, '5', None)]
-        self.assertEqual(common.figure_times([(0.0, a)], F(4)), [(None, a)])
-        self.assertEqual(common.figure_times([(0.0, a), (0.45, b)], F(2)), [(F(1), a), (F(1), b)])
+        self.assertEqual(score_.figure_times([(0.0, a)], F(4)), [(None, a)])
+        self.assertEqual(score_.figure_times([(0.0, a), (0.45, b)], F(2)), [(F(1), a), (F(1), b)])
         # (columns set close: each its own place, in order)
-        self.assertEqual(common.figure_times([(0.0, a), (0.1, b), (0.2, c)], F(4)),
+        self.assertEqual(score_.figure_times([(0.0, a), (0.1, b), (0.2, c)], F(4)),
                          [(F(1), a), (F(1), b), (F(2), c)])
-        xml = ('<divisions>10080</divisions>\n      <direction placement="below">\n        <direction-type>\n'
-               f'          <words>{common.FIGURE_MARK}0</words>\n        </direction-type>\n      </direction>\n'
-               '      <note>')
-        out = common.figured_bass(xml, [[(F(1), [('sharp', '6', None), (None, '4', None)]), (F(1), [(None, '5', 'slash')])]])
-        self.assertNotIn(common.FIGURE_MARK, out)
-        self.assertEqual(re.sub(r"\s+", "", out.split("</divisions>")[1]),
-                         "<figured-bass><figure><prefix>sharp</prefix><figure-number>6</figure-number></figure>"
-                         "<figure><figure-number>4</figure-number></figure><duration>10080</duration></figured-bass>"
-                         "<figured-bass><figure><figure-number>5</figure-number><suffix>slash</suffix></figure>"
-                         "<duration>10080</duration></figured-bass><note>")
+        score = one_note(figures=[(0, [('sharp', '6', None), (None, '4', None)]), (0.5, [(None, '5', 'slash')])])
+        out = re.sub(r"\s+", "", musicxml.score_xml(score, {}))
+        self.assertIn("<figured-bass><figure><prefix>sharp</prefix><figure-number>6</figure-number></figure>"
+                      "<figure><figure-number>4</figure-number></figure><duration>1</duration></figured-bass>"
+                      "<figured-bass><figure><figure-number>5</figure-number><suffix>slash</suffix></figure>"
+                      "<duration>1</duration></figured-bass><note>", out)
 
     @unittest.skipUnless(private_rule("one_glyph_notes"), "private score not present")
     def test_one_glyph_notes(self):
@@ -644,9 +654,9 @@ class TestVectorRules(unittest.TestCase):
             self.assertIn("<staff-lines>1</staff-lines>", p_)
             self.assertNotIn("<pitch>", p_)
             self.assertEqual(set(re.findall(r"<fifths>(-?\d+)", p_)), {"0"})
-        self.assertIn('<notehead parentheses="no">x</notehead>', perc[0])
+        self.assertIn('<notehead>x</notehead>', perc[0])
         # x heads printed in the space above the line (E4 on a one-line staff), stems up as printed
-        self.assertEqual(set(re.findall(r"<display-step>(\w)</display-step><display-octave>(\d)", perc[0])), {("F", "4")})
+        self.assertEqual(set(re.findall(r"<display-step>(\w)</display-step>\s*<display-octave>(\d)", perc[0])), {("F", "4")})
         self.assertNotIn("<stem>down</stem>", perc[0])
         self.assertIn("<per-minute>100</per-minute>", xml)  # "(q = ca. 100)"
         # page margins from what is kept, not the printer's crop marks at the page edges or the purchase footer
@@ -753,20 +763,13 @@ class TestVectorRules(unittest.TestCase):
         # notes under a percussion clef are written unpitched, at their place on the staff, each place an instrument
         # named after the part and the place (MuseScore places a note without one by its default drum set, and
         # applies its own drum set to an instrument named like one of its own)
-        from ungrave import common
-        xml = ('<part-list><score-part id="P1"><part-name>Bongos</part-name></score-part>'
-               '<score-part id="P2"><part-name>Alto</part-name></score-part></part-list>'
-               '<part id="P1"><measure><attributes><clef><sign>percussion</sign></clef></attributes>'
-               '<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration>'
-               '<tie type="start"/><type>quarter</type></note>'
-               '<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration></note>'
-               '<note><rest/><duration>1</duration></note></measure></part>'
-               '<part id="P2"><note><pitch><step>C</step><octave>5</octave></pitch></note></part>')
-        out = common.unpitched(xml)
+        from ungrave import musicxml
+        out = musicxml.score_xml(one_note(clef='percussion', name='Bongos', steps=(1, -1)), {})
+        flat = re.sub(r">\s+<", "><", out)
         self.assertIn('<unpitched><display-step>F</display-step><display-octave>4</display-octave></unpitched>'
-                      '<duration>1</duration><tie type="start"/>\n        <instrument id="P1-I1" /><type>', out)
+                      '<duration>2</duration><instrument id="P1-I1" /><voice>1</voice><type>half</type>', flat)
         self.assertIn('<instrument id="P1-I2" />', out)
-        self.assertEqual(out.count('<pitch>'), 1)
+        self.assertNotIn('<pitch>', out)
         self.assertEqual(re.findall(r'<instrument-name>([^<]*)', out), ['Bongos F4', 'Bongos D4'])
         self.assertEqual(re.findall(r'<midi-unpitched>(\d+)', out), ['66', '63'])
 
@@ -1023,19 +1026,22 @@ class TestVectorRules(unittest.TestCase):
         self.assertEqual(left([(9, "1"), (14, "2"), (19, "3")]), ["1", "2", "3"])
         self.assertEqual(left([(5, "A"), (10, "10")]), ["A"])
 
-    def test_indexed_spanners(self):
-        # the index gives what music21's own look-up gives, and leaves music21 as it was
-        from music21 import note, spanner
-        from ungrave import common
-        ns = [note.Note() for _ in range(4)]
-        sb = spanner.SpannerBundle([spanner.Slur(ns[0], ns[1]), spanner.Slur(ns[1], ns[2])])
-        plain = spanner.SpannerBundle.getBySpannedElement
-        expected = [list(sb.getBySpannedElement(n)) for n in ns]
-        with common.indexed_spanners():
-            self.assertEqual([list(sb.getBySpannedElement(n)) for n in ns], expected)
-            sb.append(spanner.Slur(ns[2], ns[3]))
-            self.assertEqual(len(sb.getBySpannedElement(ns[3])), 1)
-        self.assertIs(spanner.SpannerBundle.getBySpannedElement, plain)
+    def test_span_numbers(self):
+        # slurs open at a time have different numbers; a number is used again once free; an end may be written before
+        # its start (in an earlier voice)
+        from xml.etree import ElementTree as ET
+        from ungrave.model import Span
+        from ungrave.musicxml import SpanNumbers
+        a, b, c, w = Span('slur'), Span('slur'), Span('slur'), Span('crescendo')
+        numbers, ends = SpanNumbers(), []
+        for span in (a, b, w, a, c, b, c, w):
+            ends.append((span, ET.Element('x')))
+            numbers.add(*ends[-1])
+        numbers.assign()
+        got = {}
+        for span, el in ends:
+            got.setdefault(id(span), set()).add(el.get('number'))
+        self.assertEqual([got[id(s)] for s in (a, b, c, w)], [{'1'}, {'2'}, {'1'}, {'1'}])
 
     @unittest.skipUnless(private_rule("mensurstriche"), "private score not present")
     def test_mensurstriche(self):
@@ -1228,20 +1234,17 @@ class TestVectorRules(unittest.TestCase):
         # a fermata over a barline (no note or rest under it) is written in that barline, with its style
         import types
         from fractions import Fraction as F
-        from ungrave import common
+        from ungrave import common, musicxml, score
         st = types.SimpleNamespace(x0=0, x1=100, sp=4, top=0, yb=16, key=0, clef='treble', clef_at=lambda x: 'treble')
         sd = StaffRead(staff=st, bars=[50, 100], rests=[Rest(x=x, y=8, dur=F(4), glyph='w') for x in (25, 75)],
                        times=[(1, 4, 4)], page=1, sysno=1,
                        barstyles={100: 'final'}, bar_fermatas={50: 'fermata', 100: 'fermata-below'})
-        sc = common.to_music21(common.build([SystemRead([sd])], print, 1), 'T', print)
-        ms = list(sc.parts[0].getElementsByClass('Measure'))
-        self.assertEqual([(m.rightBarline.type, m.rightBarline.pause.type) for m in ms],
-                         [('regular', 'upright'), ('final', 'inverted')])
-        with tempfile.TemporaryDirectory() as d:
-            common.write_musicxml(sc, f"{d}/r.musicxml", {}, print)
-            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
-        self.assertEqual(len(re.findall(r'<barline location="right">\s*(?:<bar-style>[^<]*</bar-style>\s*)?'
-                                        r'<fermata type="(?:upright|inverted)"', xml)), 2)
+        sc = score.make_score(common.build([SystemRead([sd])], print, 1), 'T', print, ['P'], ['P'])
+        self.assertEqual([(m.barstyle, m.bar_fermata) for m in sc.parts[0].staves[0]],
+                         [(None, 'fermata'), ('final', 'fermata-below')])
+        self.assertEqual(re.findall(r'<barline location="right">\s*(?:<bar-style>([^<]*)</bar-style>\s*)?'
+                                    r'<fermata type="(\w+)"', musicxml.score_xml(sc, {})),
+                         [('', 'upright'), ('light-heavy', 'inverted')])
 
 
 class TestNames(unittest.TestCase):

@@ -7,7 +7,7 @@
 
 NAME: only the PDFs whose name contains it. The exit status is 1 when a score differs. The files are in `tests/regress/`
 (gitignored): `base/` and `new/`, for a closer look (`scripts/render.py`, `scripts/compare.py`). Two versions of the output
-are the same when only the date, ungrave's version or music21's random ids differ. A PDF that can't be converted has an
+are the same when only ungrave's version (or the part ids) differs. A PDF that can't be converted has an
 `ERROR` as its output: it is listed when it could be before, and counted."""
 import argparse
 import concurrent.futures

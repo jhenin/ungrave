@@ -9,7 +9,7 @@ import os
 
 import pymupdf
 
-from . import capella, common, encore, finale, fonts, generic, lilypond, musescore, sibelius
+from . import capella, encore, finale, fonts, generic, lilypond, musescore, musicxml, sibelius
 from .common import UnsupportedPDF
 
 try:  # written by setuptools-scm from the git tag when the package is built or installed
@@ -132,7 +132,7 @@ def ours(path):
     try:
         if str(path).lower().endswith('.pdf'):
             return (pymupdf.open(path).metadata or {}).get('creator', '').startswith('ungrave')
-        head = common.read_musicxml(path)[:3000]
+        head = musicxml.read(path)[:3000]
     except Exception:
         return False
     return '<software>ungrave' in head
@@ -203,7 +203,7 @@ def convert(src, dst, first_page=None, last_page=None, source=None, breaks=True,
         from .proof import make_proof
         make_proof(src, dst, warnings, proof, first_page, last_page)
     if not breaks:
-        common.save_musicxml(dst, common.strip_breaks(common.read_musicxml(dst)))
+        musicxml.save(dst, musicxml.strip_breaks(musicxml.read(dst)))
     return warnings
 
 

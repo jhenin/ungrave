@@ -14,11 +14,8 @@ from ungrave import __version__  # the git tag's, through setuptools-scm (the in
 RELEASE = re.match(r'\d+(\.\d+)*', __version__).group(0)  # X.Y.Z: macOS wants no ".devN+gHASH"
 
 datas = (collect_data_files('ungrave', includes=['fonts/data/*', 'gui/icon.svg'])
-         + collect_data_files('verovio')
-         # music21 without its corpus of scores (66 MB, never read by ungrave)
-         + collect_data_files('music21', excludes=['corpus/**']))
-hiddenimports = collect_submodules('ungrave') + collect_submodules('music21', filter=lambda m: '.corpus.' not in m
-                                                                   and not m.endswith('.tests'))
+         + collect_data_files('verovio'))
+hiddenimports = collect_submodules('ungrave')
 
 # two programs sharing one folder: the window (`ungrave`) and the console program (`ungrave-cli`: the command line,
 # and the window's conversion process, see gui.app.worker_command)

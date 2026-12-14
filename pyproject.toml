@@ -12,7 +12,7 @@ license = "GPL-3.0-or-later AND MIT"
 license-files = ["LICENSE", "src/ungrave/fonts/data/LICENSE", "src/ungrave/fonts/data/NOTICE.md"]
 requires-python = ">=3.10"
 authors = [{ name = "Jérôme Hénin" }]
-keywords = ["musicxml", "pdf", "sheet music", "score", "music21", "notation", "converter"]
+keywords = ["musicxml", "pdf", "sheet music", "score", "notation", "converter"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
@@ -28,7 +28,7 @@ classifiers = [
 ]
 dependencies = [
     "pymupdf>=1.24",
-    "music21>=9.1",
+    "numpy>=1.24",  # glyph shapes (fonts/shapes.py)
     "verovio>=4.0",  # renders the result in the proof PDF (--proof)
     "tomli>=1.1; python_version < '3.11'",  # glyph tables (fonts/data/*.toml)
     "fonttools>=4.0",  # glyph names and outlines of embedded fonts (ungrave-glyphs, the GUI's glyph panel)
@@ -44,6 +44,7 @@ Issues = "https://github.com/jhenin/ungrave/issues"
 # test runner (installed by `uv sync`; with pip >= 25.1: `pip install --group dev`)
 dev = [
     "pytest>=9.2.0",
+    "music21>=9.1",  # reads MusicXML in the tests and scripts/compare.py
     "pytest-xdist>=3.6",  # tests in parallel (see [tool.pytest.ini_options])
 ]
 

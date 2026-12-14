@@ -838,7 +838,7 @@ class App(QMainWindow):
 
     def save(self):
         from .. import ours
-        from ..common import read_musicxml, save_musicxml
+        from .. import musicxml
         start = str(pathlib.Path(self.pdf).with_suffix('.mxl'))
         p, _ = QFileDialog.getSaveFileName(self, 'Save the MusicXML', start,
                                            'Compressed MusicXML (*.mxl);;MusicXML (*.musicxml)')
@@ -848,7 +848,7 @@ class App(QMainWindow):
                 self, 'ungrave', f'{pathlib.Path(p).name} exists and was not written by ungrave (perhaps the '
                                  'MusicXML exported with the PDF). Replace it?') != QMessageBox.Yes:
             return
-        save_musicxml(p, read_musicxml(self.xml))
+        musicxml.save(p, musicxml.read(self.xml))
         self.status(f'Wrote {p}')
 
     def save_proof(self):
@@ -860,9 +860,9 @@ class App(QMainWindow):
             self.status(f'Wrote {p}')
 
     def open_result(self):
-        from ..common import read_musicxml, save_musicxml
+        from .. import musicxml
         p = pathlib.Path(self.tmp.name) / f'{pathlib.Path(self.pdf).stem}-{self.runs}.mxl'
-        save_musicxml(p, read_musicxml(self.xml))
+        musicxml.save(p, musicxml.read(self.xml))
         try:
             A.open_path(p)
         except OSError as e:
