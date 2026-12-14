@@ -19,6 +19,7 @@ from . import common, musicxml
 from .common import build, fix_ties, page_layout, single_voice_runs
 from .extract import (bar_contours, dashed_arcs, drawn_breves, glyph_lines, merge_beam_pieces, merge_collinear,  # noqa: F401
                       music_fonts, read_hairpins, read_page, stroked_arcs)
+from .graph import check
 from .layout import (find_staves, kept_extent, lay_out, missing_barlines, same_width_verticals, staff_barlines,  # noqa: F401
                      tick_barlines)
 from .links import dyn_anchor, match_arcs, place_hairpins, read_dynamics, read_tuplets, read_words, resolve_open_arcs  # noqa: F401
@@ -45,7 +46,7 @@ def read_staves(L, si, system, where, figures, pageno, log):
         gs = sorted(by_staff[id(st)], key=lambda g: g.x)
         # a staff of another size (e.g. a smaller one) is read with its own staff space
         ssp = st.sp if abs(st.sp - sp) > 0.02 * sp else sp
-        sdata = parse_staff(st, gs, stems, sys_barls, beams, ssp, staff_hsize(st.sp), where, log, fnt,
+        sdata = parse_staff(st, gs, stems, sys_barls, beams, ssp, staff_hsize(st.sp), where, log, fnt, sysdata.links,
                             align_sp=max(s_.sp for s_ in system) if mixed_sizes else None)
         sdata.page, sdata.sysno, sdata.glyphs = pageno, si + 1, gs
         sdata.mensur = [x for x, s_ in mensur if s_ is st]
@@ -143,6 +144,7 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         sysdata = read_system(L, si, system, lfnt, texts, labels, figures, hairpins, P.dashed, groups, pageno, habits, log_)
         try:
             sysdata.assessment, habits['meter'] = assess_system(sysdata, msgs, habits.get('meter'))
+            sysdata.assessment['links'] = check(sysdata, fnt)  # (not in the total)
         except Exception as e:  # (a side channel: never a reason for the reading to fail)
             sysdata.assessment = dict(error=f"{type(e).__name__}: {e}", total=None)
         out.append(sysdata)
@@ -168,6 +170,7 @@ def assess_system(sysdata, msgs, meter=None, tol=1.0):
     - 'warnings': {category: count}, the warnings' texts without their place and numbers;
     - 'where': [(staff, measure of the system (both from 1), found, expected)] for rhythm and onsets;
     - 'total': lower is better, 0 = nothing to object.
+    `parse_page` adds 'links', what `graph.check` finds wrong with the links between symbols: not in the total.
     Local: it reads only this system (and the meter carried from the earlier ones)."""
     def dur(k, o):
         return o.dur if k == 'r' else o[0].dur

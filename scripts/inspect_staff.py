@@ -3,8 +3,8 @@
 Usage: python scripts/inspect_staff.py input.pdf PAGE SYSTEM STAFF [X0 X1]
        (PAGE, SYSTEM and STAFF count from 1, as in the warnings; X0/X1 restrict to a horizontal range in pt)
 The backend is detected from the PDF (musescore, finale, sibelius, encore...).
-Prints chords (position, glyph, stem, beams, duration, beam types), rests, the remaining glyphs
-(anything unrecognised shows up here), and the beam shapes near the staff.
+Prints chords (position, glyph, stem, beams, duration, beam types) with what each note is linked to and how far it is
+(`graph.LinkGraph`), rests, the remaining glyphs (anything unrecognised shows up here), and the beam shapes near the staff.
 """
 import sys
 
@@ -30,7 +30,15 @@ def main():
         if len(c) != 1:
             return repr(c)  # '' (a glyph decoded to nothing) or a '<name>'
         return f"U+{ord(c):04X}" if ord(c) > 0x2FFF else c
+    links = systems[sysi - 1].links
     sd = systems[sysi - 1][staffi - 1]
+
+    def drawn(link):
+        """A link's other end and its distance: "accidental ♯ 1.2 sp (before)"."""
+        a = link.a
+        what = show(a.c) if hasattr(a, 'c') else ''
+        return ' '.join(p for p in (link.kind, what, '' if link.distance is None else f'{link.distance:.2f} sp',
+                                    link.rule and f'({link.rule})') if p)
     st = sd.staff
     print('backend', backend, ' staff bottom line y =', round(st.yb, 1), ' barlines x =', [round(b, 1) for b in sd.bars],
           ' key =', st.key, ' clef =', st.clef, ' label =', sd.label)
@@ -42,12 +50,17 @@ def main():
                   'beams', h.beams, 'dots', h.dots, 'dur', h.dur, h.beam_types,
                   'ties', [(n.tie_start, n.tie_stop) for n in ch],
                   'slurs', [(n.slur_start, n.slur_stop) for n in ch], 'lyrics', h.lyrics, 'artic', h.artic)
+            for n in ch:
+                got = [drawn(k) for k in links.of(n) if k.kind != 'chord']
+                if n is h:
+                    got += [drawn(k) for s in links.ends(n, 'stem') for k in links.of(s) if k.kind in ('beam', 'flag')]
+                print('    links of', round(n.y, 1), ':', '; '.join(got))
     for r in sd.rests:
         if x0 <= r.x <= x1:
             print('R', replace(r, glyph=show(r.glyph)))
     for g in sorted(sd.glyphs, key=lambda g: g.x):
         if x0 <= g.x <= x1 and g.c not in skip:
-            print('G', show(g.c), round(g.x, 1), round(g.y, 1))
+            print('G', show(g.c), round(g.x, 1), round(g.y, 1), '' if links.of(g) else 'not linked')
     for b in beams:
         if b.x1 >= x0 and b.x0 <= x1 and st.yb - 45 < b.y0 < st.yb + 30:
             print('B', round(b.x0, 1), round(b.y0, 1), round(b.x1, 1), round(b.y1, 1))

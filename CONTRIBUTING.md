@@ -156,6 +156,8 @@ Each source program has its own backend, because every program draws slightly di
   their ink as lines (`LINE_GLYPHS`).
 - `common.py`: what doesn't depend on the program: measure assembly, beams, tuplets, lyric
   alignment, ties, voices.
+- `graph.py`: which symbol belongs to which (a stem's notes, a dot's note, a slur's ends), noted by the rules as they
+  decide, and checks on it that need no reference: `scripts/assess.py` shows what they find.
 - `score.py`: the measures -> the score to write, everything placed in time (voices, spelling, slurs, hairpins, upbeats).
 - `musicxml.py`: writes that score, the only code that knows MusicXML (it decides nothing musical).
 - `fonts/`: the music font families (glyph tables as data files, see below) and `fonts.identify`, which names

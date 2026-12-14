@@ -1026,6 +1026,55 @@ class TestVectorRules(unittest.TestCase):
         self.assertEqual(left([(9, "1"), (14, "2"), (19, "3")]), ["1", "2", "3"])
         self.assertEqual(left([(5, "A"), (10, "10")]), ["A"])
 
+    def test_link_graph(self):
+        # links are found from either end and taken back; lines (tuples) are told apart by value
+        from ungrave.graph import LinkGraph
+        links = LinkGraph()
+        a, b, stem = [], [], (10.0, 0.0, 30.0, 0.5)  # (equal, but two objects)
+        links.add('stem', a, stem, 0.1, 'up')
+        links.add('stem', b, (10.0, 0.0, 30.0, 0.5))
+        links.add('dot', a, b)
+        self.assertEqual([id(n) for n in links.ends(stem, 'stem')], [id(a), id(b)])
+        self.assertEqual(links.ends(a, 'stem'), [stem])
+        self.assertEqual([k.kind for k in links.of(a)], ['stem', 'dot'])
+        links.remove('stem', a, stem)
+        self.assertEqual([id(n) for n in links.ends(stem, 'stem')], [id(b)])
+        self.assertEqual([k.kind for k in links.links], ['stem', 'dot'])
+
+    @unittest.skipUnless(SCHUTZ.exists(), "test score not present")
+    def test_link_check(self):
+        # nothing is wrong with the links of a score read rightly (every page); each kind of fault is found once made
+        import pymupdf
+        from ungrave import graph, profile_for, vector
+        fnt = profile_for(str(SCHUTZ), 'musescore')
+
+        def read():
+            doc = pymupdf.open(SCHUTZ)
+            systems = [s for p in range(len(doc)) for s in vector.parse_page(doc[p], p + 1, lambda m: None, fnt=fnt)[0]]
+            for s in systems:
+                self.assertEqual(graph.check(s, fnt), [])
+            return systems
+
+        def fault(change):
+            """What `change`(links, a link of the kind, the system) makes the check say."""
+            kind, f = change
+            for s in read():
+                if s.links.kind(kind):
+                    f(s.links, s.links.kind(kind)[0], s)
+                    return {what for what, _, _ in graph.check(s, fnt)}
+            self.fail(f"no {kind} in the score")
+
+        def other_note(s, h):
+            return next(n for sd in s for ch in sd.chords for n in ch if n is not h)
+        self.assertEqual(fault(('dot', lambda g, k, s: g.remove('dot', k.a))), {'dot of nothing'})
+        self.assertEqual(fault(('dot', lambda g, k, s: g.add('dot', k.a, other_note(s, k.b)))), {'dot of two'})
+        self.assertEqual(fault(('flag', lambda g, k, s: g.remove('flag', k.a))), {'flag without a stem'})
+        self.assertEqual(fault(('flag', lambda g, k, s: g.add('beam', other_note(s, None), k.b))),
+                         {'flag and beam on a stem'})
+        self.assertIn('note without its stem', fault(('stem', lambda g, k, s: g.remove('stem', k.a))))
+        self.assertEqual(fault(('accidental', lambda g, k, s: g.add('accidental', other_note(s, k.b), k.b))),
+                         {'two accidentals on a note'})
+
     def test_span_numbers(self):
         # slurs open at a time have different numbers; a number is used again once free; an end may be written before
         # its start (in an earlier voice)

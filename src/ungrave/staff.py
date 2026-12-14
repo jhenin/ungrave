@@ -262,7 +262,7 @@ def drop_ambitus(st, heads, accs, bars, keyset, times):
     return heads, accs
 
 
-def attach_accidentals(heads, accs, sp, fnt, where, log, keyset):
+def attach_accidentals(heads, accs, sp, fnt, where, log, keyset, links):
     """Gives each free accidental to its note."""
     # accidentals on notes: nearest free accidental to the left at the same height
     at_head = collections.defaultdict(list)
@@ -273,6 +273,7 @@ def attach_accidentals(heads, accs, sp, fnt, where, log, keyset):
         if cand:
             h = min(cand, key=lambda h: h.x - g.x)
             at_head[id(h)].append(g)
+            links.add('accidental', g, h, (h.x - g.x) / sp, 'before')
             if h.acc is None or h.acc_x < g.x:
                 h.acc = fnt.ACCID[g.c]
                 h.acc_x = g.x
@@ -286,11 +287,13 @@ def attach_accidentals(heads, accs, sp, fnt, where, log, keyset):
             if above:
                 h = min(above, key=lambda h: h.y - g.y)
                 h.acc, h.acc_x, h.ficta = fnt.ACCID[g.c], g.x, True
+                links.add('accidental', g, h, (h.y - g.y) / sp, 'ficta')
             elif far := [h for h in heads if abs(h.y - g.y) < 0.3 * sp and h.acc is None and 0 < h.x - g.x < 8 * sp
                          and not any(g.x < o.x < h.x - 1.2 * o.w for o in heads)]:
                 # (the farthest of a wide chord's columns of accidentals)
                 h = min(far, key=lambda h: h.x)
                 h.acc, h.acc_x = fnt.ACCID[g.c], g.x
+                links.add('accidental', g, h, (h.x - g.x) / sp, 'far')
             else:
                 log(f"{where}: accidental at x{g.x:.0f} not attached to a note")
     # two heads side by side on one staff position, with two accidentals before them (a cluster, G flat and G natural):
@@ -301,9 +304,11 @@ def attach_accidentals(heads, accs, sp, fnt, where, log, keyset):
             if len(twin) == 1 and twin[0].acc is None:
                 for k, g in zip((h, twin[0]), sorted(at_head[id(h)], key=lambda g: g.x)):
                     k.acc, k.acc_x = fnt.ACCID[g.c], g.x
+                    links.remove('accidental', g)
+                    links.add('accidental', g, k, (k.x - g.x) / sp, 'twin')
 
 
-def head_stems(heads, stems, sp):
+def head_stems(heads, stems, sp, links):
     """The stem of each notehead that has one: {id(head): (stem, direction)}."""
     # chords: heads sharing a stem; stemless heads (whole notes) by x
     hstem = {}
@@ -319,16 +324,16 @@ def head_stems(heads, stems, sp):
                 # (the right edge: glyph boxes may include side bearing (Opus), so the stem may be up to
                 # 40% of the width inside it)
                 if right_edge(x) and y0 < h.y - sp:                    # stem up, on the right of the head
-                    cands.append((min(abs(x - (h.x + h.w)), 0.59), v, -1))
+                    cands.append((min(abs(x - (h.x + h.w)), 0.59), v, -1, 'up'))
                 elif abs(x - h.x) < 0.6 and y1 > h.y + sp:            # stem down, on the left
-                    cands.append((abs(x - h.x), v, 1))
+                    cands.append((abs(x - h.x), v, 1, 'down'))
                 elif abs(x - h.x) < 0.6 and y0 < h.y - sp:            # head on the right of an up stem (second)
-                    cands.append((0.5 + abs(x - h.x), v, -1))
+                    cands.append((0.5 + abs(x - h.x), v, -1, 'second, up'))
                 elif right_edge(x) and y1 > h.y + sp:                  # head on the left of a down stem (second)
-                    cands.append((0.5 + min(abs(x - (h.x + h.w)), 0.59), v, 1))
+                    cands.append((0.5 + min(abs(x - (h.x + h.w)), 0.59), v, 1, 'second, down'))
                 elif h.shape and abs(x - (h.x + h.w / 2)) < 0.15 * h.w and max(h.y - y0, y1 - h.y) > 2 * sp \
                         and min(abs(h.y - y0), abs(h.y - y1)) < sp:     # at the middle of a triangle (Maestro)
-                    cands.append((0.5, v, -1 if h.y - y0 > y1 - h.y else 1))
+                    cands.append((0.5, v, -1 if h.y - y0 > y1 - h.y else 1, 'middle'))
         # a head between the stem of its own column, going up at its right edge, and one going down there, of the next
         # chord a step away (two voices set tight): its column's
         own = [c for c in cands if c[2] < 0 and right_edge(c[1][0])
@@ -338,18 +343,19 @@ def head_stems(heads, stems, sp):
         # prefer a stem that ends at this head over one that only passes through it (crossed voices)
         # ... and a stem whose tip is well beyond this head (a stem reaches ~3 sp past its last head)
         cands = [(c + (0.3 if abs(h.y - (v_[2] if d_ < 0 else v_[1])) > 0.6 * sp else 0)
-                  + (0.3 if abs(h.y - (v_[1] if d_ < 0 else v_[2])) < 2 * sp else 0), v_, d_) for c, v_, d_ in cands]
+                  + (0.3 if abs(h.y - (v_[1] if d_ < 0 else v_[2])) < 2 * sp else 0), v_, d_, rule) for c, v_, d_, rule in cands]
         # a notehead printed twice at one place (Finale: a note shared by two voices) has one stem per copy
         pos = (round(h.x), round(h.y))
         cands = [c for c in cands if id(c[1]) not in taken.get(pos, set())] or cands
         if cands:
-            _, v, d = min(cands, key=lambda c: c[0])
+            _, v, d, rule = min(cands, key=lambda c: c[0])
             hstem[id(h)] = (v, d)
+            links.add('stem', h, v, min(abs(v[0] - h.x), abs(v[0] - (h.x + h.w))) / sp, rule)
             taken.setdefault(pos, set()).add(id(v))
     return hstem
 
 
-def make_chords(heads, sp, hstem):
+def make_chords(heads, sp, hstem, links):
     """The chords: heads sharing a stem, stemless heads side by side."""
     chords = []
     bystem = collections.defaultdict(list)
@@ -377,6 +383,7 @@ def make_chords(heads, sp, hstem):
                                                   and 0 < abs(k.x - h.x) <= 1.2 * k.w for k in ch)), None)
             if ch:
                 h.stem = ch[0].stem
+                links.add('stem', h, links.ends(ch[0], 'stem')[0], rule='third column')
                 ch.append(h)
                 loose.remove(h)
     bare = []
@@ -401,10 +408,13 @@ def make_chords(heads, sp, hstem):
     chords.sort(key=lambda ch: min(h.x for h in ch))
     # put the leftmost head first (it is the chord position)
     chords = [sorted(ch, key=lambda h: (h.x, h.y)) for ch in chords]
+    for ch in chords:
+        for h in ch:
+            links.add('chord', h, ch)
     return chords
 
 
-def dot_owners(gs, heads, sp, hsize, fnt):
+def dot_owners(gs, heads, sp, hsize, fnt, links):
     """The notehead of each augmentation dot: {id(dot): id(head)}."""
     # augmentation dots: each belongs to the nearest note or rest on its left (the rests below take the dots
     # right after them; a note doesn't take a dot that follows a rest nearer to it)
@@ -443,14 +453,20 @@ def dot_owners(gs, heads, sp, hsize, fnt):
                 for g in ds:
                     if row[0] <= g.y <= row[-1]:
                         dot_owner[id(g)] = id(h)
+    by_id = {id(h): h for h in heads}
+    for g in gs:
+        h = by_id.get(dot_owner.get(id(g)))
+        if h:
+            links.add('dot', g, h, (g.x - (h.x + h.w)) / sp)
     return dot_owner
 
 
-def read_rhythm(gs, chords, beams, sp, fnt, dot_owner):
+def read_rhythm(gs, chords, beams, sp, fnt, dot_owner, links):
     """Beams, flags, dots and tremolo strokes of each chord, and so its duration."""
     # rhythm
     for ch in chords:
         h0 = ch[0]
+        stem = next(iter(links.ends(h0, 'stem')), None)
         nbeam = 0
         ch_beams = []
         strokes = 0
@@ -463,6 +479,7 @@ def read_rhythm(gs, chords, beams, sp, fnt, dot_owner):
                 if r.x1 - r.x0 < 2 * sp and abs((r.x0 + r.x1) / 2 - sx) < 0.2 * (r.x1 - r.x0) \
                         and min(hy, ye) < r.ymid_at(sx) < max(hy, ye):
                     strokes += 1  # a tremolo stroke: short, across the stem (a beam starts at its stem)
+                    links.add('tremolo', r, h0)
                     continue
                 if r.x0 - 0.5 <= sx <= r.x1 + 0.5 and r.thickness_at(min(max(sx, r.x0), r.x1)) < 3 * sp:
                     ym = r.ymid_at(min(max(sx, r.x0), r.x1))
@@ -477,6 +494,7 @@ def read_rhythm(gs, chords, beams, sp, fnt, dot_owner):
                 if abs(ym - prev) > 1.5 * sp:
                     break
                 kept.append(r)
+                links.add('beam', r, stem, abs(ym - prev) / sp, 'next level' if len(kept) > 1 else 'at the tip')
                 prev = ym
             ch_beams = kept
             nbeam = len(ch_beams)
@@ -485,18 +503,22 @@ def read_rhythm(gs, chords, beams, sp, fnt, dot_owner):
             # Flags stacked on one stem add up: Finale draws a 16th as the 8th flag and an extension flag, a
             # 32nd with two extensions (each piece is `flag` 1 in its tables).
             toward = 1 if hy > ye else -1
-            flags = {(g.c, round(g.y, 1)): fnt.FLAGS[g.c] for g in gs
-                     if g.c in fnt.FLAGS and ((abs(g.x - sx) < 1 and (
-                         abs(g.y - ye) < 1.5 * sp or 0 < (g.y - ye) * toward < abs(hy - ye) - 0.75 * sp))
-                         or (fnt.FLAG_AT_HEAD and any(abs(g.x - h.x) < 1 and abs(g.y - h.y) < 0.3 * sp for h in ch)))}
+            on_stem = [g for g in gs if g.c in fnt.FLAGS and ((abs(g.x - sx) < 1 and (
+                abs(g.y - ye) < 1.5 * sp or 0 < (g.y - ye) * toward < abs(hy - ye) - 0.75 * sp))
+                or (fnt.FLAG_AT_HEAD and any(abs(g.x - h.x) < 1 and abs(g.y - h.y) < 0.3 * sp for h in ch)))]
+            for g in on_stem:
+                links.add('flag', g, stem, abs(g.y - ye) / sp)
+            flags = {(g.c, round(g.y, 1)): fnt.FLAGS[g.c] for g in on_stem}
             nbeam = max(nbeam, sum(flags.values()))
         # tremolo glyphs (`TREMOLOS`: strokes drawn as one glyph, Maestro's '@'): across the stem between head and
         # tip, or, without a stem, over or under the head (a whole note's)
         x_at = h0.stem[0] if h0.stem else h0.x + (h0.g.bbox[2] - h0.g.bbox[0]) / 2
         ys = [h.y for h in ch] + ([h0.stem[1]] if h0.stem else [])
         y0, y1 = (min(ys), max(ys)) if h0.stem else (min(ys) - 3 * sp, max(ys) + 3 * sp)
-        strokes += sum(fnt.TREMOLOS[g.c] for g in gs if g.c in fnt.TREMOLOS
-                       and g.bbox[0] - 0.5 <= x_at <= g.bbox[2] + 0.5 and y0 - 0.5 * sp <= g.y <= y1 + 0.5 * sp)
+        for g in gs:
+            if g.c in fnt.TREMOLOS and g.bbox[0] - 0.5 <= x_at <= g.bbox[2] + 0.5 and y0 - 0.5 * sp <= g.y <= y1 + 0.5 * sp:
+                strokes += fnt.TREMOLOS[g.c]
+                links.add('tremolo', g, h0)
         for h in ch:
             h.dots = sum(1 for g in gs if g.c == fnt.DOT and dot_owner.get(id(g)) == id(h))
         dots = max(h.dots for h in ch)
@@ -509,7 +531,7 @@ def read_rhythm(gs, chords, beams, sp, fnt, dot_owner):
             h.flag_beams = nbeam if not ch_beams else 0
 
 
-def drop_lone_beams(chords, sp):
+def drop_lone_beams(chords, sp, links):
     """Takes from a chord the beams of another staff."""
     # a long beam reaching a single chord of this staff belongs to another staff (a stem of this staff
     # ending on a beam of the next one, Capella)
@@ -517,6 +539,8 @@ def drop_lone_beams(chords, sp):
     for ch in chords:
         lone = [r for r in ch[0].beam_rects if usage[id(r)] == 1 and r.x1 - r.x0 > 2.5 * sp]
         if lone:
+            for r in lone:
+                links.remove('beam', r, links.ends(ch[0], 'stem')[0])
             rects = [r for r in ch[0].beam_rects if r not in lone]
             nbeam = max(len(rects), ch[0].flag_beams)
             dots = max(h.dots for h in ch)
@@ -525,7 +549,7 @@ def drop_lone_beams(chords, sp):
                 h.beams, h.dur, h.beam_rects = nbeam, dur, rects
 
 
-def two_note_tremolos(chords, beams, sp):
+def two_note_tremolos(chords, beams, sp, links):
     """Two-note tremolos (`Note.tremolo2`)."""
     # a two-note (fingered) tremolo: strokes between the stems of two consecutive chords, touching neither; each
     # note lasts half its printed value (MuseScore writes a 2:1 time modification)
@@ -544,10 +568,13 @@ def two_note_tremolos(chords, beams, sp):
             for ch in (c1, c2):
                 for h in ch:
                     h.dur, h.tuplet = h.dur / 2, (2, 1)
+            for r in strokes:
+                links.add('tremolo', r, a, rule='two notes')
+                links.add('tremolo', r, b, rule='two notes')
             a.tremolo2, b.tremolo2 = ('start', len(strokes)), ('stop', len(strokes))
 
 
-def small_chords(chords, bars, sp, where, log):
+def small_chords(chords, bars, sp, where, log, links):
     """The chords of the measures' time: grace notes go with the chord after them, cue notes are marked."""
     # cue notes: small chords in a measure without any normal-size chord (an instrumental part's cue of another
     # part over its rests): read as notes of their measure (`Note.cue`), in its time
@@ -568,14 +595,15 @@ def small_chords(chords, bars, sp, where, log):
         nxt = min((c for c in chords if c[0].x > x), key=lambda c: c[0].x, default=None)
         if ch[0].stem and nxt and nxt[0].x - x < 6 * sp and not any(x < b < nxt[0].x for b in bars):
             nxt[0].graces.append(ch)
+            links.add('grace', ch[0], nxt[0], (nxt[0].x - x) / sp)
         else:
             for h in ch:
                 log(f"{where}: small notehead (grace/cue note) at x{h.x:.0f} ignored")
     return chords
 
 
-def attach_articulations(gs, chords, sp, fnt, dot_owner):
-    """Gives each articulation to its chord. Returns the fermatas with no chord under them, [(x, name)]."""
+def attach_articulations(gs, chords, sp, fnt, dot_owner, links):
+    """Gives each articulation to its chord. Returns the fermatas with no chord under them, [(x, name, glyph)]."""
     # articulations: glyph horizontally aligned with a chord; breath marks after the preceding chord
     rest_fermatas = []
     for g in gs:
@@ -588,6 +616,7 @@ def attach_articulations(gs, chords, sp, fnt, dot_owner):
             prev = [ch for ch in chords if ch[0].x < g.x]
             if prev:
                 prev[-1][0].artic.append(a)
+                links.add('articulation', g, prev[-1][0], (g.x - prev[-1][0].x) / sp, 'after')
             continue
         if a == 'arpeggio':
             # (a column of wiggle segments, rotated: only their origins count) the chord just right of it, its
@@ -596,14 +625,17 @@ def attach_articulations(gs, chords, sp, fnt, dot_owner):
                    and min(h.y for h in ch) - 1.5 * sp < g.y < max(h.y for h in ch) + 1.5 * sp]
             if nxt:
                 ch = min(nxt, key=lambda ch: ch[0].x)
+                links.add('articulation', g, ch[0], (ch[0].x - g.x) / sp, 'before')
                 if 'arpeggio' not in ch[0].artic:
                     ch[0].artic.append('arpeggio')
             continue
         if a == 'falloff':
             # a wavy line (segments) starting right after a chord: a fall-off glissando from it
             prev = [ch for ch in chords if 2 * sp < g.x - ch[0].x < 5.5 * sp]
-            if prev and 'falloff' not in prev[-1][0].artic:
-                prev[-1][0].artic.append('falloff')
+            if prev:
+                links.add('articulation', g, prev[-1][0], (g.x - prev[-1][0].x) / sp, 'after')
+                if 'falloff' not in prev[-1][0].artic:
+                    prev[-1][0].artic.append('falloff')
             continue
         cand = [ch for ch in chords if abs(ch[0].x + ch[0].w / 2 - gx) < 1.2 * sp]
         if a.startswith('fermata'):
@@ -614,13 +646,15 @@ def attach_articulations(gs, chords, sp, fnt, dot_owner):
                     and sorted(h.steps for h in c) == sorted(h.steps for h in ch)] or cand
         if cand:
             # (one glyph may draw several: "accent staccato")
-            min(cand, key=lambda ch: abs(ch[0].x + ch[0].w / 2 - gx))[0].artic.extend(a.split())
+            h0 = min(cand, key=lambda ch: abs(ch[0].x + ch[0].w / 2 - gx))[0]
+            h0.artic.extend(a.split())
+            links.add('articulation', g, h0, abs(h0.x + h0.w / 2 - gx) / sp)
         elif a.startswith('fermata'):
-            rest_fermatas.append((gx, a))  # over a rest (below, once rests are read), or a barline
+            rest_fermatas.append((gx, a, g))  # over a rest (below, once rests are read), or a barline
     return rest_fermatas
 
 
-def read_rests(gs, sp, hsize, fnt):
+def read_rests(gs, sp, hsize, fnt, links):
     """The staff's rests."""
     # rests
     rests = []
@@ -628,31 +662,38 @@ def read_rests(gs, sp, hsize, fnt):
         if g.c in fnt.RESTS:
             if hsize and g.size < 0.85 * hsize:
                 continue
-            dots = len([d for d in gs if d.c == fnt.DOT and 0 < d.x - g.bbox[2] < 2 * sp and abs(d.y - g.y) < 1.5 * sp])
-            rests.append(Rest(x=g.x, y=g.y, dur=fnt.RESTS[g.c] * (2 - F(1, 2 ** dots)), glyph=g.c,
+            dots = [d for d in gs if d.c == fnt.DOT and 0 < d.x - g.bbox[2] < 2 * sp and abs(d.y - g.y) < 1.5 * sp]
+            rests.append(Rest(x=g.x, y=g.y, dur=fnt.RESTS[g.c] * (2 - F(1, 2 ** len(dots))), glyph=g.c,
                               w=g.bbox[2] - g.bbox[0]))
+            for d in dots:
+                links.add('dot', d, rests[-1], (d.x - g.bbox[2]) / sp)
     return rests
 
 
-def place_fermatas(chords, rests, bars, sp, rest_fermatas):
+def place_fermatas(st, chords, rests, bars, sp, rest_fermatas, links):
     """Fermatas over rests, and over barlines: {barline's x: name}."""
     # a fermata with no note under it: over the rest aligned with it, else over the barline at its x (the
     # measure's end, a pause at a phrase end: MusicXML <barline><fermata>)
     bar_fermatas = {}
-    for gx, a in rest_fermatas:
+    for gx, a, g in rest_fermatas:
         cand = [r for r in rests if abs(r.x + r.w / 2 - gx) < 1.2 * sp]
         if cand:
-            min(cand, key=lambda r: abs(r.x + r.w / 2 - gx)).fermata = a
+            r = min(cand, key=lambda r: abs(r.x + r.w / 2 - gx))
+            r.fermata = a
+            links.add('articulation', g, r, abs(r.x + r.w / 2 - gx) / sp)
             continue
         near_bars = [b for b in bars if abs(b - gx) < sp]
         if near_bars:
-            bar_fermatas[min(near_bars, key=lambda b: abs(b - gx))] = a
+            bar = min(near_bars, key=lambda b: abs(b - gx))
+            bar_fermatas[bar] = a
+            links.add('articulation', g, st, abs(bar - gx) / sp, 'barline')
             continue
         # neither: at the end of a line drawn from the chord before it (a fall-off), that chord's, if no rest or
         # barline stands between them
         prev = [ch for ch in chords if ch[0].x < gx]
         if prev and 'falloff' in prev[-1][0].artic and not any(prev[-1][0].x < x < gx for x in [r.x for r in rests] + list(bars)):
             prev[-1][0].artic.append(a)
+            links.add('articulation', g, prev[-1][0], (gx - prev[-1][0].x) / sp, 'after')
     return bar_fermatas
 
 
@@ -667,28 +708,32 @@ def log_unknown(gs, fnt, where, log):
         log(f"{where}: unknown glyph {c} x{n} not read")
 
 
-def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, align_sp=None):
-    """Clef, signatures, barlines, chords and rests of one staff of one system."""
+def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, links, align_sp=None):
+    """Clef, signatures, barlines, chords and rests of one staff of one system. `links`: the system's `LinkGraph`."""
     bars, barstyles, cl, amb = read_barlines(st, gs, barls, sp, fnt)
     repeats, rdots = repeat_barlines(st, gs, sp, fnt, cl)
+    every = gs
     gs, dotted = dotted_barlines(st, gs, sp, fnt, rdots)
+    for g in every:
+        if id(g) in rdots:
+            links.add('dot', g, st, rule='barline')
     gs, cx1 = read_clefs(st, gs, sp, fnt, where, log, amb)
     heads = read_heads(st, gs, sp, hsize, fnt)
     accs, keychanges, keyset = key_signatures(st, gs, heads, bars, sp, fnt, align_sp, cx1)
     times = time_signatures(st, gs, sp, fnt)
     heads, accs = drop_ambitus(st, heads, accs, bars, keyset, times)
-    attach_accidentals(heads, accs, sp, fnt, where, log, keyset)
-    hstem = head_stems(heads, stems, sp)
-    chords = make_chords(heads, sp, hstem)
-    dot_owner = dot_owners(gs, heads, sp, hsize, fnt)
-    read_rhythm(gs, chords, beams, sp, fnt, dot_owner)
-    drop_lone_beams(chords, sp)
-    two_note_tremolos(chords, beams, sp)
+    attach_accidentals(heads, accs, sp, fnt, where, log, keyset, links)
+    hstem = head_stems(heads, stems, sp, links)
+    chords = make_chords(heads, sp, hstem, links)
+    dot_owner = dot_owners(gs, heads, sp, hsize, fnt, links)
+    read_rhythm(gs, chords, beams, sp, fnt, dot_owner, links)
+    drop_lone_beams(chords, sp, links)
+    two_note_tremolos(chords, beams, sp, links)
     set_beam_types(chords)
-    chords = small_chords(chords, bars, sp, where, log)
-    rest_fermatas = attach_articulations(gs, chords, sp, fnt, dot_owner)
-    rests = read_rests(gs, sp, hsize, fnt)
-    bar_fermatas = place_fermatas(chords, rests, bars, sp, rest_fermatas)
+    chords = small_chords(chords, bars, sp, where, log, links)
+    rest_fermatas = attach_articulations(gs, chords, sp, fnt, dot_owner, links)
+    rests = read_rests(gs, sp, hsize, fnt, links)
+    bar_fermatas = place_fermatas(st, chords, rests, bars, sp, rest_fermatas, links)
     log_unknown(gs, fnt, where, log)
     return StaffRead(staff=st, bars=bars, barstyles=barstyles, bar_fermatas=bar_fermatas, repeats=repeats,
                      dotted=sorted(dotted), chords=chords, rests=rests, times=times, keychanges=keychanges,
@@ -737,6 +782,10 @@ def cross_staff_beams(system, sysdata, sp):
             done |= rects
             for ch in chs:
                 h0 = ch[0]
+                stem = sysdata.links.ends(h0, 'stem')[0]
+                for r_ in h0.all_beams:
+                    if r_ not in h0.beam_rects:  # (taken for another staff's: `drop_lone_beams`)
+                        sysdata.links.add('beam', r_, stem, rule='across staves')
                 old = common.BASE_DUR[h0.kind] / (2 ** h0.beams) * (2 - F(1, 2 ** max(h.dots for h in ch)))
                 n = max(len(h0.all_beams), h0.flag_beams)
                 new = common.BASE_DUR[h0.kind] / (2 ** n) * (2 - F(1, 2 ** max(h.dots for h in ch)))

@@ -12,6 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace  # noqa: F401  (`replace`: a copy with some fields changed)
 from typing import Any, NamedTuple
 
+from .graph import LinkGraph
+
 
 class HLine(NamedTuple):
     """A horizontal line."""
@@ -267,6 +269,7 @@ class SystemRead(list):
         self.groups = list(groups)  # [Group]
         self.voltas = list(voltas)  # [(x0, x1, numbers or None, closed)]: ending brackets
         self.assessment = None  # (`vector.assess_system`)
+        self.links = LinkGraph()  # which symbol belongs to which, as the rules decided it
 
 
 @dataclass(eq=False, slots=True)

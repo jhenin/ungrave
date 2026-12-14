@@ -2,9 +2,11 @@
 
 Usage: python scripts/assess.py in.pdf [...] [-s BACKEND] [-a]
 Prints, per PDF, the total over its systems and the systems that aren't clean (all of them with -a), each
-with its components (rhythm, onsets, warnings by category). Encore has none (its own reader).
+with its components (rhythm, onsets, warnings by category), and what is wrong with the links between symbols
+(`graph.check`: a dot of no note, a half note without its stem...), which the total leaves out. Encore has none (its own reader).
 """
 import argparse
+import collections
 import pathlib
 import sys
 import tempfile
@@ -49,6 +51,11 @@ def main():
                 print(f"  {place}: {r['total']}  rhythm {r['rhythm']}  onsets {r['onsets']}" + (f"  [{w}]" if w else ''))
                 for s_, m_, got, want in r.get('where', []):
                     print(f"      staff {s_} measure {m_} of the system: {got} vs {want}")
+            if r['links']:
+                print(f"  {place}: links (not in the total)")
+                for what, n in sorted(collections.Counter((w, s) for w, s, _ in r['links']).items()):
+                    xs = ' '.join(f'{x:.0f}' for w, s, x in r['links'] if (w, s) == what)
+                    print(f"      staff {what[1]}: {n}x {what[0]}, at x {xs}")
 
 
 if __name__ == '__main__':

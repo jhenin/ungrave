@@ -10,19 +10,19 @@ the accepted range (1st-99th percentile) and how many rivals fall inside it. A t
 the accepted range; rivals inside it can't be told apart by that distance alone (the reader then relies on other
 cues: side, direction, height...).
 
-Read-only: it parses pages as the conversion does, and measures what came out. Kinds:
+Read-only: it parses pages as the conversion does. The links are those the rules noted (`SystemRead.links`); the rivals are
+looked for here. Kinds:
   stem_edge    head <-> its stem: distance of the stem's x from the nearer side of the head (rival: the nearest
                other vertical line covering the head's height)
   stem_beyond  how far the stem runs past the chord's outermost head (no rival)
-  flag_dist    flag origin <-> nearest stem tip (rival: the second-nearest tip)
+  flag_dist    flag origin <-> its stem's tip (rival: the nearest other tip)
   flag_dx      flag origin <-> that stem's x (accepted only; signed)
   flag_dy      flag origin <-> that stem's tip, vertically (accepted only; signed)
   beam_tip     first beam (at the stem's x) <-> stem tip (rival: beams crossing the stem x within 4 sp of its tip
                that were not kept)
   beam_gap     between successive beam levels on one stem
-  dot_gap      dot (not after a rest) <-> right edge of the nearest head on its left at its height, within 4 sp
-               (accepted: that head's chord has dots; else a rival too, e.g. a staccato; rival: the nearest head
-               of another chord)
+  dot_gap      augmentation dot <-> right edge of its head (rival: the nearest head of another chord on its left at its
+               height, within 4 sp; for a dot of no note, e.g. a staccato, the nearest head)
   dot_dy       that dot's height relative to the head (accepted only)
   acc_gap      accidental's right edge <-> its head (rival: the next head to the right at the same height)
   acc_dy       accidental <-> its head, vertically
@@ -39,10 +39,11 @@ import sys
 import pymupdf
 
 from ungrave import detect, profile_for, vector
+from ungrave.model import Note
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-# the reader's current rules, as written in vector.py (`parse_staff`), for reference beside the histograms
+# the reader's current rules, as written in staff.py, for reference beside the histograms
 RULES = {
     'stem_edge': "up stem: x in [head x + 0.6 w, head right + 0.6 pt]; down stem: |x - head x| < 0.6 pt; "
                  "head within the stem's y range +/- 0.6 sp",
@@ -88,6 +89,7 @@ def measure_page(page, pno, fnt):
         if v is not None and math.isfinite(v):
             rows.append((kind, ok, v))
     for sysd in systems:
+        links = sysd.links
         for sd in sysd:
             st = sd.staff
             sp = st.sp
@@ -115,16 +117,16 @@ def measure_page(page, pno, fnt):
                         add('stem_edge', False, min(riv) / sp)
                 outer = min(h.y for h in ch) if d < 0 else max(h.y for h in ch)
                 add('stem_beyond', True, abs(outer - tip) / sp)
-            # flags: distance to the nearest stem tip (rival: the second-nearest), and the offset from it
-            tips = [(ch[0].stem[0], ch[0].stem[1]) for ch in chords if ch[0].stem]
+            # flags: distance to the tip of their stem (rival: the nearest other tip), and the offset from it
+            tips = {(ch[0].stem[0], ch[0].stem[1]) for ch in chords if ch[0].stem}
             for g in gs:
-                if g.c in fnt.FLAGS and tips:
-                    near = sorted(tips, key=lambda t: math.hypot(g.x - t[0], g.y - t[1]))
-                    add('flag_dist', True, math.hypot(g.x - near[0][0], g.y - near[0][1]) / sp)
-                    add('flag_dx', True, (g.x - near[0][0]) / sp)
-                    add('flag_dy', True, (g.y - near[0][1]) / sp)
-                    if len(near) > 1:
-                        add('flag_dist', False, math.hypot(g.x - near[1][0], g.y - near[1][1]) / sp)
+                for stem in links.ends(g, 'flag'):
+                    tip = links.ends(stem, 'stem')[0].stem[:2]
+                    add('flag_dist', True, math.hypot(g.x - tip[0], g.y - tip[1]) / sp)
+                    add('flag_dx', True, (g.x - tip[0]) / sp)
+                    add('flag_dy', True, (g.y - tip[1]) / sp)
+                    if len(tips) > 1:
+                        add('flag_dist', False, min(math.hypot(g.x - x, g.y - y) for x, y in tips if (x, y) != tip) / sp)
             # beams: rivals are the beams crossing the stem's x near its tip (within 4 sp) that it didn't take
             for ch in chords:
                 h0 = ch[0]
@@ -142,54 +144,40 @@ def measure_page(page, pno, fnt):
                         dy = abs(r.ymid_at(min(max(sx, r.x0), r.x1)) - tip)
                         if dy < 4 * sp:
                             add('beam_tip', False, dy / sp)
-            # augmentation dots (not those following a rest): gap to the nearest head on the left at the dot's
-            # height (rival: the nearest head of another chord)
-            rests = sd.rests
+            # augmentation dots (not a rest's): gap to their head (rival: the nearest head of another chord)
             for g in gs:
-                if g.c != fnt.DOT or any(0 < g.x - r.x < 3 * sp and abs(g.y - r.y) < 1.5 * sp for r in rests):
+                own = links.ends(g, 'dot')
+                if g.c != fnt.DOT or any(not isinstance(o, Note) for o in own):
                     continue
-                left = sorted((h for h in heads if h.x + 0.5 * h.w < g.x < h.x + h.w + 4 * sp
-                               and abs(g.y - h.y) < 1.0 * sp), key=lambda h: g.x - (h.x + h.w))
-                if not left:
-                    continue
-                h = left[0]
-                ok = any(n.dots for n in h.chord)
-                add('dot_gap', ok, (g.x - (h.x + h.w)) / sp)
-                if ok:
+                for h in own:
+                    add('dot_gap', True, (g.x - (h.x + h.w)) / sp)
                     add('dot_dy', True, (g.y - h.y) / sp)
-                    other = [o for o in left[1:] if o not in h.chord]
-                    if other:
-                        add('dot_gap', False, (g.x - (other[0].x + other[0].w)) / sp)
-            # accidentals (the glyph at the head's accidental x, nearest in height: chords stack them)
-            accg = [g for g in gs if g.c in fnt.ACCID]
+                riv = [g.x - (h.x + h.w) for h in heads if h.x + 0.5 * h.w < g.x < h.x + h.w + 4 * sp
+                       and abs(g.y - h.y) < 1.0 * sp and not any(h in o.chord for o in own)]
+                if riv:
+                    add('dot_gap', False, min(riv) / sp)
+            # accidentals before their note (not over it: musica ficta)
             for h in heads:
-                ax = h.acc_x
-                if h.acc is None or ax is None or h.ficta:
-                    continue
-                g = min((g for g in accg if abs(g.x - ax) < 0.01), key=lambda g: abs(g.y - h.y), default=None)
-                if g is None:
-                    continue
-                add('acc_gap', True, (h.x - g.bbox[2]) / sp)
-                add('acc_dy', True, (g.y - h.y) / sp)
-                riv = [o.x - g.bbox[2] for o in heads if o is not h and o.x > h.x + 0.5 and abs(o.y - g.y) < 0.3 * sp]
-                if riv:
-                    add('acc_gap', False, min(riv) / sp)
-            # articulations attached to a chord (its `artic` has the glyph's meaning): distance to that chord's
-            # centre; rival: the nearest chord at another x (chords at one x are voices: not told apart by x)
+                for link in links.of(h, 'accidental'):
+                    g = link.a
+                    if link.rule == 'ficta':
+                        continue
+                    add('acc_gap', True, (h.x - g.bbox[2]) / sp)
+                    add('acc_dy', True, (g.y - h.y) / sp)
+                    riv = [o.x - g.bbox[2] for o in heads if o is not h and o.x > h.x + 0.5 and abs(o.y - g.y) < 0.3 * sp]
+                    if riv:
+                        add('acc_gap', False, min(riv) / sp)
+            # articulations over or under a chord: distance to its centre; rival: the nearest chord at another x
+            # (chords at one x are voices: not told apart by x)
             for g in gs:
-                a = fnt.ARTIC.get(g.c)
-                if a is None or a == 'breath' or g.c in fnt.NOTEHEADS or g.c == fnt.DOT:
-                    continue
-                gx = (g.bbox[0] + g.bbox[2]) / 2
-                byd = sorted(chords, key=lambda ch: abs(gx - (ch[0].x + ch[0].w / 2)))
-                own = next((ch for ch in byd if a in ch[0].artic), None)
-                if own is None:
-                    continue
-                oc = own[0].x + own[0].w / 2
-                add('artic_dx', True, abs(gx - oc) / sp)
-                riv = [abs(gx - (ch[0].x + ch[0].w / 2)) for ch in byd if abs(ch[0].x - own[0].x) > 0.5 * sp]
-                if riv:
-                    add('artic_dx', False, min(riv) / sp)
+                for link in links.of(g, 'articulation'):
+                    if link.rule or not isinstance(link.b, Note):
+                        continue
+                    add('artic_dx', True, link.distance)
+                    gx = (g.bbox[0] + g.bbox[2]) / 2
+                    riv = [abs(gx - (ch[0].x + ch[0].w / 2)) for ch in chords if abs(ch[0].x - link.b.x) > 0.5 * sp]
+                    if riv:
+                        add('artic_dx', False, min(riv) / sp)
     return rows
 
 

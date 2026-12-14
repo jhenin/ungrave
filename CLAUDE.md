@@ -16,6 +16,14 @@ project. One backend per source program: `encore`, `musescore`, `finale`,
 - `src/ungrave/common.py`: program-independent parts: `build` (measure
   assembly from `StaffRead`s), beam types, tuplets, lyric DP, hairpins, `fix_ties`. Tolerances there are Encore's; functions taking
   `u` scale them (u = staff space/4).
+- `src/ungrave/graph.py`: `LinkGraph`, one per system (`SystemRead.links`): which symbol belongs to which (stem, beam, flag,
+  dot, accidental, articulation, tremolo, grace, tie, slur; kinds in its docstring), each `Link` noted by the rule of
+  `staff.py`/`links.py` that decided it, with the distance in staff spaces and the rule's case; a rule that takes a decision
+  back removes the link. The objects hold the data, the graph only refers to them (`of`, `ends`: from either end).
+  `graph.check`: what is wrong with the links, without a reference (a dot, flag or articulation of nothing, a half or black
+  note without its stem, a dot of two notes, two accidentals on a note, a flag and a beam on one stem). In the
+  self-assessment as `'links'`, apart from its total; shown by `scripts/assess.py`. Every place looked at when it was written
+  was a real misreading the total didn't see (a new rule should note its links: an unnoted one shows up here).
 - `src/ungrave/score.py` (`make_score`): the `Measure`s of each staff -> the `Score` to write (`model.py`: `ScorePart`,
   `ScoreMeasure`, `Event`, `Mark`, `Span`), everything in time and nothing of PDF or XML: upbeats and split measures
   (`short_measures`), spelling, the voices on one timeline, slurs (`Slurs`), hairpins and dashed lines (`Lines`), endings.
@@ -200,14 +208,15 @@ project. One backend per source program: `encore`, `musescore`, `finale`,
   verticals at the staves; not footers, page numbers, measure numbers, images or a printer's crop and registration
   marks (they had made zero side margins).
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
-- `scripts/inspect_staff.py`: dumps chords (with voices), rests, leftover glyphs and beams for one staff
+- `scripts/inspect_staff.py`: dumps chords (with voices, and what each note is linked to), rests, leftover glyphs and beams for one staff
   (any backend).
 - `scripts/regress.py`: the output of every test PDF against a saved baseline (below, Tests).
 - `scripts/timings.py`: seconds per stage of a conversion (see Speed, below).
 - `scripts/assess.py`: the self-assessment of each system of a conversion (below), with the places it objects to.
 - `scripts/offsets.py`: how far apart linked elements are (head-stem, flag, beam, dot, accidental, articulation), for
   the links `parse_page` made and for the nearest rival, per backend over the reference PDFs (histograms in sp,
-  `--csv`): where a threshold has room. Read-only (a second `read_page`: compare its objects by geometry).
+  `--csv`): where a threshold has room. The links are the graph's; the rivals are looked for (beams in a second
+  `read_page`: compare its objects by geometry).
 - `scripts/glyphs.py`: = `ungrave-glyphs`, see `glyphs.py` above (`--sheet`, `--write`, `--wizard`, `--diagnose`).
 - `scripts/profile_dump.py`: the profile each PDF is read with, as behaviour (tables, `decode` of every
   character used, spans `text_filter` drops, hooks by name): diff two dumps to check a refactoring of profiles.

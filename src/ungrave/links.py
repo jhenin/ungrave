@@ -34,6 +34,7 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
     off the end of the system starts a tie/slur continued on the next one; an arc starting before the
     first note ends one from the previous system. `slur_tips_`: an arc whose tips are placed like a slur's
     is a slur even between equal pitches (MuseScore, see `slur_tips`)."""
+    links = sysdata.links
     for a in arcs:
         ym = (a.ya + a.yb) / 2
         st = min(system, key=lambda s: s.dist(ym))
@@ -113,6 +114,7 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
             hR = min(R, key=lambda h: abs(h.y - a.yb))
             hR.slur_stop += 1
             hR.pending_cont = hR.pending_cont + 1
+            links.add('open', a, hR, abs(hR.y - a.yb) / sp, 'stop')
             continue
         if ends_after:
             hL = min(L, key=lambda h: abs(h.y - a.ya))
@@ -120,11 +122,13 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
             if not nxt and not (slur_tips_ and slur_tips(a, hL, sp)):
                 # last chord: tie or slur into the next system; decided later (see resolve_open_arcs)
                 hL.open_arcs = hL.open_arcs + 1
+                links.add('open', a, hL, abs(hL.y - a.ya) / sp, 'start')
                 continue
             # an arc starting before the last note and running off the system: slur, ended by the
             # continuation arc on the next system (or, without one, on the last chord it reaches: Encore ends a
             # slur a little past its last note; see resolve_open_arcs)
             hL.slur_start += 1
+            links.add('slur', a, hL, abs(hL.y - a.ya) / sp, 'start')
             last = max((ch for ch in ordered if vo(ch) == vo(L)), key=cx)
             if cx(last) > cx(L) + 0.5:
                 hL.runs_off = hL.runs_off + [min(last, key=lambda h: abs(h.y - a.yb))]
@@ -152,6 +156,8 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
                             and not (slur_tips_ and slur_tips(a, x, sp)):
                         x.tie_start = True
                         y.tie_stop = True
+                        links.add('tie', a, x, abs(x.y - a.ya) / sp, 'start')
+                        links.add('tie', a, y, abs(y.y - a.yb) / sp, 'stop')
                         tied = True
                         break
                 if tied:
@@ -163,10 +169,13 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
             # tied to: it continues into the next system (Sibelius ends such ties well before the end)
             h = min(L, key=lambda h: abs(h.y - a.ya))
             h.open_arcs = h.open_arcs + 1
+            links.add('open', a, h, abs(h.y - a.ya) / sp, 'start')
             continue
         hl_, hr_ = min(L, key=lambda h: abs(h.y - a.ya)), min(R, key=lambda h: abs(h.y - a.yb))
         hl_.slur_start += 1
         hr_.slur_stop += 1
+        links.add('slur', a, hl_, abs(hl_.y - a.ya) / sp, 'start')
+        links.add('slur', a, hr_, abs(hr_.y - a.yb) / sp, 'stop')
         # both ends known: the slur is paired by its arc, not by order (a slur inside another one)
         # (a number of its own in the process: an id() would be reused by a later page's arcs)
         key = next(ARC_KEYS)

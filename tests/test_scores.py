@@ -92,6 +92,7 @@ class Base:
         if res is None:
             self.skipTest("no self-assessment for this backend")
         self.assertEqual([p for p, r in res if 'error' in r], [])
+        self.assertTrue(all('links' in r for _, r in res))
         if self.MAX_ASSESSMENT is not None:
             self.assertLessEqual(sum(r['total'] for _, r in res), self.MAX_ASSESSMENT,
                                  "\n".join(f"{p}: {r}" for p, r in res if r['total']))
