@@ -278,7 +278,7 @@ def assess_system(sysdata, msgs, meter=None, tol=1.0):
             ev = sorted((it for it in items if a - 1 <= it[1] < b - 1), key=lambda it: it[1])
             if not ev or (len(ev) == 1 and ev[0][0] == 'r'):
                 continue
-            moved = {id(o) for _, _, o in (common.lone_voice_run(ev, meters[mi]) if meters[mi] else [])}
+            moved = {id(o) for _, _, o in (common.lone_voice_run(ev, meters[mi], st.sp) if meters[mi] else [])}
             tot = collections.Counter()
             on = []
             for k, x, o in ev:

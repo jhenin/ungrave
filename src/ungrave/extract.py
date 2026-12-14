@@ -15,6 +15,9 @@ DYNAMIC_WORD = re.compile(r'^(?:p{1,4}|f{1,4}|mp|mf|sf|sfz|sffz|sfp|fp|fz|rf|rfz
 # A fill whose RGB components are all under this is black: printers and publishers write black as 0.004 grey (PrimoPDF) or
 # (0.011, 0.015, 0.022); marks written on a page by hand were 0.29.
 NEAR_BLACK = 0.1
+# A line thinner than this (points) is one of a bundle drawing a thicker one, a device pixel apart (PostScript drivers: 0.06 to 0.12
+# pt): it is the printer's, whatever the size of the staves, whose own lines are 0.25 pt and more.
+HAIRLINE = 0.2
 
 
 class Arc:
@@ -362,7 +365,7 @@ def read_shapes(page, P):
                         P.hlines.append((min(a.x, b.x), max(a.x, b.x), a.y, d["width"] or 0))
                     elif abs(a.x - b.x) < 0.01 and abs(a.y - b.y) > 0.01:
                         P.vlines.append((a.x, min(a.y, b.y), max(a.y, b.y), d["width"] or 0))
-                    elif (d["width"] or 0) < 0.1:
+                    elif (d["width"] or 0) < HAIRLINE:
                         a, b = sorted((a, b), key=lambda q: q.x)
                         slant.append((a.x, a.y, b.x, b.y, d["width"] or 0))
                 elif it[0] in ('re', 'qu'):
@@ -589,12 +592,9 @@ def merge_beam_pieces(beams):
 def hairline_beams(hl, slant):
     """(beams, hl): beams drawn as bundles of parallel hairlines (horizontal ones in `hl`, slanted ones in
     `slant`: (x0, y0, x1, y1, width)), at least 1 pt thick, as polygons; the other horizontal lines."""
-    segs = [(x0, y, x1, y, w) for x0, x1, y, w in hl if w < 0.1] + slant
-    groups = collections.defaultdict(list)
-    for s_ in segs:
-        groups[(round(s_[0], 1), round(s_[2], 1), round(s_[3] - s_[1], 1))].append(s_)
+    segs = [(x0, y, x1, y, w) for x0, x1, y, w in hl if w < HAIRLINE] + slant
     beams, used = [], set()
-    for ss in groups.values():
+    for ss in by_extent(segs, lambda s: s[0], lambda s: s[2], lambda s: s[3] - s[1]):
         ss.sort(key=lambda s_: s_[1])
         run = [ss[0]]
         for s_ in ss[1:] + [None]:
@@ -609,7 +609,7 @@ def hairline_beams(hl, slant):
                                                max(p[1] for p in pts)), pts))
                 used.update(id(r) for r in run)
             run = [s_]
-    return beams, [l for l in hl if l[3] >= 0.1] + \
+    return beams, [l for l in hl if l[3] >= HAIRLINE] + \
         [(s_[0], s_[2], s_[1], s_[4]) for s_ in segs if s_[1] == s_[3] and id(s_) not in used]
 
 
@@ -673,16 +673,30 @@ def merge_collinear(lines):
     return out
 
 
+def by_extent(items, *keys):
+    """Items grouped by `keys` (functions giving a coordinate), equal to within 0.1 pt (values rounded would set equal ones apart
+    where they fall on either side of a limit)."""
+    groups = [list(items)]
+    for key in keys:
+        out = []
+        for g in groups:
+            first = None
+            for it in sorted(g, key=key):
+                if first is None or key(it) - first > 0.1:
+                    out.append([])
+                    first = key(it)
+                out[-1].append(it)
+        groups = out
+    return [g for g in groups if g]
+
+
 def merge_hairlines(lines):
     """Lines (a0, a1, c, width) with bundles of hairlines merged: a PostScript driver (Finale 2002 through
     PScript5 and Distiller) draws each thick line as parallel hairlines one device pixel apart (0.06 pt),
     possibly split over several paths. A bundle (same extent, each line touching the next) becomes one
     line at its centre, as wide as the bundle."""
-    by_ext = collections.defaultdict(list)
-    out = []
-    for l in lines:
-        (by_ext[(round(l[0], 1), round(l[1], 1))] if l[3] < 0.1 else out).append(l)
-    for ext, ls in by_ext.items():
+    out = [l for l in lines if l[3] >= HAIRLINE]
+    for ls in by_extent([l for l in lines if l[3] < HAIRLINE], lambda l: l[0], lambda l: l[1]):
         ls.sort(key=lambda l: l[2])
         run = [ls[0]]
         for l in ls[1:] + [None]:
@@ -750,15 +764,13 @@ def music_font(glyphs, fnt):
 def merge_slants(slants):
     """Slanted strokes (x0, y0, x1, y1) with the bundles of hairlines joined: a PostScript driver draws a thick line as
     parallel ones a device pixel apart (see `merge_hairlines`; a hairpin was read four times). Strokes of one extent less
-    than 0.15 pt apart are one, at their middle."""
-    out, runs = [], collections.defaultdict(list)
-    for s in slants:
-        runs[round(s[0], 1), round(s[2], 1), round(s[3] - s[1], 1)].append(s)
-    for ss in runs.values():
+    than 0.3 pt apart are one, at their middle."""
+    out = []
+    for ss in by_extent(slants, lambda s: s[0], lambda s: s[2], lambda s: s[3] - s[1]):
         ss.sort(key=lambda s: s[1])
         run = [ss[0]]
         for s in ss[1:] + [None]:
-            if s is not None and s[1] - run[-1][1] < 0.15:
+            if s is not None and s[1] - run[-1][1] < 0.3:
                 run.append(s)
                 continue
             out.append(tuple(sum(c) / len(run) for c in zip(*run)) if len(run) > 1 else run[0])

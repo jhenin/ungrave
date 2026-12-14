@@ -2,9 +2,10 @@
 """Is a score read the same whatever the size of its pages? Converts the test PDFs enlarged or reduced, several at once, and
 compares what the MusicXML says (`same_score.py`) with the one at their own size:
 
-    .venv/bin/python scripts/rescale.py [NAME] [--by 0.5 0.7 1.5 2.5] [-v]
+    .venv/bin/python scripts/rescale.py [NAME] [--by 0.5 0.7 1.5 2.5] [--as-is] [-v]
 
-NAME: only the PDFs whose name contains it. The page's layout isn't compared. -v: the first differences. The files are in
+NAME: only the PDFs whose name contains it. The page's layout isn't compared. -v: the first differences.
+--as-is: without bringing unusual sizes to the usual one (`vector.lay_out_score`), to find the distances in points that decide. The files are in
 `tests/regress/sizes/` (gitignored). The exit status is 1 when a score differs."""
 import argparse
 import collections
@@ -51,8 +52,11 @@ def convert(pdf, size, out):
             signal.alarm(0)
 
 
-def compare(pdf, name, sizes):
+def compare(pdf, name, sizes, as_is=False):
     """{size: [difference] with the score at its own size} of a PDF."""
+    if as_is:
+        from ungrave import vector
+        vector.NORMAL_SIZES = 0, float('inf')
     OUT.mkdir(parents=True, exist_ok=True)
     files = {s: OUT / f"{name}@{s:g}.musicxml" for s in (1, *sizes)}
     errors = {s: convert(pdf, s, f) for s, f in files.items()}
@@ -65,12 +69,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('name', nargs='?', default='')
     ap.add_argument('--by', type=float, nargs='+', default=SIZES)
+    ap.add_argument('--as-is', action='store_true')
     ap.add_argument('-v', action='store_true')
     a = ap.parse_args()
     pdfs = {n: p for n, p in regress.pdfs().items() if a.name.lower() in n.lower()}
     changed = collections.Counter()
     with concurrent.futures.ProcessPoolExecutor() as ex:
-        for n, job in {n: ex.submit(compare, p, n, a.by) for n, p in pdfs.items()}.items():
+        for n, job in {n: ex.submit(compare, p, n, a.by, a.as_is) for n, p in pdfs.items()}.items():
             for s, d in job.result().items():
                 if d:
                     changed[s] += 1

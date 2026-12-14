@@ -396,6 +396,23 @@ class TestSizes(unittest.TestCase):
                     for a, b in zip(places[1], places[size]):
                         self.assertAlmostEqual(a, b, delta=0.1)
 
+    def test_distances_in_staff_spaces(self):
+        # ... and without being brought to the usual size: the distances that decide are in staff spaces
+        import pymupdf
+        from unittest import mock
+        from ungrave import convert, vector
+        from ungrave.extract import resize
+        from same_score import differences
+        with mock.patch.object(vector, "NORMAL_SIZES", (0, float("inf"))):
+            for name in ("Victoria", "1.DixitDominus-RV595", "Brahms-Neue_Liebeslieder-15"):
+                with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                    d = pathlib.Path(d)
+                    for size in (1, 0.8, 1.25):
+                        resize(pymupdf.open(HERE / f"{name}.pdf"), size).save(d / "in.pdf")
+                        convert(str(d / "in.pdf"), str(d / f"{size}.musicxml"))
+                        self.assertEqual([x for x in differences(d / "1.musicxml", d / f"{size}.musicxml")
+                                          if not x[2:].startswith("header: defaults")], [])
+
 
 class TestUnreadable(unittest.TestCase):
     """Scores whose music can't be read end in UnsupportedPDF or warnings, not a crash."""

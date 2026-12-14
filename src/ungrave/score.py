@@ -179,6 +179,8 @@ def spell(parts, pi, mn, tied):
 # reference scores have them (dynamics are centred under their note, texts start at it). Further for marks that aren't of a note
 # (rehearsal and tempo marks), and after the measure's last note, where there is no other
 DYNAMIC_REACH, TEXT_REACH, MARK_REACH = 1, 1.25, 2
+# how far apart, in staff spaces, notes of two voices sounding together may stand: displaced heads up to 1.8, the next notes from 2.3
+VOICE_REACH = 2
 
 
 class Slurs:
@@ -304,11 +306,11 @@ def figure_times(figs, dur):
     return [(F(e - b, grid) * dur, f) for b, e, (_, f) in zip(steps, ends, figs)]
 
 
-def other_voice_onset(x, total, vev, main_t, placed):
+def other_voice_onset(x, total, vev, main_t, placed, sp):
     """The onset, not before `total`, of an event at x of a voice placed on the main voice's timeline: it may start after
     the measure's start or pause (Finale layers: hidden rests). That of the main voice's event at the same x, if any.
     `vev`: the voice's events; `main_t`, `placed`: [(x, onset)] of the main voice's events, of every voice's so far."""
-    near = [p for p in main_t if abs(p[0] - x) < 8] or [p for p in placed if abs(p[0] - x) < 2]
+    near = [p for p in main_t if abs(p[0] - x) < VOICE_REACH * sp] or [p for p in placed if abs(p[0] - x) < 0.5 * sp]
     if not near:
         return total
     # (a note shifted by a head width for a unison/second may stand at the main voice's next event: keep the voice's own
@@ -420,7 +422,7 @@ class StaffWriter:
             events = out.voices[v] = []
             for kind, x, obj in vev:
                 if v != main and not only_rest and not (kind == 'r' and obj.invisible):
-                    total = other_voice_onset(x, total, vev, main_t, placed)
+                    total = other_voice_onset(x, total, vev, main_t, placed, m.sp)
                 if v == main:
                     if kind == 'c' and obj[0].clef and obj[0].clef != self.clef and not obj[0].home:
                         # a clef change inside the measure, before the first note it applies to

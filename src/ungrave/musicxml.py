@@ -8,6 +8,8 @@ from xml.etree import ElementTree as ET
 
 from .common import PERCUSSION
 
+# characters no XML file may hold: the codes of a font whose characters were renumbered, read as a text
+NOT_XML = re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]')
 DOCTYPE = ('<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 '
            'Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n')
 # clef -> sign, line, octave change
@@ -538,7 +540,7 @@ def score_xml(score, info, page=None):
     part_list(root, score, writers)
     root.extend(parts)
     ET.indent(root)
-    return DOCTYPE + ET.tostring(root, encoding='unicode') + '\n'
+    return DOCTYPE + NOT_XML.sub('', ET.tostring(root, encoding='unicode')) + '\n'
 
 
 def save(dst, xml):

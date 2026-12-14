@@ -27,6 +27,9 @@ PERCUSSION = ('percussion', 'percussion1')
 
 
 BAR_REACH = 3  # staff spaces left of a barline where a dynamic or a text is already the next measure's
+# Staff spaces left of a barline where a hairpin's or a dashed line's end is at the barline itself: those ending the measure
+# before it stop 0.3 sp or more from it (MuseScore; most 1.1).
+LINE_EDGE = 0.2
 
 
 def note_name(clef, steps):
@@ -182,12 +185,13 @@ def build(systems_all, log, nparts=4):
             time = times[pi]
             # a dashed line ending after a barline but before the measure's first note ends the measure
             # before it (MuseScore draws it up to the next note)
+            edge = LINE_EDGE * st.sp
             for k, hp in enumerate(sd.hairpins):
                 if hp[0] != 'dashes':
                     continue
-                mi = next((i for i, (a, b) in enumerate(zip(starts, ends)) if a - 1 <= hp[2] < b - 1), None)
-                if mi and not any(starts[mi] - 1 <= it[1] <= hp[2] for it in items):
-                    sd.hairpins[k] = (hp[0], hp[1], ends[mi - 1] - 1.5) + tuple(hp[3:])
+                mi = next((i for i, (a, b) in enumerate(zip(starts, ends)) if a - edge <= hp[2] < b - edge), None)
+                if mi and not any(starts[mi] - edge <= it[1] <= hp[2] for it in items):
+                    sd.hairpins[k] = (hp[0], hp[1], ends[mi - 1] - 0.35 * st.sp) + tuple(hp[3:])
             jumps = [(j, *at) for j in sysdata.jumps for at in place(j, starts, ends, st.sp)]
             for mi, (a, b) in enumerate(zip(starts, ends)):
                 ts = [t for t in sd.times if a - 2 <= t[0] < b]
@@ -219,7 +223,7 @@ def build(systems_all, log, nparts=4):
                 # within a staff space (MuseScore's "cresc." line): the last measure's)
                 last = mi == len(starts) - 1
                 hpp = [(x_, id(hp), k_) for hp in sd.hairpins for k_, x_ in enumerate(hp[1:3])
-                       if a - 1 <= x_ < (b + max(1, st.sp) if last else b - 1)]
+                       if a - edge <= x_ < (b + st.sp if last else b - edge)]
                 # (a dashed line continued from the previous system: see `score.Lines`)
                 hpc = {id(hp) for hp in sd.hairpins if len(hp) > 5 and hp[5]}
                 hpk = {id(hp): (hp[0], hp[3] if len(hp) > 3 else None, hp[4] if len(hp) > 4 else None)
@@ -447,8 +451,8 @@ def voice_of(kind, obj):
     return obj.voice if kind == 'r' else obj[0].voice
 
 
-def lone_voice_run(ev, mlen):
-    """The voice-2 chords of a measure's events `ev` (lasting `mlen` quarters) that are voice 1 (see
+def lone_voice_run(ev, mlen, sp):
+    """The voice-2 chords of a measure's events `ev` (lasting `mlen` quarters, its staff space `sp`) that are voice 1 (see
     `single_voice_runs`), or []. Changes nothing."""
     if len({voice_of(k, o) for k, _, o in ev}) != 2:
         return []
@@ -458,11 +462,11 @@ def lone_voice_run(ev, mlen):
     v1 = [e for e in ev if voice_of(e[0], e[2]) == 1]
     v2 = [e for e in ev if voice_of(e[0], e[2]) == 2]
     short = mlen - sum(dur(k, o) for k, _, o in v1)
-    together = [x for _, x, _ in v1 if any(abs(x - x2) < 3 for _, x2, _ in v2)]
+    together = [x for _, x, _ in v1 if any(abs(x - x2) < 0.75 * sp for _, x2, _ in v2)]
     if short <= 0 or not together:
         return []
-    lead = [e for e in v2 if e[1] < min(together) - 3]
-    trail = [e for e in v2 if e[1] > max(together) + 3]
+    lead = [e for e in v2 if e[1] < min(together) - 0.75 * sp]
+    trail = [e for e in v2 if e[1] > max(together) + 0.75 * sp]
     for run, nb in ((lead, v2[len(lead)] if len(lead) < len(v2) else None),
                     (trail, v2[-len(trail) - 1] if 0 < len(trail) < len(v2) else None)):
         if not run or any(k != 'c' for k, _, _ in run):
@@ -483,7 +487,7 @@ def single_voice_runs(parts):
     and are not just voice 2's note values continuing (`lone_voice_run`)."""
     for ms_ in parts:
         for m in ms_:
-            for _, _, o in lone_voice_run(m.events, F(m.meter[0] * 4, m.meter[1])):
+            for _, _, o in lone_voice_run(m.events, F(m.meter[0] * 4, m.meter[1]), m.sp):
                 for h in o:
                     h.voice = 1
 

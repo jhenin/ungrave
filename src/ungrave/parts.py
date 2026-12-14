@@ -234,7 +234,7 @@ def square_brackets(L, system):
     squares = []
     hooks_ = [(a, b, y) for a, b, y, w in hl if b - a < 1.5 * sp]
     for x, y0, y1, w in vl:
-        if w <= stem_w + 0.05 and system[0].x0 - 4 * sp < x < system[0].x0 - 0.5 and all(
+        if w <= 1.25 * stem_w and system[0].x0 - 4 * sp < x < system[0].x0 - 0.5 and all(
                 any(abs(y - ye) < 0.5 and abs(a - x) < 0.5 and b > x for a, b, y in hooks_) for ye in (y0, y1)):
             cover = [i for i, s_ in enumerate(system) if s_.top >= y0 - sp and s_.yb <= y1 + sp]
             if cover:

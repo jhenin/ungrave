@@ -278,7 +278,7 @@ def drop_ambitus(st, gs, heads, accs, bars, keyset, times, stems, fnt):
     """The noteheads and accidentals that are music."""
     # a range indication (ambitus) after the clef and key, before the opening time signature (MuseScore): one or two
     # heads without stems, one above the other or touching. Other notes there are music, the signature standing in mid-measure
-    t0 = min((t[0] for t in times if not any(st.x0 + 0.5 < b < t[0] for b in bars)), default=None)
+    t0 = min((t[0] for t in times if not any(st.x0 + 0.5 * st.sp < b < t[0] for b in bars)), default=None)
     before = [h for h in heads if t0 is not None and h.x < t0]
     if 0 < len(before) <= 2 and max(h.x for h in before) - min(h.x for h in before) < 1.5 * before[0].w \
             and not any(g.c in fnt.RESTS and g.x < t0 for g in gs) \
@@ -343,10 +343,10 @@ def head_stems(heads, stems, sp, links):
     for h in heads:
         if h.kind in ('whole', 'breve'):
             continue  # (never a stem: the one at its side is another voice's, a quarter overlapping it)
-        cands = []
+        cands, u = [], sp / 4  # (costs: the distances in quarters of a staff space)
 
         def right_edge(x, h=h):
-            return h.x + 0.6 * h.w <= x <= h.x + h.w + 0.6
+            return h.x + 0.6 * h.w <= x <= h.x + h.w + 0.15 * sp
         for v in stems:
             x, y0, y1, w = v
             # (an x head's stem starts at its corner, not at its middle)
@@ -355,13 +355,13 @@ def head_stems(heads, stems, sp, links):
                 # (the right edge: glyph boxes may include side bearing (Opus), so the stem may be up to
                 # 40% of the width inside it)
                 if right_edge(x) and y0 < h.y - sp:                    # stem up, on the right of the head
-                    cands.append((min(abs(x - (h.x + h.w)), 0.59), v, -1, 'up'))
-                elif abs(x - h.x) < 0.6 and y1 > h.y + sp:            # stem down, on the left
-                    cands.append((abs(x - h.x), v, 1, 'down'))
-                elif abs(x - h.x) < 0.6 and y0 < h.y - sp:            # head on the right of an up stem (second)
-                    cands.append((0.5 + abs(x - h.x), v, -1, 'second, up'))
+                    cands.append((min(abs(x - (h.x + h.w)) / u, 0.59), v, -1, 'up'))
+                elif abs(x - h.x) < 0.15 * sp and y1 > h.y + sp:            # stem down, on the left
+                    cands.append((abs(x - h.x) / u, v, 1, 'down'))
+                elif abs(x - h.x) < 0.15 * sp and y0 < h.y - sp:            # head on the right of an up stem (second)
+                    cands.append((0.5 + abs(x - h.x) / u, v, -1, 'second, up'))
                 elif right_edge(x) and y1 > h.y + sp:                  # head on the left of a down stem (second)
-                    cands.append((0.5 + min(abs(x - (h.x + h.w)), 0.59), v, 1, 'second, down'))
+                    cands.append((0.5 + min(abs(x - (h.x + h.w)) / u, 0.59), v, 1, 'second, down'))
                 elif h.shape and abs(x - (h.x + h.w / 2)) < 0.15 * h.w and max(h.y - y0, y1 - h.y) > 2 * sp \
                         and min(abs(h.y - y0), abs(h.y - y1)) < sp:     # at the middle of a triangle (Maestro)
                     cands.append((0.5, v, -1 if h.y - y0 > y1 - h.y else 1, 'middle'))
@@ -574,9 +574,9 @@ def read_rhythm(gs, chords, beams, sp, fnt, dot_owner, links):
             # Flags stacked on one stem add up: Finale draws a 16th as the 8th flag and an extension flag, a
             # 32nd with two extensions (each piece is `flag` 1 in its tables).
             toward = 1 if hy > ye else -1
-            on_stem = [g for g in gs if g.c in fnt.FLAGS and ((abs(g.x - sx) < 1 and (
+            on_stem = [g for g in gs if g.c in fnt.FLAGS and ((abs(g.x - sx) < 0.3 * sp and (
                 abs(g.y - ye) < 1.5 * sp or 0 < (g.y - ye) * toward < abs(hy - ye) - 0.75 * sp))
-                or (fnt.FLAG_AT_HEAD and any(abs(g.x - h.x) < 1 and abs(g.y - h.y) < 0.3 * sp for h in ch)))]
+                or (fnt.FLAG_AT_HEAD and any(abs(g.x - h.x) < 0.3 * sp and abs(g.y - h.y) < 0.3 * sp for h in ch)))]
             for g in on_stem:
                 links.add('flag', g, stem, abs(g.y - ye) / sp)
             flags = {(g.c, round(g.y, 1)): fnt.FLAGS[g.c] for g in on_stem}
@@ -744,7 +744,7 @@ def read_rests(gs, sp, hsize, fnt, links):
         if g.c in fnt.RESTS:
             if hsize and g.size < 0.85 * hsize:
                 continue
-            dots = [d for d in gs if d.c == fnt.DOT and 0 < d.x - g.bbox[2] < 2 * sp and abs(d.y - g.y) < 1.5 * sp]
+            dots = [d for d in gs if d.c == fnt.DOT and 0 < d.x - g.bbox[2] < 2 * sp and abs(d.y - g.y) < sp]
             rests.append(Rest(x=g.x, y=g.y, dur=fnt.RESTS[g.c] * (2 - F(1, 2 ** len(dots))), glyph=g.c,
                               w=g.bbox[2] - g.bbox[0]))
             for d in dots:

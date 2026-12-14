@@ -74,13 +74,14 @@ def find_staves(hl, vl=()):
     """Staves = 5 equally spaced horizontal lines with the same extent. MuseScore draws staff lines
     in one segment per measure; collinear touching segments are merged first. With the page's vertical
     lines `vl`, also one-line staves (percussion, `one_line_staves`)."""
-    rows = collections.defaultdict(list)
+    pieces = []
     for x0, x1, y, w in hl:
-        if x1 - x0 < 5:
+        if x1 - x0 < 8:
             continue  # not a staff line piece (e.g. the end of a bracket touching the top line)
-        rows[round(y, 1)].append((x0, x1, y, w))
+        pieces.append((x0, x1, y, w))
     lines = []
-    for segs in rows.values():
+    # (rows: not heights rounded, which put the pieces of one line on either side of a limit)
+    for segs in rows_of(pieces, 0.05):
         # (a short piece of another width than the row's longest line is not part of it: Encore's bracket hook, a
         # 6 pt hairline touching the start of a staff's top line, had made it longer than the other four)
         w0 = max(segs, key=lambda s_: s_[1] - s_[0])[3]
@@ -125,6 +126,17 @@ def find_staves(hl, vl=()):
         staves += one_line_staves([l for i, l in enumerate(lines) if i not in used], staves, vl)
     staves.sort(key=lambda s: s.yb)
     return staves
+
+
+def rows_of(pieces, tol):
+    """The horizontal pieces (x0, x1, y, width) in rows: each within `tol` of the next one up."""
+    rows, y = [], None
+    for p in sorted(pieces, key=lambda p: p[2]):
+        if y is None or p[2] - y > tol:
+            rows.append([])
+        rows[-1].append(p)
+        y = p[2]
+    return rows
 
 
 def one_line_staves(lines, staves, vl):
@@ -239,9 +251,15 @@ def multi_rests(staves, hl, barls, beams, mus, texts, sp, fnt):
     return out
 
 
+def inside(st, x):
+    """Is a vertical at x a barline of this staff, not the line at its start? (The start's stands up to 0.15 sp in it, the first
+    barlines beyond 4 sp; the closing one up to 0.1 sp past its end.)"""
+    return st.x0 + 0.5 * st.sp < x <= st.x1 + 0.2 * st.sp
+
+
 def staff_barlines(st, barls, sp):
     """The verticals crossing the whole staff (its barlines, as `parse_staff` takes them)."""
-    return [v for v in barls if v[1] <= st.bar0 + 0.2 * sp and v[2] >= st.bar1 - 0.2 * sp and st.x0 + 0.5 < v[0] <= st.x1 + 0.5]
+    return [v for v in barls if v[1] <= st.bar0 + 0.2 * sp and v[2] >= st.bar1 - 0.2 * sp and inside(st, v[0])]
 
 
 def tick_barlines(system, barls, sp, thin=(), mensur=None):
@@ -251,7 +269,7 @@ def tick_barlines(system, barls, sp, thin=(), mensur=None):
     each staff. `mensur`, a list, gets (x, staff) of the Mensurstriche."""
     def ticks(st):
         return [v for v in barls if 1 * sp < v[2] - v[1] < 3.5 * sp and st.top - 1.5 * sp < v[1] and v[2] < st.yb + 0.5 * sp
-                and st.x0 + 0.5 < v[0] <= st.x1 + 0.5]
+                and inside(st, v[0])]
     xs = [ticks(st) for st in system]
     out = []
     for v in xs[0]:
@@ -262,7 +280,7 @@ def tick_barlines(system, barls, sp, thin=(), mensur=None):
     # least, or the only gap): a barline of each staff around them (a continuo staff below may have its own)
     def gap(a, b):
         return [v for v in list(barls) + list(thin) if abs(v[1] - a.yb) < 0.5 * sp and abs(v[2] - b.top) < 0.5 * sp
-                and a.x0 + 0.5 < v[0] <= a.x1 + 0.5]
+                and inside(a, v[0])]
     gaps = [gap(a, b) for a, b in zip(system, system[1:])]
     done = [w[0] for w in out]
     for v in sorted({round(v[0], 1): v for g in gaps for v in g}.values()):
@@ -298,7 +316,7 @@ def missing_barlines(system, barls, sp):
         others = [x for j, x in enumerate(xs) if j != i]
         for x in others[0]:
             if all(any(abs(x - y) < 1 for y in o) for o in others[1:]) and not any(abs(x - y) < 1 for y in xs[i]) \
-                    and st.x0 + 0.5 < x <= st.x1 + 0.5:
+                    and inside(st, x):
                 w = next(v[3] for v in barls if abs(v[0] - x) < 1)
                 out.append((x, st.top, st.yb, w))
     return out

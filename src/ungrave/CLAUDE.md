@@ -8,8 +8,11 @@ of one program is given, it is what was measured on one or two scores.
 Some distances are in points, right for staff spaces of 3.2-5.2 pt (all the test scores). `vector.lay_out_score` brings any other
 score to 4 pt by rescaling the whole PDF in memory (`extract.resize`) before anything is read: so no stage knows of it, and what goes
 out is divided by the scale (`geometry['scale']`, the page's layout). The staff space measured is believed only if the noteheads'
-width agrees: at a wrong size, staves are missed or found several times. Write new distances in `sp` all the same;
-`scripts/rescale.py` finds the ones that aren't.
+width agrees: at a wrong size, staves are missed or found several times. Write new distances in `sp` all the same.
+`scripts/rescale.py --as-is` leaves the size as it is, and so finds the distances in points that decide a reading: those are converted
+(stems, flags, barlines, voices in time, ends of hairpins, rest dots, brackets). Points are left where they mean "the same place", and
+for what is the printer's: lines under `extract.HAIRLINE` are a bundle. Between texts, the unit is the text's size. Don't group by
+rounded coordinates: equal ones may fall on either side of a limit (`extract.by_extent`, `texts.text_rows`, `layout.rows_of`).
 
 ## Conventions measured on the score
 
@@ -43,7 +46,7 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
 - **Sibelius**: Opus, Helsinki or Orso, one layout (`fonts/opus.py`); OpusSpecial holds rest dots, the clef's 8, braces. A head's box
   is its advance: an up stem may stand 40% inside. Dynamics as letters of OpusText or italic text; metronome notes as letters,
   only in those fonts (`MET_FONTS`). Ties may stand 2 sp off the heads and end well before the system's end. A syllable may
-  stand a little lower than its line: rows are chains less than 1.5 pt apart.
+  stand a little lower than its line: rows are chains, 0.15 text sizes from one to the next.
 - **Capella**: letters of its own encoding in anonymous subsets, so every font with noteheads is a music font
   (`music_fonts_by_heads`); capella3Regular is another layout ("U" breve, "u" fermata). The dot is at the right of its box
   (`DOT_IN_BOX`). Stems and barlines are thin filled rectangles of one width. Some symbols are drawn twice. Notes may be one glyph,
@@ -143,7 +146,8 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
 
 - Header: well above the first staff, or aligned like a header line; over the music, a tempo text. Title = largest. A text just above a
   metronome mark is its label. Metric modulations have two notes and no number. The footer is below the lowest lyrics.
-- Lyrics: rows (verses) at most 1.8 text sizes apart; after a wider gap only at a usual height. Another font of the same size (an
+- Lyrics: a style holding only "pizz." and "arco" is none. A syllable less than 0.75 text sizes lower, under no other, is of the same
+  verse (verses are a text size apart). Rows (verses) at most 1.8 text sizes apart; after a wider gap only at a usual height. Another font of the same size (an
   editor's underlay) is lyrics on a lyric row if dense enough, four words at an unusual height. Right under a row with its words under
   that row's: another verse (`verse_rows`: a translation in italics, another alphabet); one or two words in italics are
   expressions ("unis.") unless the score has longer rows in that font.

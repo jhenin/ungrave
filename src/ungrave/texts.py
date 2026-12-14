@@ -1,6 +1,7 @@
 """The texts of a page: header, lyrics, figured bass, ending numbers."""
 import collections
 import re
+import unicodedata
 
 from .common import align_lyrics
 from .jumps import CODA_WORD
@@ -76,7 +77,10 @@ def lyric_convention(fnt, page, score):
     return fnt
 
 
+# how a string player plays: a style of texts holding nothing else is no lyrics ("arco" among others may be a word sung)
+PLAYING = {'pizz', 'pizz.', 'arco'}
 FIGURE_CHARS = set('0123456789+♯♭♮')
+PAGE_NUMBER = re.compile(r'^[-\u2013\u2014]\s*\d+\s*[-\u2013\u2014]$')  # "- 2 -"
 FIGURE_ACC = {-2: 'flat-flat', -1: 'flat', 0: 'natural', 1: 'sharp', 2: 'double-sharp'}
 
 
@@ -295,22 +299,26 @@ def attach_figures(sd, cols, sp):
 def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
     """Syllables of each lyric line under this staff, aligned with the notes in order. Hyphens are short
     horizontal lines between syllables (a trailing '-' in the text also counts)."""
-    # rows: syllables at heights within 1.5 pt of the next one up (a chain: a syllable set a little lower than the
-    # line's others, Sibelius, joins it even past 1.5 pt from its highest one)
+    # rows: syllables at heights within 0.15 text sizes of the next one up (a chain: a syllable set a little lower than
+    # the line's others, Sibelius, joins it even past that from its highest one)
     rows = collections.defaultdict(list)
     key = prev = None
     for t in sorted(lt, key=lambda t: t.y):
-        if prev is None or t.y - prev >= 1.5:
+        if prev is None or t.y - prev >= 0.15 * t.size:
             key = t.y
         rows[key].append(t)
         prev = t.y
     heads = sorted((ch[0] for ch in sd.chords), key=lambda h: h.x)
     # rows of one verse: a row beside (not under) the previous one is the same verse, moved up or
-    # down by the program (Sibelius: a syllable continued from the previous system)
+    # down by the program (Sibelius: a syllable continued from the previous system); so is one less than 3/4 of a text size
+    # under it with no syllable under another's (verses are a text size apart at least: nearer, their letters would touch)
+    def under(y1, y2):
+        return y2 - y1 >= 0.75 * rows[y2][0].size or any(t.x0 < u.x1 and u.x0 < t.x1 for t in rows[y1] for u in rows[y2])
     verses = []
     for yv in sorted(rows):
         a, b = min(t.x0 for t in rows[yv]), max(t.x1 for t in rows[yv])
-        if verses and all(b < min(t.x0 for t in rows[y]) or a > max(t.x1 for t in rows[y]) for y in verses[-1]):
+        if verses and all(b < min(t.x0 for t in rows[y]) or a > max(t.x1 for t in rows[y]) for y in verses[-1]) \
+                or verses and not any(under(y, yv) for y in verses[-1]):
             verses[-1].append(yv)
         else:
             verses.append([yv])
@@ -349,11 +357,12 @@ def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
         joined = []
         for w, font in zip(words, fonts_):
             # a syllable goes on in another font (a phonetic sign its font lacks: "[", "\u0254\u0303", "]"), touching; or an
-            # elision sign ties two syllables sung on one note, a sign of its own between them
+            # elision sign ties two syllables sung on one note, a sign of its own between them; or its punctuation is a text
+            # of its own ("A" "...")
             if joined:
                 pw, pfont = joined[-1]
                 gap = w[0][1] - pw[-1][2]
-                if (font != pfont and abs(gap) < 0.03 * size) \
+                if ((font != pfont or all(is_mark(c) for c, _, _ in w)) and abs(gap) < 0.03 * size) \
                         or (gap < 0.5 * size and (pw[-1][0] in ELISIONS or (len(w) == 1 and w[0][0] in ELISIONS))):
                     joined[-1] = (pw + w, font)
                     continue
@@ -522,7 +531,8 @@ def classify_texts(L, texts):
             t.kind = 'label'
             t.label_staff = near_st
         elif (t.y < staves[0].top - 6 * sp and not over_music(t)) \
-                or (t.y < staves[0].top - 2.5 * sp and header_aligned(t)):
+                or (t.y < staves[0].top - 2.5 * sp and header_aligned(t)) \
+                or (t.y < staves[0].top and header_aligned(t) and PAGE_NUMBER.match(t.text.strip())):
             # the header: well above the first staff, or a little above it but laid out like a header line
             # (centred on the page, flush right, or left of the staves), unlike a tempo mark over the music
             t.kind = 'header'
@@ -605,7 +615,8 @@ def lyric_words(L):
     under = {id(st) for t in words for sys_ in L.systems for st in sys_ if band[id(st)][0] < t.y < band[id(st)][1]}
     heads = sum(1 for g in L.mus if g.c in L.fnt.NOTEHEADS and id(L.staff_of(g.y)) in under)
     nwords = sum(len(t.text.split()) for t in words)
-    return style, nwords, nwords >= 0.25 * heads
+    sung = any(w.lower() not in PLAYING for t in words for w in t.text.split())
+    return style, nwords, sung and nwords >= 0.25 * heads
 
 
 def mark_lyrics(L, lyr_style):
@@ -618,6 +629,23 @@ def mark_lyrics(L, lyr_style):
             t.staff = next(st for sys_ in systems for st in sys_ if band[id(st)][0] < t.y < band[id(st)][1])
 
 
+def is_mark(c):
+    """A punctuation mark, not a hyphen."""
+    return c != '-' and all(unicodedata.category(k).startswith('P') for k in c)
+
+
+def text_rows(items, text=lambda t: t):
+    """Items holding a text (`text` of each) in rows of one height, each within 0.1 text sizes of the next one up."""
+    rows, y = [], None
+    for it in sorted(items, key=lambda it: text(it).y):
+        t = text(it)
+        if y is None or t.y - y > 0.1 * t.size:
+            rows.append([])
+        rows[-1].append(it)
+        y = t.y
+    return rows
+
+
 def verse_rows(L, known=()):
     """The rows of text that may be another verse of the lyrics in a font of its own (the same text in another alphabet, a
     translation in italics): right under a row of lyrics, its words under that row's: [(words, [Text])]. A word or two in italics may
@@ -627,8 +655,8 @@ def verse_rows(L, known=()):
     rows = collections.defaultdict(list)
     for t in lyric_candidates(L, band):
         st = next(st for sys_ in L.systems for st in sys_ if band[id(st)][0] < t.y < band[id(st)][1])
-        rows[id(st), t.font, t.size, round(t.y)].append(t)
-    for (sid, font, size, _), row in rows.items():
+        rows[id(st), t.font, t.size].append(t)
+    for (sid, font, size), row in ((k, row) for k, ts in rows.items() for row in text_rows(ts)):
         y, words = row[0].y, [t for t in row if any(c.isalpha() for c in t.text)]
         over = [u for u in L.P.texts if u.kind == 'lyric' and id(u.staff) == sid and u.size == size
                 and 0.8 * size < y - u.y < 1.8 * size]
@@ -675,8 +703,8 @@ def mark_underlay(L, lyr_style, conv):
             verse = id(t) in L.verses
             usual = mates or verse or any(abs(height - h) < 0.3 for h in row_hs) or conv.lyrics_at(height, 0.3)
             if usual or conv.lyrics_at(height, 0.3, share=0):
-                rows_[id(st_), round(t.y), t.font].append((t, st_, mates, 1 if verse else 2 if usual else 4))
-        for row in rows_.values():
+                rows_[id(st_), t.font].append((t, st_, mates, 1 if verse else 2 if usual else 4))
+        for row in (row for ts in rows_.values() for row in text_rows(ts, lambda r: r[0])):
             st_ = row[0][1]
             mates = {id(u_): u_ for _, _, ms, _ in row for u_ in ms}.values()
             nwords = sum(len(u_.text.split()) for u_ in [t for t, _, _, _ in row] + list(mates))

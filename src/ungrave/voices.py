@@ -135,7 +135,7 @@ def unsound(m, mlen):
         t = F(0)
         for e in by[v]:
             if v != main:
-                t = other_voice_onset(e[1], t, by[v], main_t, placed)
+                t = other_voice_onset(e[1], t, by[v], main_t, placed, m.sp)
             placed.append((e[1], t))
             if v == main:
                 main_t.append((e[1], t))

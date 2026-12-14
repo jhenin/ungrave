@@ -1374,6 +1374,55 @@ class TestVectorRules(unittest.TestCase):
         for a, b in zip(drawn(doc[0]), drawn(resize(doc, 2.5)[0])):
             self.assertAlmostEqual(2.5 * a, b, places=2)
 
+    def test_hairline_bundles(self):
+        # a beam drawn as hairlines a device pixel apart, at the resolution of a driver and at half of it; bundles whose ends
+        # differ by a rounding are one
+        from ungrave.extract import hairline_beams, merge_hairlines, merge_slants
+        for pixel in (0.06, 0.12):
+            slant = [(100 + 0.02 * (i % 2), 50 + i * pixel, 120, 52.05 + i * pixel, pixel) for i in range(int(2 / pixel))]
+            self.assertEqual(len(hairline_beams([], slant)[0]), 1)
+            self.assertEqual(len(merge_hairlines([(100.04 + 0.02 * (i % 2), 200, 50 + i * pixel, pixel) for i in range(5)])), 1)
+            self.assertEqual(len(merge_slants([s[:4] for s in slant[:4]])), 1)
+
+    def test_start_line_is_no_barline(self):
+        # the line at a staff's start stands a little inside it, its closing barline a little past its end, at any size
+        from ungrave.layout import staff_barlines
+        for sp in (2, 4, 8):
+            st = Staff(100, 50, 50 + 40 * sp, sp)
+            bars = [(x, st.top, st.yb, 0.2) for x in (50 + 0.15 * sp, 50 + 20 * sp, 50 + 40.1 * sp)]
+            self.assertEqual(staff_barlines(st, bars, sp), bars[1:])
+
+    def test_verses_told_by_the_text_size(self):
+        # a syllable moved down by hand, nothing above it: the same verse; under another one, or a text size lower: the next
+        from ungrave.model import Note
+        from ungrave.texts import lyrics_for_staff
+
+        def verses(*syllables):
+            st = Staff(100, 0, 400, 4)
+            heads = [Note(Glyph('q', x, 100, 16, 'F', (x, 92, x + 5, 108)), 'black', 0) for x in (50, 100, 150)]
+            for h, x in zip(heads, (50, 100, 150)):
+                h.x, h.w, h.y = x, 5, 100
+            texts = [Text(t, x, x + 5 * len(t), y, 10, 'T', chars=[(c, x + 5 * i, x + 5 * i + 5) for i, c in enumerate(t)])
+                     for t, x, y in syllables]
+            lyrics_for_staff(st, StaffRead(staff=st, chords=[[h] for h in heads]), texts, [], 4, '', lambda m: None)
+            return [{v: t for v, (t, _) in h.lyrics.items()} for h in heads]
+        self.assertEqual(verses(('of', 50, 120), ('the', 100, 126), ('day', 150, 120)), [{1: 'of'}, {1: 'the'}, {1: 'day'}])
+        self.assertEqual(verses(('of', 50, 120), ('in', 50, 126), ('the', 100, 120)), [{1: 'of', 2: 'in'}, {1: 'the'}, {}])
+        self.assertEqual(verses(('of', 50, 120), ('A', 100, 120), ('...', 105, 120)), [{1: 'of'}, {1: 'A...'}, {}])
+
+    def test_voices_sounding_together(self):
+        # heads displaced for a second sound together, at any size; a note further right comes after
+        from ungrave.score import other_voice_onset
+        for sp in (2, 4, 8):
+            main = [(100, 1), (100 + 10 * sp, 2)]
+            self.assertEqual(other_voice_onset(100 + 1.8 * sp, 0, [], main, main, sp), 1)
+            self.assertEqual(other_voice_onset(100 + 2.3 * sp, 0, [], main, main, sp), 0)
+
+    def test_characters_not_for_xml(self):
+        # a text in a font with renumbered characters: the file can still be read
+        from ungrave.musicxml import NOT_XML
+        self.assertEqual(NOT_XML.sub('', '<words>\x01\x02a\té\n</words>'), '<words>a\té\n</words>')
+
     def test_parts_of_an_orchestra(self):
         # half the staves of 24 alike hidden: millions of choices, found at once
         import time
