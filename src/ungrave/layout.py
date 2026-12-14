@@ -496,7 +496,9 @@ def split_verticals(L, habits):
     if verticals:
         stems, barls = verticals(vl, staves, sp, mus, fnt)
     else:
-        stems = [v for v in vl if v[3] <= stem_w + 0.05 and v[2] - v[1] > 1.5 * sp]
+        # (as long as stems, in the staff space of their own staff: a piano's small staves under the voices')
+        stems = [v for v in vl if v[3] <= stem_w + 0.05
+                 and v[2] - v[1] > 1.5 * min(sp, L.staff_of((v[1] + v[2]) / 2).sp)]
         barls = [v for v in vl if v[3] > stem_w + 0.05]
         # barlines as thin as stems (Finale's drawing with another program's font: only its final barlines
         # are thicker): a line running exactly from a staff's top line to its bottom line, with no notehead

@@ -28,7 +28,7 @@ from .parts import (assign_parts, braced_parts, fill_hidden, join_braced, line_b
                     part_groups, square_brackets, staff_groups)
 from .profiles import BASE, profile  # noqa: F401
 from .score import make_score
-from .staff import cross_staff_beams, layer_voices, parse_staff  # noqa: F401
+from .staff import cross_staff_beams, layer_voices, marks_between_staves, parse_staff  # noqa: F401
 from .texts import (attach_figures, classify_texts, continue_header, drop_far_rows, figure_columns, link_hyphens,  # noqa: F401
                     lyric_convention, lyric_style, lyrics_for_staff, mark_boxed, mark_footer, mark_lyrics,
                     names_above, read_header, read_metronome, read_voltas, take_figures, title_page, upper_text_lines)
@@ -65,6 +65,7 @@ def read_staves(L, si, system, where, figures, pageno, log):
         if figures.get(id(st)):
             attach_figures(sdata, figures[id(st)], ssp)
         sysdata.append(sdata)
+    marks_between_staves(sysdata, fnt)
     guests = cross_staff_beams(system, sysdata, sp)
     for st, sdata in zip(system, sysdata):
         # (voices are told apart geometrically: rests off their place, stems both ways at one x)

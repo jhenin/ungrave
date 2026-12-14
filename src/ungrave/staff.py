@@ -320,7 +320,9 @@ def head_stems(heads, stems, sp, links):
             return h.x + 0.6 * h.w <= x <= h.x + h.w + 0.6
         for v in stems:
             x, y0, y1, w = v
-            if y0 - 0.6 * sp <= h.y <= y1 + 0.6 * sp:
+            # (an x head's stem starts at its corner, not at its middle)
+            pad = 0.8 * sp if h.shape else 0.6 * sp
+            if y0 - pad <= h.y <= y1 + pad:
                 # (the right edge: glyph boxes may include side bearing (Opus), so the stem may be up to
                 # 40% of the width inside it)
                 if right_edge(x) and y0 < h.y - sp:                    # stem up, on the right of the head
@@ -432,7 +434,7 @@ def dot_owners(gs, heads, sp, hsize, fnt, links):
                 abs(gcx - (h.x + h.w / 2)) < 0.35 * h.w and 0.8 * sp < abs(g.y - h.y) < 3 * sp for h in heads):
             continue  # under or over a notehead (and not right after one at its height): a staccato
         if g.c == fnt.DOT:
-            cand = [h for h in heads if 0 < g.x - (h.x + h.w) < 2.5 * sp and -0.8 * sp <= g.y - h.y <= 0.6 * sp
+            cand = [h for h in heads if 0 < g.x - (h.x + h.w) < 2.5 * sp and -0.8 * sp <= g.y - h.y <= 0.7 * sp
                     and not rest_dot.get(id(g), -1e9) > h.x]
             if cand:
                 # the nearest column on the left, heads at the dot's height first (another voice's head
@@ -602,6 +604,11 @@ def small_chords(chords, bars, sp, where, log, links):
     return chords
 
 
+def off_centre(ch, x):
+    """How far x is from the middle of a chord's heads: of either column, when a second puts some beside the others."""
+    return min(abs(h.x + h.w / 2 - x) for h in ch)
+
+
 def attach_articulations(gs, chords, sp, fnt, dot_owner, links):
     """Gives each articulation to its chord. Returns the fermatas with no chord under them, [(x, name, glyph)]."""
     # articulations: glyph horizontally aligned with a chord; breath marks after the preceding chord
@@ -632,12 +639,16 @@ def attach_articulations(gs, chords, sp, fnt, dot_owner, links):
         if a == 'falloff':
             # a wavy line (segments) starting right after a chord: a fall-off glissando from it
             prev = [ch for ch in chords if 2 * sp < g.x - ch[0].x < 5.5 * sp]
-            if prev:
+            # (a long line: one segment after the other)
+            before = [k for k in links.kind('articulation') if k.a.c == g.c and k.a in gs and 0 < g.x - k.a.x < 5.5 * sp]
+            if before:
+                links.add('articulation', g, before[-1].b, (g.x - before[-1].a.x) / sp, 'continued')
+            elif prev:
                 links.add('articulation', g, prev[-1][0], (g.x - prev[-1][0].x) / sp, 'after')
                 if 'falloff' not in prev[-1][0].artic:
                     prev[-1][0].artic.append('falloff')
             continue
-        cand = [ch for ch in chords if abs(ch[0].x + ch[0].w / 2 - gx) < 1.2 * sp]
+        cand = [ch for ch in chords if off_centre(ch, gx) < 1.2 * sp]
         if a.startswith('fermata'):
             # over a final note printed as two breves side by side: on the second, where it ends
             cand = [c for ch in chords for c in chords
@@ -646,9 +657,11 @@ def attach_articulations(gs, chords, sp, fnt, dot_owner, links):
                     and sorted(h.steps for h in c) == sorted(h.steps for h in ch)] or cand
         if cand:
             # (one glyph may draw several: "accent staccato")
-            h0 = min(cand, key=lambda ch: abs(ch[0].x + ch[0].w / 2 - gx))[0]
-            h0.artic.extend(a.split())
-            links.add('articulation', g, h0, abs(h0.x + h0.w / 2 - gx) / sp)
+            # (two voices' chords at one x: the one whose notes are nearer)
+            off = min(off_centre(ch, gx) for ch in cand)
+            ch = min((ch for ch in cand if off_centre(ch, gx) < off + 0.3 * sp), key=lambda ch: min(abs(h.y - g.y) for h in ch))
+            ch[0].artic.extend(a.split())
+            links.add('articulation', g, ch[0], off_centre(ch, gx) / sp)
         elif a.startswith('fermata'):
             rest_fermatas.append((gx, a, g))  # over a rest (below, once rests are read), or a barline
     return rest_fermatas
@@ -738,6 +751,52 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, links, 
     return StaffRead(staff=st, bars=bars, barstyles=barstyles, bar_fermatas=bar_fermatas, repeats=repeats,
                      dotted=sorted(dotted), chords=chords, rests=rests, times=times, keychanges=keychanges,
                      time_on_change=True)
+
+
+def marks_between_staves(sysdata, fnt):
+    """Articulations drawn between two staves that stand nearer a chord of the staff next to the one they were read on (a
+    piano's staccatos over the lower staff's beam): given to that chord. A mark stands within about a space of the head or
+    the stem's tip, centred on the head or the stem; one attached to a chord further off on its own staff, or to none, goes
+    to a chord of the next staff where it stands so."""
+    links = sysdata.links
+
+    def place(g, ch, sp):
+        """(distance across, distance from the chord's end), in staff spaces."""
+        x, stem = (g.bbox[0] + g.bbox[2]) / 2, ch[0].stem
+        ys = [h.y for h in ch] + ([stem[1]] if stem else [])
+        return (min([off_centre(ch, x)] + ([abs(stem[0] - x)] if stem else [])) / sp,
+                max(min(ys) - g.y, g.y - max(ys), 0) / sp)
+    for i, sd in enumerate(sysdata):
+        sp = sd.staff.sp
+        for g in sd.glyphs:
+            a = fnt.ARTIC.get(g.c)
+            if a is None or g.c in fnt.NOTEHEADS or sd.staff.top <= g.y <= sd.staff.yb:
+                continue
+            if a.startswith(('fermata', 'breath', 'caesura', 'arpeggio', 'falloff')):
+                continue
+            mine = links.of(g)
+            if any(k.kind != 'articulation' for k in mine):
+                continue  # (an augmentation dot)
+            j = i - 1 if g.y < sd.staff.top else i + 1
+            if not 0 <= j < len(sysdata):
+                continue
+            near = [(place(g, ch, sp), ch) for ch in sysdata[j].chords]
+            near = [(p, ch) for p, ch in near if p[0] < 0.7 and p[1] < 1.6]
+            if not near:
+                continue
+            p, ch = min(near, key=lambda n: sum(n[0]))
+            if mine:
+                h = mine[0].b
+                was = place(g, h.chord, sp)
+                # (clearly nearer the other: right beside it, much further from its own, or off its own's centre)
+                if was[1] < p[1] + 0.7 or was[0] < p[0] - 0.2 \
+                        or not (p[1] < 1.2 or was[1] > p[1] + 1.5 or was[0] > p[0] + 0.3):
+                    continue
+                for word in a.split():
+                    h.artic.remove(word)
+                links.remove('articulation', g)
+            ch[0].artic.extend(a.split())
+            links.add('articulation', g, ch[0], p[0], 'next staff')
 
 
 def cross_staff_beams(system, sysdata, sp):

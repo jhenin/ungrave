@@ -22,8 +22,8 @@ project. One backend per source program: `encore`, `musescore`, `finale`,
   back removes the link. The objects hold the data, the graph only refers to them (`of`, `ends`: from either end).
   `graph.check`: what is wrong with the links, without a reference (a dot, flag or articulation of nothing, a half or black
   note without its stem, a dot of two notes, two accidentals on a note, a flag and a beam on one stem). In the
-  self-assessment as `'links'`, apart from its total; shown by `scripts/assess.py`. Every place looked at when it was written
-  was a real misreading the total didn't see (a new rule should note its links: an unnoted one shows up here).
+  self-assessment as `'links'`, apart from its total; shown by `scripts/assess.py`. It found some 130 misreadings the total
+  didn't see (a new rule should note its links: an unnoted one shows up here).
 - `src/ungrave/score.py` (`make_score`): the `Measure`s of each staff -> the `Score` to write (`model.py`: `ScorePart`,
   `ScoreMeasure`, `Event`, `Mark`, `Span`), everything in time and nothing of PDF or XML: upbeats and split measures
   (`short_measures`), spelling, the voices on one timeline, slurs (`Slurs`), hairpins and dashed lines (`Lines`), endings.
@@ -868,6 +868,19 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   U+E550-E552) joins its two neighbours (`ELISIONS`).
 - Header: the end of a metronome mark's line in another style (a bold "pp") is no title; without a title over the music, the
   title pages' largest text, if 1.5 times any other (`title_page`). Clef `treble15ma`; caesura (`caesura`, `caesura-single`).
+
+## Marks between two staves (found by the links' check)
+
+- An articulation is read on the staff nearest to it, which over a piano's lower staff may be the upper one:
+  `staff.marks_between_staves` gives it to the chord of the next staff it stands beside (centred on its head or stem, within
+  1.6 sp of the head or the stem's tip), when it has no chord on its own staff or one clearly further off. Against three
+  references of the Brahms piece: 79 marks missed -> 10. Left: dots as near a note of the upper staff as the stem under them.
+- Two voices' chords at one x: a mark goes to the one whose notes are nearer (a fermata under the staff: the lower voice). A
+  chord with a second has two columns of heads: a mark may be centred on either (`off_centre`).
+- A fall-off's wavy line is several segments: the later ones continue the first (`'continued'`).
+- Augmentation dots may stand 0.64 sp under their note (the lower one of a second, Finale): limit 0.7. An x head's stem
+  starts up to 0.7 sp from its middle (Petaluma, MuseJazz): limit 0.8 for shaped heads.
+- The least length of a stem is in its own staff's space (`split_verticals`; small piano staves).
 
 ## Speed (`scripts/timings.py`: seconds per stage, `--proof`, `--profile`)
 

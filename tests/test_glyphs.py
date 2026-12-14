@@ -1075,6 +1075,37 @@ class TestVectorRules(unittest.TestCase):
         self.assertEqual(fault(('accidental', lambda g, k, s: g.add('accidental', other_note(s, k.b), k.b))),
                          {'two accidentals on a note'})
 
+    def test_collinear_pieces(self):
+        # the pieces of a stem are one line; a stem further down the page, a hair to the left, is another
+        from ungrave import vector
+        low = (516.9, 531.7, 108.74, 0.3)
+        pieces = [(384.5, 388.9, 108.754, 0.3), (380.3, 384.7, 108.754, 0.3), (376.1, 380.5, 108.754, 0.3)]
+        self.assertEqual(vector.merge_collinear([low] + pieces), [low, (376.1, 388.9, 108.754, 0.3)])
+
+    def test_marks_between_staves(self):
+        # a staccato over the lower staff's stem goes to it, from a note of the upper staff at the same x or from none; one
+        # right under the upper staff's note stays there
+        from ungrave import vector
+        from ungrave.model import Note
+        fnt = vector.profile(vector.BASE, ARTIC={'.': 'staccato'})
+
+        def staff(top, y, stem, marks=()):
+            st = Staff(top + 16, 0, 200, 4)
+            h = Note(Glyph('q', 50, y, 16, '', (50, y - 8, 55, y + 8)), 'black', 0)
+            h.w, h.stem = 5, stem
+            return StaffRead(staff=st, chords=[[h]], glyphs=list(marks)), h
+        for dot_y, attached, lower in ((132, True, True), (132, False, True), (112, True, False)):
+            dot = Glyph('.', 54, dot_y, 16, '', (54, dot_y, 56, dot_y))
+            up, h1 = staff(84, 108, (50, 120 if dot_y == 112 else 109, 1), [dot])
+            low, h2 = staff(150, 148, (55, 135, -1))
+            system = SystemRead([up, low])
+            if attached:
+                h1.artic.append('staccato')
+                system.links.add('articulation', dot, h1)
+            vector.marks_between_staves(system, fnt)
+            self.assertEqual((h1.artic, h2.artic), ([], ['staccato']) if lower else (['staccato'], []))
+            self.assertEqual(system.links.ends(dot, 'articulation'), [h2 if lower else h1])
+
     def test_span_numbers(self):
         # slurs open at a time have different numbers; a number is used again once free; an end may be written before
         # its start (in an earlier voice)

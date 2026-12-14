@@ -516,7 +516,8 @@ def merge_collinear(lines):
     out = []
     for l in sorted(lines, key=lambda l: (round(l[2], 1), l[0])):
         m = out[-1] if out else None
-        if m and abs(m[2] - l[2]) < 0.05 and abs(m[3] - l[3]) < 0.05 and l[0] <= m[1] + 0.1:
+        # (l[0] >= m[0]: not a line elsewhere on the page at nearly the same c, sorted in the group before)
+        if m and abs(m[2] - l[2]) < 0.05 and abs(m[3] - l[3]) < 0.05 and m[0] - 0.1 <= l[0] <= m[1] + 0.1:
             out[-1] = (m[0], max(m[1], l[1]), m[2], m[3])
         else:
             out.append(l)
