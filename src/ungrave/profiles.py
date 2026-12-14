@@ -15,6 +15,7 @@ BASE = types.SimpleNamespace(
     FLAG_AT_HEAD=False,  # a flag glyph's origin is its note's head, not the stem's tip (Encore's font)
     STROKED_ARCS=False,  # ties and slurs are stroked curves, drawn in pieces (Encore: two halves, each stroked twice)
     REPEAT_PAIRS='',     # one glyph drawing both dots of a repeat barline (Encore's '{')
+    SEGNO='', CODA='',   # the signs to play from and to
     LINE_GLYPHS='',      # glyphs drawing straight lines (Encore's staves, stems, barlines): their ink is read as lines
     HEAD_SHAPES={},      # notehead char -> its shape when not the usual one (MusicXML <notehead>: 'x', 'diamond'...)
     BRACKET_ENDS='',     # the hooks at the ends of a bracket: known glyphs, joining nothing (their box may be a

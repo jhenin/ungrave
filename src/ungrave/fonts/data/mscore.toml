@@ -136,6 +136,9 @@ extra_fonts = ["MScoreText"]  # (MuseScore 2: its dynamics, with segno and coda,
 "U+E26B" = "acc_paren"
 "U+E1AD" = "bracket_ends"  # (seen: MuseScore 2, the top of a system's bracket)
 "U+E1AE" = "bracket_ends"  # (its bottom)
+"U+E043" = "repeat_dots"  # (seen: drawn once per dot, its origin half a space under it)
+"U+E047" = "segno"  # (SMuFL's, MScoreText)
+"U+E048" = "coda"
 
 [blank]  # known glyphs with nothing to read
 chars = ["U+E11D", "U+E11E", "U+E26A", "U+E26B", "U+E1AD", "U+E1AE"]

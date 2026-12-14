@@ -90,7 +90,7 @@ class Text:
     music: bool = False  # a metronome note drawn in the music font
     symbols: bool = False  # music symbols set in a text font: read as glyphs
     # 'label', 'header', 'footer', 'measure-number', 'tuplet', 'maybe-tuplet', 'lyric', 'figure', 'tempo', 'tempo-part', 'volta',
-    # 'used'; None: not known yet, at the end an expression
+    # 'jump', 'used'; None: not known yet, at the end an expression
     kind: str | None = None
     staff: Any = None  # the staff of a lyric
     label_staff: Any = None  # the staff a label names
@@ -120,6 +120,7 @@ class PageGraphic:
     vdashed: list = field(default_factory=list)  # [VLine] dashed vertical lines: barlines between the staves, never stems
     strokes: list = field(default_factory=list)  # [(x0, y0, x1, y1)] short steep lines: the slash of a figure or of a grace note
     slants: list = field(default_factory=list)  # [(x0, y0, x1, y1)] every slanted stroke, as drawn: hairpins are made of them
+    moved: list = field(default_factory=list)  # `apart.move_codas`
 
 
 class Staff:
@@ -222,6 +223,18 @@ class Rest:
 
 
 @dataclass(eq=False, slots=True)
+class Jump:
+    """A mark ordering the playing, as printed (`jumps.find_jumps`)."""
+    kind: str  # 'segno' | 'coda' | 'tocoda' | 'fine' | 'dalsegno' | 'dacapo'
+    text: str | None  # its words; None: the sign alone
+    x0: float
+    x1: float
+    y: float
+    staff: Any
+    placement: str  # 'above' | 'below' that staff
+
+
+@dataclass(eq=False, slots=True)
 class Group:
     """Staves joined by a bracket..."""
     symbol: str  # 'bracket' | 'square'
@@ -258,6 +271,8 @@ class StaffRead:
     filler: bool = False  # a staff hidden in this system: rests only
     page: int = 0
     sysno: int = 0  # number of the system on its page, from 1
+    moved: float = 0  # how much lower it was read than it is printed (`apart.move_codas`)
+    apart: bool = False  # of a coda set apart: its system starts on the line of the one before
     glyphs: list = field(default_factory=list)  # [Glyph] of the staff
 
 
@@ -267,7 +282,8 @@ class SystemRead(list):
     def __init__(self, staves=(), groups=(), voltas=()):
         super().__init__(staves)
         self.groups = list(groups)  # [Group]
-        self.voltas = list(voltas)  # [(x0, x1, numbers or None, closed)]: ending brackets
+        self.voltas = list(voltas)  # [(x0, x1, numbers or None, closed, staves)]: ending brackets
+        self.jumps = []  # [Jump]
         self.assessment = None  # (`vector.assess_system`)
         self.messages = []  # the warnings of its reading
         self.links = LinkGraph()  # which symbol belongs to which, as the rules decided it
@@ -289,12 +305,14 @@ class Measure:
     hp_kind: dict = field(default_factory=dict)  # {hairpin's id: (kind, placement, text)}
     hp_cont: set = field(default_factory=set)  # ids of the dashed lines continued from the previous system
     newsys: bool = False  # starts a system
+    apart: bool = False  # or only a coda set apart on its line
     barstyle: str | None = None  # of its closing barline
     open_bar: bool = False  # its closing barline doesn't cross the staff (Mensurstrich)
     bar_fermata: str | None = None
     repeat_start: bool = False
     repeat_end: bool = False
-    volta: tuple | None = None  # (bracket key, numbers, closed)
+    volta: tuple | None = None  # (bracket key, numbers, closed, whether it is printed over this staff)
+    jumps: list = field(default_factory=list)  # [(Jump, 'start' | 'end')]: where it may stand (`jumps.resolve`)
     multi: int | None = None  # the first of a multi-measure rest's measures: their number
     senza: bool = False  # unmetered: `meter` is its length (`common.fill_unmetered`)
     filler: bool = False  # of a staff hidden in its system
@@ -334,9 +352,9 @@ class Event:
 class Mark:
     """What stands at a time of a measure, beside its notes."""
     onset: Any
-    kind: str  # 'clef' | 'words' | 'rehearsal' | 'tempo' | 'dynamic' | 'span'
+    kind: str  # 'clef' | 'words' | 'rehearsal' | 'tempo' | 'dynamic' | 'span' | 'jump'
     value: Any = None  # the clef, text or dynamic's name; the Span; a tempo: (text, beat type, dots, number or None[, new
-    #                    beat type, its dots])
+    #                    beat type, its dots]); a jump: (`Jump.kind`, its words or None, the name of its goal)
     placement: str | None = None
     end: str | None = None  # of a span: 'start' | 'stop'
 
@@ -362,7 +380,7 @@ class ScoreMeasure:
     bar_fermata: str | None = None
     repeat_start: bool = False
     repeat_end: bool = False
-    endings: list = field(default_factory=list)  # [(numbers, 'start' | 'stop' | 'discontinue')]
+    endings: list = field(default_factory=list)  # [(numbers, 'start' | 'stop' | 'discontinue', printed)]
 
 
 @dataclass(eq=False, slots=True)

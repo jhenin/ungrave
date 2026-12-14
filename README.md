@@ -162,7 +162,9 @@ for a development install.)
   barlines), breath marks, with their placement above or below the staff
 - Text expressions, dashed text lines ("rit. - - -"), rehearsal marks, metronome marks
 - Title, subtitle, composer, lyricist and arranger from the page-1 header
-- Repeat barlines and first/second endings (voltas)
+- Repeat barlines and first/second endings (voltas); segno and coda signs, To Coda, Fine, D.C. and D.S. (al Fine, al
+  Coda), written so that notation programs can play them. MuseScore 4 makes them jumps only with "Infer text type based
+  on content where possible" on in its import preferences; else they are plain text there
 - Figured bass: the figures under a continuo staff, with their accidentals and slashed figures (6 with a stroke),
   written as MusicXML figured bass
 - Early-music editions: unmetered measures (senza misura), breves and longas, incipits and the voices' ranges
@@ -174,7 +176,7 @@ for a development install.)
 
 ## Current limits
 
-- Not handled: segno and coda, D.C./D.S., ottava lines, chord symbols, lyric extender lines, measures split
+- Not handled: ottava lines, chord symbols, lyric extender lines, measures split
   across a line break. Figured bass: figures above the staff,
   accidentals typed as text (# b) and continuation lines are not read.
 - A PDF holding several instrumental parts one after the other (a book of parts) comes out as one long part.

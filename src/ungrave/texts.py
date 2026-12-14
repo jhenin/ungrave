@@ -3,6 +3,7 @@ import collections
 import re
 
 from .common import align_lyrics
+from .jumps import CODA_WORD
 from .layout import cluster
 from .model import Rest, Text
 from .profiles import BASE, profile
@@ -13,33 +14,42 @@ ELISIONS = '\u203f\ue550\ue551\ue552'  # the tie under two syllables on one note
 VOLTA_NUMBER = re.compile(r'^\s*\d+\s*\.?(?:\s*[,.]\s*\d+\s*\.?)*\s*$')
 
 
-def read_voltas(system, P, texts, sp):
+def read_voltas(system, P, texts, sp, fnt=BASE):
     """Volta (first/second ending) brackets over a system: a horizontal line above its top staff with a
     hook down at its start, the number ("1.", "1, 2.") inside after the hook, and a hook at its end when
     the ending is closed. A bracket starting at the system's start without a number continues the
-    previous system's. Returns [(x0, x1, numbers or None, closed)]; the numbers' texts are used up."""
+    previous system's. The number is a text, or digits of the music font (LilyPond). Returns [(x0, x1, numbers or None,
+    closed, staves)], `staves` those it is printed over: choirs print it once, some scores over several staves."""
     top = system[0]
     out = []
-    for x0, x1, y, w in P.hlines:
-        if not (top.top - 7 * sp < y < top.top - 0.8 * sp and x1 - x0 > 3 * sp
-                and top.x0 - sp <= x0 and x1 <= top.x1 + sp):
-            continue
 
-        def hook(x):
-            return any(abs(vx - x) < 0.6 and abs(vy0 - y) < 0.6 and sp < vy1 - vy0 < 5 * sp
-                       for vx, vy0, vy1, vw in P.vlines)
-        if not hook(x0):
-            continue
-        num = [t for t in texts if t.kind is None and VOLTA_NUMBER.match(t.text)
-               and x0 - 0.5 <= t.x0 < x0 + 3 * sp and y < t.y < y + 4 * sp]
-        if num:
-            num[0].kind = 'volta'
-            numbers = tuple(int(n) for n in re.findall(r'\d+', num[0].text))
-        elif x0 < top.x0 + 6 * sp:
-            numbers = None  # continued from the previous system
-        else:
-            continue
-        out.append((x0, x1, numbers, hook(x1)))
+    def hook(x, y):
+        return any(abs(vx - x) < 0.6 and abs(vy0 - y) < 0.6 and sp < vy1 - vy0 < 5 * sp
+                   for vx, vy0, vy1, vw in P.vlines)
+    for st in system:
+        for x0, x1, y, w in P.hlines:
+            if not (st.top - 7 * sp < y < st.top - 0.8 * sp and x1 - x0 > 3 * sp
+                    and st.x0 - sp <= x0 and x1 <= st.x1 + sp) or not hook(x0, y):
+                continue
+            num = [t for t in texts if t.kind is None and VOLTA_NUMBER.match(t.text)
+                   and x0 - 0.5 <= t.x0 < x0 + 3 * sp and y < t.y < y + 4 * sp]
+            digits = sorted((g for g in P.symbols if g.c in fnt.TIME_DIGITS and x0 - 0.5 <= g.x < x0 + 5 * sp
+                             and y < g.y < min(y + 4 * sp, st.top)), key=lambda g: g.x)
+            if num:
+                num[0].kind = 'volta'
+                numbers = tuple(int(n) for n in re.findall(r'\d+', num[0].text))
+            elif digits:
+                numbers = tuple(fnt.TIME_DIGITS[g.c] for g in digits)
+            elif x0 < st.x0 + 6 * sp:
+                numbers = None  # continued from the previous system
+            else:
+                continue
+            if st is top:
+                out.append((x0, x1, numbers, hook(x1, y), [st]))
+            else:
+                for v in out:
+                    if abs(v[0] - x0) < sp and abs(v[1] - x1) < sp:
+                        v[4].append(st)
     return sorted(out, key=lambda v: v[:2])  # (numbers may be None: not comparable)
 
 
@@ -507,7 +517,8 @@ def classify_texts(L, texts):
         near_st = min(staves, key=lambda s: abs(s.center - t.y))
         sys_number = t.text.strip().isdigit() and t.y < near_st.top \
             and any(sys_[0] is near_st for sys_ in systems)  # (a measure number, below)
-        if t.x1 < near_st.x0 + 0.5 and near_st.top - 2 * sp <= t.y <= near_st.yb + 3 * sp and not sys_number:
+        if t.x1 < near_st.x0 + 0.5 and near_st.top - 2 * sp <= t.y <= near_st.yb + 3 * sp and not sys_number \
+                and not CODA_WORD.match(t.text):
             t.kind = 'label'
             t.label_staff = near_st
         elif (t.y < staves[0].top - 6 * sp and not over_music(t)) \
@@ -807,7 +818,7 @@ def names_above(L, texts):
                 first_event[id(s_)] = min(first_event.get(id(s_), g.x), g.x)
     for t in texts:
         if t.kind is not None or not re.search(r'[^\W\d_]', t.text) or not t.flags & 16 \
-                or t.flags & 2:
+                or t.flags & 2 or CODA_WORD.match(t.text):
             continue
         below = [s_ for s_ in staves if 0 < s_.bar0 - t.y <= 4.5 * s_.sp]
         if not below:

@@ -27,7 +27,7 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
   music font too). A staff line is one segment per measure; barlines thicker than stems (3.6 draws them per staff, short).
   Tuplet numbers are italic text. `SLUR_TIPS`: a slur's tip stands over the head's centre, >= 0.85 sp off; a tie's 0.73.
   4.7 uses "oversized" heads (U+F4BA) with Bravura and Petaluma, whose time digits stand at centre -/+ 2 sp.
-  MuseScore 2: MScore font.
+  MuseScore 2: MScore font; its repeat dots' origins are half a space under them.
 - **Finale**: Maestro (symbol font: U+F000 + byte, Mac Roman), often with no program metadata (read through the font family).
   Stems as wide as barlines. Several beams in one path. Flags stack (8th + extensions). Italic digits are measure numbers, also
   inside a system. Voices = layers, rests about 3 sp off centre; a note of both voices printed once per stem. Dynamics about as far
@@ -60,7 +60,15 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
 - One-line staves (percussion) are five-line staves whose middle line is the line; their barlines' extent is `Staff.bar0`/`bar1`.
 - `tick_barlines`: short barlines at one x on every staff; barlines between the staves only (Mensurstriche): a note across one is tied
   over it (`common.carry_over`). `missing_barlines`: one staff lacking what all the others have.
-- Repeats: two dots beside a barline. Voltas: a hooked line over the top staff with its number; no hook at the end = open.
+- Repeats: two dots beside a barline. Voltas: a hooked line over the top staff with its number; no hook at the end = open. Its number
+  may be digits of the music font (LilyPond). Written in every part, `print-object="no"` where no bracket is printed.
+- Jumps (`jumps.py`): signs and texts on one line are one mark ("D.S. (sign) al Coda"); a coda sign right after "D.C." only if a word
+  leads to it ("al"), else it opens the next measure. Found before the lyrics, but "Fine" alone after them. Segno and coda at a
+  measure's start, the others at the end of the one whose barline they reach. Two coda signs without "To Coda": leave at the
+  first, land at the second, after the D.C. or D.S. "Coda" without a sign is a title unless something leads to it.
+- A coda set apart (staves that stop and start again on one line, as MuseScore 4 engraves it; a coda sign or "Coda" at the gap, else
+  it is an incipit): `apart.move_codas` moves it below its line before the layout, a system of its own. `StaffRead.moved` gives
+  back the printed height; no line break is written there (`Measure.apart`).
 - Multi-measure rests: a thick bar on the middle line, its count above (`multi_rests`); its end strokes are no barlines.
 - A clef change applies after its x; a clef with no note after it is a courtesy. A key signature's signs come in their fixed order:
   other accidentals at a barline are a chord's (displaced heads and several columns counted).
@@ -153,6 +161,8 @@ channel (`Log.assessment`), never warnings. Blind spot: a voice entering late wi
 - Accidentals, beams, percussion stems are the printed ones. Pitched stems are left to the reader.
 - Tempo marks are written once, in the top part (readers show them again otherwise), keeping the copy with a text; the text is a
   direction of its own with `system="only-top"` (in one with the metronome, MuseScore carries it to the next mark).
+- Jumps: the sign or words with their `<sound>` (`dalsegno="segno"`...), in the top part, as MuseScore exports them. MuseScore 4 reads
+  them as jumps only with its import preference "Infer text type" (`import/musicXml/importInferTextType`); 2 and 3 always.
 - Dynamics and hairpins carry a `placement`. No `spread` on a wedge: MuseScore draws a flat line. `<credit-type>` for its header fields.
 - Hairpins, dashed lines and marks between notes come after the staff's voices, in order of time, with <backup>/<forward>.
 - Numbers of slurs and wedges are given once the part is written (an end may stand before its start in the file).

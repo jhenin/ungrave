@@ -190,9 +190,9 @@ class PartWriter:
                 sub(el, 'bar-style', BAR_STYLES.get(m.barstyle, m.barstyle))
             if m.bar_fermata:
                 sub(el, 'fermata', type=FERMATAS[m.bar_fermata])
-        for nums, which in m.endings:
+        for nums, which, printed in m.endings:
             if (which == 'start') == (side == 'left'):
-                sub(el, 'ending', number=nums, type=which)
+                sub(el, 'ending', number=nums, type=which, print_object=None if printed else 'no')
         if m.repeat_start and side == 'left':
             sub(el, 'repeat', direction='forward')
         if m.repeat_end and side == 'right':
@@ -244,6 +244,10 @@ class PartWriter:
         sound = None
         if k.kind in ('words', 'rehearsal'):
             sub(what, k.kind, k.value)
+        elif k.kind == 'jump':
+            kind, words, name = k.value
+            sub(what, 'words' if words else 'segno' if kind == 'segno' else 'coda', words)
+            sound = {kind: 'yes' if kind in ('dacapo', 'fine') else name}
         elif k.kind == 'dynamic':
             sub(sub(what, 'dynamics'), k.value)
             sound = {'dynamics': LOUDNESS.get(k.value, 88)}

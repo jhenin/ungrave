@@ -214,6 +214,12 @@ program = "musescore"
 "U+E003" = "bracket_ends"  # bracketTop
 "U+E004" = "bracket_ends"  # bracketBottom
 "U+E044" = "repeat_dot"  # repeatDot
+"U+E043" = "repeat_dots"  # repeatDots (not seen)
+"U+E047" = "segno"  # segno
+"U+E04A" = "segno"  # segnoSerpent1
+"U+E04B" = "segno"  # segnoSerpent2
+"U+E048" = "coda"  # coda
+"U+E049" = "coda"  # codaSquare
 
 [blank]  # known glyphs with nothing to read
 chars = ["U+E000", "U+E001", "U+E002", "U+E003", "U+E004", "U+E26A", "U+E26B", "U+E0F5", "U+E0F6",

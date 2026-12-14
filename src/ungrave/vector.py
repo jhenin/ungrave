@@ -15,11 +15,13 @@ from fractions import Fraction as F
 import pymupdf
 
 from . import common, musicxml, voices
+from .apart import is_apart, printed_y
 from .common import build, fix_ties, page_layout, single_voice_runs
 from .extract import (bar_contours, dashed_arcs, drawn_breves, glyph_lines, merge_beam_pieces, merge_collinear,  # noqa: F401
                       music_fonts, read_hairpins, read_page, stroked_arcs)
 from .conventions import Conventions, add
 from .graph import check
+from .jumps import find_jumps
 from .layout import (find_staves, kept_extent, lay_out_lines, lay_out_staves, missing_barlines, same_width_verticals,  # noqa: F401
                      staff_barlines, tick_barlines)
 from .links import (dynamic_votes, match_arcs, place_hairpins, read_dynamics, read_tuplets, read_words,  # noqa: F401
@@ -52,6 +54,7 @@ def read_staves(L, si, system, where, figures, pageno, log):
         sdata = parse_staff(st, gs, stems, sys_barls, beams, ssp, staff_hsize(st.sp), where, log, fnt, sysdata.links,
                             align_sp=max(s_.sp for s_ in system) if mixed_sizes else None)
         sdata.page, sdata.sysno, sdata.glyphs = pageno, si + 1, gs
+        sdata.moved, sdata.apart = st.top - printed_y(P, st.top), is_apart(P, st.top)
         sdata.mensur = [x for x, s_ in mensur if s_ is st]
         # an acciaccatura: a short slanted stroke across a grace chord's stem (MuseScore 4)
         for ch in sdata.chords:
@@ -103,7 +106,8 @@ def read_system(L, si, system, lfnt, texts, labels, figures, hairpins, dashed, g
     # lyrics
     for st, sd in zip(system, sysdata):
         lyrics_for_staff(st, sd, [t for t in texts if t.staff is st], P.hlines, sp, where, log, lfnt)
-    sysdata.voltas = read_voltas(system, P, texts, sp)
+    sysdata.jumps = [j for j in L.jumps if j.staff in system]
+    sysdata.voltas = read_voltas(system, P, texts, sp, fnt)
     read_words(L, system, sysdata, texts, dashed, conv)
     name_staves(system, sysdata, labels)
     return sysdata
@@ -121,6 +125,7 @@ def survey(layouts):
         conv.thin_bars = add(conv.thin_bars, L.thin_bars)
     for L in layouts.values():
         lay_out_lines(L, conv)
+        find_jumps(L)
         classify_texts(L, L.P.texts)
         add_music_figures(L)
         style, texts = figure_style(L)
@@ -166,6 +171,7 @@ def read_page_systems(L, pageno, log, conv, figures, lfnt):
     texts = P.texts
     hairpins = read_hairpins(P.slants, sp / 4)
     mark_footer(L, texts)
+    find_jumps(L, fine=True)
     read_metronome(L, texts)
     mark_boxed(L, texts)
     names_above(L, texts)
@@ -185,7 +191,8 @@ def read_page_systems(L, pageno, log, conv, figures, lfnt):
         sysdata.messages = msgs
         out.append(sysdata)
     header = [t for t in texts if t.kind == 'header']
-    return out, dict(header=header, width=P.width, extent=kept_extent(staves, mus, texts, sp, P))
+    x0, y0, x1, y1 = kept_extent(staves, mus, texts, sp, P)
+    return out, dict(header=header, width=P.width, extent=(x0, printed_y(P, y0), x1, printed_y(P, y1)))
 
 
 def read_pages(layouts):

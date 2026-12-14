@@ -93,6 +93,8 @@ SYMBOLS = {
     'dyn_extra': ('DYN_EXTRA', 'glyphs that may be part of a dynamic run without naming it'),
     'repeat_dot': ('REPEAT_DOTS', 'the dots of a repeat barline, when not the augmentation dot'),
     'repeat_dots': ('REPEAT_PAIRS', 'one glyph drawing both dots of a repeat barline'),
+    'segno': ('SEGNO', 'the segno sign'),
+    'coda': ('CODA', 'the coda sign'),
     'line': ('LINE_GLYPHS', 'glyphs drawing straight lines: staff lines, stems, barlines (Encore): read as lines from '
                             'their ink'),
 }
@@ -370,7 +372,8 @@ ALL = tuple(ROLES) + tuple(SYMBOLS) + ('blank',)
 # what a staff's glyphs may be without being reported as unknown (`staff.parse_staff`; metronome notes are
 # read from texts, not staves)
 STAFF_ROLES = ('notehead', 'note', 'rest', 'accidental', 'clef', 'time_digit', 'time_symbol', 'flag', 'tremolo',
-               'tuplet_digit', 'articulation', 'dynamic', 'dot', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'blank')
+               'tuplet_digit', 'articulation', 'dynamic', 'dot', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'segno', 'coda',
+               'blank')
 
 
 def known(fnt, roles=ALL):

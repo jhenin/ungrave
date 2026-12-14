@@ -4,7 +4,7 @@ beside its own MusicXML export of the same score (the truth, as for the other re
 
     python tests/generated/generate.py [--tools DIR] [--only NAME...]
 
-Sources: the gap score (gaps.py: symbols the test scores lack) and the public MuseScore reference (Schütz).
+Sources: the gap score (gaps.py: symbols the test scores lack), the jump score (jumps.py: segno, coda, D.S., endings) and the public MuseScore reference (Schütz).
 Programs (tools folder, default ~/Projects/ungrave_related_software/tools): MuseScore 2.0.3 and 2.3.2 (MScore font),
 3.6.2 (Leland, LelandText dynamics) AppImages from MuseScore's mirror (ftp.osuosl.org/pub/musescore/releases), and
 MuseScore 4 (`mscore4portable` on the PATH) with each music font it bundles, chosen by a style file; LilyPond 2.12
@@ -29,10 +29,10 @@ FONTS4 = {"Leland": "Leland Text", "Bravura": "Bravura Text", "Petaluma": "Petal
           "Finale Maestro": "Finale Maestro Text", "Finale Broadway": "Finale Broadway Text",
           "Gonville": "Gonville Text", "MuseJazz": "MuseJazz Text", "Emmentaler": "MScore Text"}
 
-# warnings expected of every generated PDF: a MuseScore 2 PDF is read as its font's family (the first warning says
-# so); segno and coda are not read yet (gaps.py), unknown where the music font draws them
-COMMON_WARNINGS = [r"^source: musescore, its music font read as the \w+ family$",
-                   r"unknown glyph U\+E04[78] x1 not read$"]
+# warnings expected of every generated PDF: a MuseScore 2 PDF is read as its font's family (the first warning says so)
+COMMON_WARNINGS = [r"^source: musescore, its music font read as the \w+ family$"]
+# MuseScore 4 makes jumps of the marks of a MusicXML file only with this preference ("Infer text type based on content")
+INFER = "[import]\nmusicXml\\importInferTextType=true\n"
 
 
 def programs(tools):
@@ -73,9 +73,15 @@ def main():
         tmp = pathlib.Path(t)
         sys.path.insert(0, str(HERE))
         import gaps
+        import jumps
         # (gaps.xml: MuseScore 2.0 knows no .musicxml)
-        sources = {"gaps": tmp / "gaps.xml", "schutz": HERE.parent / "Schütz die mit Tränen.mxl"}
+        sources = {"gaps": tmp / "gaps.xml", "jumps": tmp / "jumps.xml",
+                   "schutz": HERE.parent / "Schütz die mit Tränen.mxl"}
         gaps.score().write("musicxml", fp=str(sources["gaps"]))
+        sources["jumps"].write_text(jumps.score(), encoding="utf-8")
+        config = tmp / "config"
+        (config / "MuseScore").mkdir(parents=True)
+        (config / "MuseScore" / "MuseScore4.ini").write_text(INFER, encoding="utf-8")
         for prog, (cmd, env, style) in programs(a.tools).items():
             if a.only and prog not in a.only:
                 continue
@@ -83,7 +89,8 @@ def main():
                 stem = f"{name}-{prog}"  # (no with_suffix: versions have dots)
                 try:
                     for suffix in (".pdf", ".mxl"):
-                        run(cmd, env, style, src, OUT / (stem + suffix), tmp)
+                        own = {"XDG_CONFIG_HOME": str(config)} if name == "jumps" and prog.startswith("ms4") else {}
+                        run(cmd, dict(env, **own), style, src, OUT / (stem + suffix), tmp)
                 except (subprocess.SubprocessError, OSError) as e:
                     print(f"{stem}: {e}", file=sys.stderr)
                     continue

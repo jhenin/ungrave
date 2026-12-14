@@ -4,6 +4,7 @@ import collections
 
 import pymupdf
 
+from .apart import move_codas
 from .model import Staff, VLine
 
 
@@ -49,6 +50,7 @@ class PageLayout:
         self.dynamics = {}  # `links.dynamic_votes`
         self.stems = []  # [VLine]
         self.barls = []  # [VLine]: the lines that may be barlines
+        self.jumps = []  # [Jump] (`jumps.find_jumps`)
         self.mmrests = {}  # multi-measure rests (`multi_rests`)
         self._staff_of = {}
 
@@ -145,7 +147,7 @@ def one_line_staves(lines, staves, vl):
     return out
 
 
-KEPT_TEXTS = ('used', 'lyric', 'label', 'header', 'tempo', 'tempo-part', 'volta', 'figure')
+KEPT_TEXTS = ('used', 'lyric', 'label', 'header', 'tempo', 'tempo-part', 'volta', 'figure', 'jump')
 
 
 def kept_extent(staves, mus, texts, sp, P=None):
@@ -582,7 +584,7 @@ def add_drawn_stems(L, drawn_stems):
 def lay_out_staves(P, fnt):
     """The `PageLayout` of a page: its staves, systems and their symbols, or None when it has no staves. `lay_out_lines`
     completes it, once the score's conventions are known."""
-    staves = find_staves(P.hlines, P.vlines)
+    staves = move_codas(P, fnt, find_staves)
     if not staves:
         return None
     staves = drop_incipits(P, staves)

@@ -66,6 +66,19 @@
 "flags.u6" = "U+E246"  # flag64thUp
 "flags.d6" = "U+E247"  # flag64thDown
 "dots.dot" = "U+E1E7"  # augmentationDot
+# the bold digits of the endings (LilyPond 2.24), and their full stop and comma
+"fattened.zero" = "U+E080"
+"fattened.one" = "U+E081"
+"fattened.two" = "U+E082"
+"fattened.three" = "U+E083"
+"fattened.four" = "U+E084"
+"fattened.five" = "U+E085"
+"fattened.six" = "U+E086"
+"fattened.seven" = "U+E087"
+"fattened.eight" = "U+E088"
+"fattened.nine" = "U+E089"
+"." = ""
+"," = ""
 "scripts.sforzato" = "U+E4A0"  # articAccentAbove
 "scripts.staccato" = "U+E4A2"  # articStaccatoAbove
 "scripts.tenuto" = "U+E4A4"  # articTenutoAbove
@@ -75,6 +88,10 @@
 "scripts.dmarcato" = "U+E4AD"  # articMarcatoBelow
 "scripts.ufermata" = "U+E4C0"  # fermataAbove
 "scripts.dfermata" = "U+E4C1"  # fermataBelow
+"scripts.segno" = "U+E047"  # segno
+"scripts.varsegno" = "U+E04B"  # segnoSerpent2
+"scripts.coda" = "U+E048"  # coda
+"scripts.varcoda" = "U+E049"  # codaSquare
 "scripts.rcomma" = "U+E4CE"  # breathMarkComma
 "scripts.trill" = "U+E566"  # ornamentTrill
 "scripts.mordent" = "U+E56D"  # ornamentMordent

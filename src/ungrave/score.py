@@ -5,6 +5,7 @@ import collections
 from fractions import Fraction as F
 
 from .common import boxed_numbers, check_onsets, numbered, key_alterations, note_name, untie_pitch_changes, voice_of
+from .jumps import resolve
 from .model import Event, Mark, Rest, Score, ScoreMeasure, ScorePart, Span, replace
 
 
@@ -71,12 +72,21 @@ def tempo_on_top(parts):
                 parts[0][mn].words.append(w)
 
 
+def add_jumps(marks, parts, staff):
+    """Puts the marks found by `jumps.resolve` in the measures of the top staff ([ScoreMeasure]): system marks, as a tempo."""
+    for mn, side, j, kind, name in marks:
+        m = staff[mn - 1]
+        end = max((e.onset + e.dur for ev in m.voices.values() for e in ev), default=F(0))
+        m.marks.append(Mark(F(0) if side == 'start' else end, 'jump', (kind, j.text, name),
+                            'below' if j.placement == 'below' and len(parts) == 1 else 'above'))
+
+
 def source_breaks(parts):
     """The source's line and page breaks: {measure number: 'system' or 'page'} (any part starting a system)."""
     breaks = {}
     for ms in parts:
         for mn, m in enumerate(ms, 1):
-            if m.newsys and mn > 1:
+            if m.newsys and not m.apart and mn > 1:
                 kind = 'page' if m.page != ms[mn - 2].page else 'system'
                 if breaks.get(mn) != 'page':
                     breaks[mn] = kind
@@ -316,7 +326,7 @@ class StaffWriter:
         self.hidden = False
         self.tied = {}
         self.tremolo = None  # the two-note tremolo started
-        self.voltas = []  # [(ScoreMeasure, index, (bracket key, numbers, closed))]
+        self.voltas = []  # [(ScoreMeasure, index, (bracket key, numbers, closed, printed))]
 
     def measures(self):
         out = [self.measure(mn, m) for mn, m in enumerate(self.parts[self.pi], 1)]
@@ -450,18 +460,18 @@ class StaffWriter:
     def endings(self):
         """Endings: consecutive measures under one bracket (a bracket without a number continues the one before it, across
         a system break). One drawn without a hook at its end (usually the last) is left open."""
-        groups = []  # [key, numbers, closed, [(ScoreMeasure, index)]]
-        for out, mn, (key, nums, closed) in self.voltas:
+        groups = []  # [key, numbers, closed, [(ScoreMeasure, index)], printed]
+        for out, mn, (key, nums, closed, printed) in self.voltas:
             g = groups[-1] if groups else None
             if g and (g[0] == key or (nums is None and not g[2])) and g[3][-1][1] + 1 == mn:
                 g[3].append((out, mn))
                 g[0], g[2] = key, closed
             elif nums is not None:
-                groups.append([key, nums, closed, [(out, mn)]])
-        for _, nums, closed, ms in groups:
+                groups.append([key, nums, closed, [(out, mn)], printed])
+        for _, nums, closed, ms, printed in groups:
             nums = ','.join(str(n) for n in nums)
-            ms[0][0].endings.append((nums, 'start'))
-            ms[-1][0].endings.append((nums, 'stop' if closed else 'discontinue'))
+            ms[0][0].endings.append((nums, 'start', printed))
+            ms[-1][0].endings.append((nums, 'stop' if closed else 'discontinue', printed))
 
 
 def make_score(parts, title, log, names, abbrevs, braces=(), groups=()):
@@ -473,8 +483,11 @@ def make_score(parts, title, log, names, abbrevs, braces=(), groups=()):
     check_onsets(parts, names, log)
     pickup, short, split = short_measures(parts)
     tempo_on_top(parts)
+    marks = resolve(parts)
     breaks = source_breaks(parts)
     staves = [StaffWriter(parts, pi, names[pi], pickup, short, split, breaks, log).measures() for pi in range(len(parts))]
+    if staves:
+        add_jumps(marks, parts, staves[0])
     out, part_of = [], {}  # index of a staff -> that of its part
     for pi in range(len(parts)):
         if pi in part_of:

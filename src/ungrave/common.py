@@ -11,6 +11,7 @@ import collections
 import copy
 from fractions import Fraction as F
 
+from .jumps import place
 from .model import Beam, Glyph, Measure, Note, Rest, replace  # noqa: F401
 
 DIATONIC = 'CDEFGAB'
@@ -136,8 +137,8 @@ def geometry(allsys, parts, names):
                 continue
             st, k = sd.staff, (sd.page, sd.sysno)
             b = systems.get(k)
-            systems[k] = (st.x0, st.top, st.x1, st.yb) if b is None else \
-                (min(b[0], st.x0), min(b[1], st.top), max(b[2], st.x1), max(b[3], st.yb))
+            systems[k] = (st.x0, st.top - sd.moved, st.x1, st.yb - sd.moved) if b is None else \
+                (min(b[0], st.x0), min(b[1], st.top - sd.moved), max(b[2], st.x1), max(b[3], st.yb - sd.moved))
     measures = collections.defaultdict(list)
     for pi, ms in enumerate(parts):
         for mn, m in enumerate(ms, 1):
@@ -184,6 +185,7 @@ def build(systems_all, log, nparts=4):
                 mi = next((i for i, (a, b) in enumerate(zip(starts, ends)) if a - 1 <= hp[2] < b - 1), None)
                 if mi and not any(starts[mi] - 1 <= it[1] <= hp[2] for it in items):
                     sd.hairpins[k] = (hp[0], hp[1], ends[mi - 1] - 1.5) + tuple(hp[3:])
+            jumps = [(j, *at) for j in sysdata.jumps for at in place(j, starts, ends, st.sp)]
             for mi, (a, b) in enumerate(zip(starts, ends)):
                 ts = [t for t in sd.times if a - 2 <= t[0] < b]
                 if ts:
@@ -196,9 +198,11 @@ def build(systems_all, log, nparts=4):
                     ev = [('r', a + 0.5, Rest(x=a + 0.5, dur=F(0), glyph='blank', invisible=True))]
                 reps = sd.repeats
                 if not ev and mi == 0 and 'forward' in reps.get(b, ()):
-                    continue  # a start-repeat barline after the clef and key: not a measure
-                # a volta (ending) bracket over the middle of the measure: (bracket key, numbers, closed)
-                volta = next((((sd.page, sd.sysno, v[0]), v[2], v[3]) for v in sysdata.voltas
+                    # a start-repeat barline after the clef and key: not a measure
+                    jumps = [(j, max(i, 1), side) for j, i, side in jumps]
+                    continue
+                # a volta (ending) bracket over the middle of the measure: (bracket key, numbers, closed, printed here)
+                volta = next((((sd.page, sd.sysno, v[0]), v[2], v[3], st in v[4]) for v in sysdata.voltas
                               if v[0] - 2 <= (a + b) / 2 <= v[1] + 2), None)
                 dyn = [d for d in sd.dyn if a - 10 <= d[0] < b - 10]
                 words = [w for w in sd.words if (a - 10 <= w[0] < b - 10) or (mi == 0 and w[0] < a)]
@@ -223,16 +227,16 @@ def build(systems_all, log, nparts=4):
                 else:
                     show = time if ts or not parts[pi] else None
                 parts[pi].append(Measure(hp_points=hpp, hp_kind=hpk, hp_cont=hpc, xa=a, xb=b, events=ev, time=show, key=curkey[pi],
-                                      clef=st.clef_at(a), dyn=dyn, words=words, meter=time, newsys=(mi == 0),
+                                      clef=st.clef_at(a), dyn=dyn, words=words, meter=time, newsys=(mi == 0), apart=sd.apart,
                                       barstyle=sd.barstyles.get(b),
                                       # its closing barline doesn't cross the staff (Mensurstrich)
                                       open_bar=any(abs(b - x_) < 1 for x_ in sd.mensur),
                                       bar_fermata=sd.bar_fermatas.get(b),
                                       repeat_start='forward' in reps.get(a, ()), repeat_end='backward' in reps.get(b, ()),
-                                      volta=volta,
+                                      volta=volta, jumps=[(j, side) for j, i, side in jumps if i == mi],
                                       page=sd.page, where=f"p{sd.page} s{sd.sysno}",
                                       # where the measure is printed (None for a hidden staff's filler)
-                                      filler=sd.filler, box=None if sd.filler else (a, st.top, b, st.yb)))
+                                      filler=sd.filler, box=None if sd.filler else (a, st.top - sd.moved, b, st.yb - sd.moved)))
                 # a multi-measure rest (`multi` measures under one bar): the measures after its first one, each a
                 # measure rest
                 multi = next((o.multi for k, _, o in ev if k == 'r' and o.multi), None)
@@ -243,10 +247,12 @@ def build(systems_all, log, nparts=4):
                         r = replace(ev[0][2], multi=None)
                         parts[pi].append(replace(m0, events=[('r', r.x, r)], time=None, newsys=False, dyn=[], words=[],
                                               hp_points=[], barstyle=None, bar_fermata=None, repeat_start=False,
-                                              repeat_end=False, multi=None))
+                                              repeat_end=False, jumps=[], multi=None))
                     m_last = parts[pi][-1]
                     m_last.barstyle, m_last.bar_fermata, m_last.repeat_end = m0.barstyle, m0.bar_fermata, m0.repeat_end
                     if multi > 1:
+                        m_last.jumps = [j for j in m0.jumps if j[1] == 'end']
+                        m0.jumps = [j for j in m0.jumps if j[1] == 'start']
                         m0.barstyle, m0.bar_fermata, m0.repeat_end = None, None, False
     return parts
 

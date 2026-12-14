@@ -35,8 +35,10 @@ by identity, copied with `replace`):
 |---|---|---|
 | `extract.py` | `read_page`: what a page draws; the only stage knowing how a program draws a thing | `PageGraphic` |
 | `layout.py` | staves, systems, the symbols of each staff, stems and barlines | `PageLayout` (`L`) |
+| `apart.py` | a coda set apart on its line, moved to a system of its own before the layout | |
 | `conventions.py` | how the score is drawn, measured on all pages first (`vector.survey`) | `Conventions` |
 | `texts.py` | header, lyrics, figured bass, tempo, voltas (`Text.kind`) | |
+| `jumps.py` | segno, coda, D.C., D.S., Fine: found before the other texts, placed by `common`, understood by `score` | `Jump`s |
 | `staff.py` | one staff's notes, rests, signatures (`parse_staff`, a function per step), voices | `StaffRead` |
 | `links.py` | ties and slurs, tuplets; dynamics, hairpins and words to their staff | `SystemRead` |
 | `parts.py` | brackets, braces, labels, which staff is which part, hidden staves | |
@@ -82,9 +84,10 @@ A warning that disappears isn't proof: a solution may hide a misreading. Check t
 - `tests/test_scores.py`: a class per reference score, with its `KNOWN` differences and `KNOWN_WARNINGS`, each with its reason,
   or ceilings (`MAX_...`) for a score expected to fail in places. Every `X.pdf` + `X.mxl` pair in `tests/private/` gets one,
   with attributes from `X.json`. References have export quirks: check the PDF before "fixing" a difference.
+- `tests/test_jumps.py`: segno, coda, D.C..., on made-up input and the generated jump score.
 - `tests/test_glyphs.py`: reading rules on made-up input, and on private scores named by `tests/private/rules.json`
   (`private_rule`); the glyph tool. `tests/test_gui.py`: the window, offscreen.
-- `tests/generated/`: scores engraved here with a known answer (`gaps.py`, `generate.py`: MuseScore 2, 3 and 4 with every font,
+- `tests/generated/`: scores engraved here with a known answer (`gaps.py`, `jumps.py`, `generate.py`: MuseScore 2, 3 and 4 with every font,
   LilyPond 2.12; output in `out/`, gitignored). A long score is tested by an extract; the whole is in `tests/private/full/`.
 - PDFs are gitignored. Tests run with `UNGRAVE_DATA=''` (no user glyph data).
 
@@ -107,7 +110,7 @@ Reference scores in `tests/` (KNOWN = differences of the reference, explained in
 
 ## Known limits
 
-- Not read: segno/coda, D.C./D.S., ottava lines, chord symbols, ligature brackets, figures above the staff, slurs from one
+- Not read: ottava lines, chord symbols, ligature brackets, figures above the staff, slurs from one
   staff to another (warning), a rest printed once for two voices, tuplets whose number is printed only on the first group,
   accents drawn as shapes over a text.
 - A book of parts (each from measure 1) is read as one part. The instruments of a drum set's lines aren't named.
