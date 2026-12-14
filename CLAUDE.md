@@ -47,7 +47,7 @@ by identity, copied with `replace`):
 | `score.py` | `make_score`: everything in time: upbeats, spelling, slurs, hairpins, endings | `Score` |
 | `musicxml.py` | `score_xml`: the only code that knows MusicXML; decides nothing musical | text |
 
-- `vector.py` runs them (`read_pages`: `survey`, then `read_page_systems` -> `read_system`; `parse_page`: one page alone, for
+- `vector.py` runs them (`lay_out_score`, which also brings unusual page sizes to the usual one, then `read_pages`: `survey`, then `read_page_systems` -> `read_system`; `parse_page`: one page alone, for
   tools and tests) and re-exports the names used elsewhere. Functions taking `L` unpack what they use at their start; one that
   changes a field stores it back (`L.stems = stems`).
 - `graph.py`: `LinkGraph`, one per system (`SystemRead.links`): which symbol belongs to which, noted by each rule as it decides
@@ -75,6 +75,9 @@ by identity, copied with `replace`):
 `scripts/readings.py`: the test scores as read (`model.Reading`, from `vector.read_score`), saved in `tests/readings/` and read again
 by themselves when the code or the PDF changes: for any question or count over all of them (`for name, r in readings.load():`).
 `offsets.py` and `assess.py` without a PDF use them.
+
+`scripts/rescale.py [NAME] [-v]`: are the test scores read the same on pages 0.5 to 2.5 times as large (80 s)? A few borderline
+differences are left; a new rule with a distance in points adds more.
 
 Other scripts: `compare.py out.musicxml ref.mxl` (note by note; not dynamics, texts or articulations), `offsets.py` (distances
 of links and of their rivals), `timings.py` (seconds per stage), `profile_dump.py` (the profile a PDF is read with; diff two

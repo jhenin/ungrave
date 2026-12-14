@@ -77,6 +77,8 @@ python web/native_ref.py /tmp/native Victoria && python web/spike/same.py /tmp/n
 - `python scripts/offsets.py [score.pdf ...] [--csv rows.csv]`: offsets of each kind of link the reader made (stem,
   flag, beam, dot, accidental, articulation) and of the nearest candidate it rejected, as histograms in staff spaces
   per program: whether a distance threshold has room, and where.
+- `python scripts/rescale.py [name] [--by 0.5 2.5] [-v]`: converts the test scores on smaller and larger pages and compares the
+  results: a difference shows a distance that should be in staff spaces, or a decision hanging by a thread.
 - `python scripts/readings.py [name]`: saves what the converter reads of the test scores in `tests/readings/` (not versioned), and
   counts it; `readings.load()` gives it to other scripts in seconds, up to date with the code. `offsets.py` and `assess.py`
   use it when no PDF is given.

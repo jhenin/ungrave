@@ -1,5 +1,4 @@
 """The parts of a score: which staff of each system belongs to which part, hidden staves, braces and groups."""
-import itertools
 import re
 import types
 from fractions import Fraction as F
@@ -102,34 +101,54 @@ class PartProfile:
         also for "Coro I + II"). `named`: per staff the parts its label names ("S." in both choirs): one of them."""
         n, k = len(self.clefs), len(sysdata)
         whole = next((g for g in sysdata.groups if k > 1 and len(g.staves) == k), None)
-        best = None
-        for combo in itertools.combinations(range(n), k):
-            if any(f is not None and f != c for f, c in zip(fixed, combo)):
-                continue
-            if named and any(ks and c not in ks for c, ks in zip(combo, named)):
-                continue
-            if any(f is None and (self.clefs[c] != sd.staff.clef or self.staffno[c] != sd.staffno)
-                   for c, sd, f in zip(combo, sysdata, fixed)):
-                continue
-            # (a label naming several parts, "S." of two choirs, is the first's: one choir alone; their ranges are alike)
-            score = -2.0 * sum(c != ks[0] for c, ks in zip(combo, named or ()) if ks)
-            for c, sd in zip(combo, sysdata):
-                ps = self.pitches(sd)
+        worth = []  # per staff, {part it may be: its score}
+        for j, (sd, f) in enumerate(zip(sysdata, fixed)):
+            ps, ks = self.pitches(sd), named[j] if named else []
+            worth.append({})
+            for c in range(j, n - k + j + 1):
+                if f is not None and f != c or ks and c not in ks or f is None and (
+                        self.clefs[c] != sd.staff.clef or self.staffno[c] != sd.staffno):
+                    continue
+                # (a label naming several parts, "S." of two choirs, is the first's: one choir alone; their ranges are alike)
+                worth[j][c] = -2.0 * bool(ks and c != ks[0]) + (c in prev)
                 if ps and self.cnt[c]:
-                    score -= abs(sum(ps) / len(ps) - self.sum[c] / self.cnt[c]) / 3  # in thirds
-                if c in prev:
-                    score += 1
+                    worth[j][c] -= abs(sum(ps) / len(ps) - self.sum[c] / self.cnt[c]) / 3  # in thirds
+
+        def apart(combo):
             # (the staves of one bracket are of one group: not the sopranos of a choir with the basses of the other)
+            out = 0
             for g in sysdata.groups if groups else ():
-                mine = {combo[j] for j in g.staves}
-                if 1 < len(mine) < n and not any(mine <= set(f.staves) for f in groups):
-                    score -= 2 * k
-            for g in groups if whole else ():
-                if g.name and whole.name and set(combo) <= set(g.staves):
-                    score += k * (2 if g.name == whole.name else
-                                  1 if re.match(re.escape(g.name) + r'\b', whole.name) else 0)
-            if best is None or score > best[0]:
-                best = (score, list(combo))
+                if max(g.staves) == len(combo) - 1:
+                    mine = {combo[j] for j in g.staves}
+                    if 1 < len(mine) < n and not any(mine <= set(f.staves) for f in groups):
+                        out += 2 * k
+            return out
+
+        def together(combo):
+            return sum(k * (2 if g.name == whole.name else 1 if re.match(re.escape(g.name) + r'\b', whole.name) else 0)
+                       for g in groups if g.name and whole.name and combo <= set(g.staves)) if whole else 0
+        # every choice in order, but for those that can't be better than the best one so far: there are millions for an
+        # orchestra with half its staves hidden
+        most = together(set())
+        ahead = [most] * (k + 1)  # what the staves from j on may add at most
+        for j in range(k - 1, -1, -1):
+            ahead[j] = ahead[j + 1] + max(worth[j].values(), default=0)
+        best = None
+
+        def choose(combo, score):
+            nonlocal best
+            j = len(combo)
+            if best is not None and score + ahead[j] <= best[0] + 1e-9:
+                return
+            if j == k:
+                score += together(set(combo))
+                if best is None or score > best[0]:
+                    best = (score, combo)
+                return
+            for c, w in worth[j].items():
+                if not combo or c > combo[-1]:
+                    choose(combo + [c], score + w - apart(combo + [c]))
+        choose([], 0.0)
         return best and best[1]
 
 

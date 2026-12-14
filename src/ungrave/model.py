@@ -296,6 +296,7 @@ class Measure:
     events: list = field(default_factory=list)  # [('c', x, chord) | ('r', x, Rest)] by x
     meter: tuple | None = None  # (num, den[, symbol[, printed numerator]]) in force; None: not known
     time: tuple | None = None  # a time signature to write
+    sp: float = 4.0  # its staff's staff space
     printed: tuple | None = None  # the meter printed, where `meter` is the length of its content (`score.lengths_by_content`)
     key: int = 0  # fifths
     clef: str | None = None  # in force at its start

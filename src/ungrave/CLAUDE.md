@@ -3,6 +3,14 @@
 Each rule with the reason it needs; the code's comments hold the details and thresholds (in staff spaces, `sp`). Where a number
 of one program is given, it is what was measured on one or two scores.
 
+## Size
+
+Some distances are in points, right for staff spaces of 3.2-5.2 pt (all the test scores). `vector.lay_out_score` brings any other
+score to 4 pt by rescaling the whole PDF in memory (`extract.resize`) before anything is read: so no stage knows of it, and what goes
+out is divided by the scale (`geometry['scale']`, the page's layout). The staff space measured is believed only if the noteheads'
+width agrees: at a wrong size, staves are missed or found several times. Write new distances in `sp` all the same;
+`scripts/rescale.py` finds the ones that aren't.
+
 ## Conventions measured on the score
 
 `vector.survey` measures each on every page before using it on any, one after the other (each needs the ones before). Always:
@@ -144,6 +152,8 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
   under other codes: `fonts/data/text_fonts.toml`. A word printed twice at one place is one.
 - A dynamic's staff: the upper one if its kind of staff takes them below and the lower one's doesn't take them above, and the
   reverse; else the nearest, with `dyn_above_bias`. cresc./dim. and dashed lines alike; other texts go to the staff below them.
+  In time: a note's own up to 1 sp right of it (a text: 1.25), else between two notes; from 3 sp left of a barline the next measure's
+  (`score.DYNAMIC_REACH`, `common.BAR_REACH`: where the references have them).
   ("Between a piano's staves: the upper" was tried and dropped: the references disagree.)
 - A dashed line with no text, or its text in parentheses, at a system's start continues the part's last one.
 - Numbers: at a system's start, above its top staff or under its last one, measure numbers; in boxes, measure numbers when most count
@@ -154,7 +164,8 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
 ## Parts
 
 - `assign_parts`: labels first (a label naming several parts limits the choice to them), else the order-preserving choice of
-  parts with the right clefs, near ranges and the previous system's parts (`PartProfile.match`).
+  parts with the right clefs, near ranges and the previous system's parts (`PartProfile.match`: a search that leaves out what can't
+  win, for an orchestra's millions of choices).
 - Braced staves are one part. Bracket and brace are told apart by their reach; brackets may hold one staff. A name at a bracket's
   middle is the group's. Names may stand above a staff (Finale's percussion, a staff entering).
 - A part left out of a system gets filler measures, hidden there. A single unlabelled part gets no name.

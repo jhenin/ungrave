@@ -26,6 +26,9 @@ CLEF_BOTTOM = {'treble': ('E', 4), 'treble8': ('E', 3), 'treble8va': ('E', 5), '
 PERCUSSION = ('percussion', 'percussion1')
 
 
+BAR_REACH = 3  # staff spaces left of a barline where a dynamic or a text is already the next measure's
+
+
 def note_name(clef, steps):
     """(step, octave) of the note `steps` diatonic steps above the bottom line of `clef`."""
     base = CLEF_BOTTOM[clef]
@@ -204,8 +207,8 @@ def build(systems_all, log, nparts=4):
                 # a volta (ending) bracket over the middle of the measure: (bracket key, numbers, closed, printed here)
                 volta = next((((sd.page, sd.sysno, v[0]), v[2], v[3], st in v[4]) for v in sysdata.voltas
                               if v[0] - 2 <= (a + b) / 2 <= v[1] + 2), None)
-                dyn = [d for d in sd.dyn if a - 10 <= d[0] < b - 10]
-                words = [w for w in sd.words if (a - 10 <= w[0] < b - 10) or (mi == 0 and w[0] < a)]
+                dyn = [d for d in sd.dyn if a - BAR_REACH * st.sp <= d[0] < b - BAR_REACH * st.sp]
+                words = [w for w in sd.words if (a - BAR_REACH * st.sp <= w[0] < b - BAR_REACH * st.sp) or (mi == 0 and w[0] < a)]
                 kc = [k for x, k in sd.keychanges if a - 2 <= x < b - 2]
                 if mi == 0:
                     curkey[pi] = st.key
@@ -226,7 +229,7 @@ def build(systems_all, log, nparts=4):
                     show = time if prev is None or prev != time else None
                 else:
                     show = time if ts or not parts[pi] else None
-                parts[pi].append(Measure(hp_points=hpp, hp_kind=hpk, hp_cont=hpc, xa=a, xb=b, events=ev, time=show, key=curkey[pi],
+                parts[pi].append(Measure(hp_points=hpp, hp_kind=hpk, hp_cont=hpc, xa=a, xb=b, sp=st.sp, events=ev, time=show, key=curkey[pi],
                                       clef=st.clef_at(a), dyn=dyn, words=words, meter=time, newsys=(mi == 0), apart=sd.apart,
                                       barstyle=sd.barstyles.get(b),
                                       # its closing barline doesn't cross the staff (Mensurstrich)

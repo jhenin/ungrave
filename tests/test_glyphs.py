@@ -1355,6 +1355,45 @@ class TestVectorRules(unittest.TestCase):
         self.assertEqual(read([glyph('\ue0a2', 53, 60, 6)], ' = 60', 59, 84), ([], 1, 0))
         self.assertEqual(read([quarter], 'dolce', 59, 84, [stem]), ([], 1, 1))
 
+    def test_resize(self):
+        # a page with all it draws, on a tree whose pages inherit their size, with a corner that isn't at 0
+        import pymupdf
+        from ungrave.extract import resize
+        doc = pymupdf.open()
+        page = doc.new_page(width=300, height=400)
+        page.insert_text((50, 100), "Freude", fontsize=10)
+        page.draw_line((20, 30), (220, 30), width=0.5)
+        doc.xref_set_key(page.xref, 'MediaBox', 'null')
+        doc.xref_set_key(int(doc.xref_get_key(page.xref, 'Parent')[1].split()[0]), 'MediaBox', '[-10 -20 290 380]')
+        doc = pymupdf.open('pdf', doc.tobytes())
+
+        def drawn(page):
+            s = page.get_text('dict')['blocks'][0]['lines'][0]['spans'][0]
+            d = page.get_drawings()[0]
+            return [*page.rect, s['size'], *s['origin'], *d['rect'], d['width']]
+        for a, b in zip(drawn(doc[0]), drawn(resize(doc, 2.5)[0])):
+            self.assertAlmostEqual(2.5 * a, b, places=2)
+
+    def test_parts_of_an_orchestra(self):
+        # half the staves of 24 alike hidden: millions of choices, found at once
+        import time
+        from types import SimpleNamespace as NS
+        from ungrave.parts import PartProfile
+
+        class System(list):
+            groups = ()
+
+        def staves(steps):
+            return System(NS(staff=NS(clef='treble'), staffno=None,
+                             chords=[[NS(clef=None, steps=s)]]) for s in steps)
+        profile = PartProfile(staves([0] * 24))
+        for i, (sd, part) in enumerate(zip(staves(range(0, 48, 2)), range(24))):
+            sd.part = part
+            profile.add([sd])
+        t = time.monotonic()
+        self.assertEqual(profile.match(staves(range(2, 48, 4)), [], [None] * 12), list(range(1, 24, 2)))
+        self.assertLess(time.monotonic() - t, 2)
+
     def test_word_printed_twice(self):
         # a word drawn twice at one place (to look bold) is one; the same word elsewhere is another
         import pymupdf

@@ -181,7 +181,12 @@ def locate_run(name, a, b, geo):
 
 
 def locate(warning, geo):
-    """[(page, box)] where `warning` is printed (box: x0, y0, x1, y1 in points), [] if unknown."""
+    """[(page, box)] where `warning` is printed (box: x0, y0, x1, y1 in points of the source), [] if unknown."""
+    scale = geo.get('scale', 1)  # (of the pages as they were read: `vector.lay_out_score`)
+    return [(page, tuple(v / scale for v in box)) for page, box in locate_as_read(warning, geo)]
+
+
+def locate_as_read(warning, geo):
     m = RUN.match(warning)
     if m and (m.group(3) or m.group(1) in ALL_PARTS):
         run = locate_run(m.group(1), int(m.group(2)), int(m.group(3) or m.group(2)), geo)

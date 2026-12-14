@@ -36,7 +36,6 @@ import math
 import pathlib
 import sys
 
-import pymupdf
 import readings
 
 from ungrave import detect, profile_for, vector
@@ -91,7 +90,7 @@ def scores(pdfs):
         if fnt is None:
             print(f"{pdf.name}: skipped (backend {backend}: no vector profile)", file=sys.stderr)
             continue
-        layouts = {pn: vector.lay_out_staves(vector.read_page(page, fnt), fnt) for pn, page in enumerate(pymupdf.open(pdf), 1)}
+        layouts = vector.lay_out_score(str(pdf), fnt)[1]
         yield pdf.name, backend, {pn: (layouts[pn].P, sy, fnt) for pn, (sy, _, _) in vector.read_pages(layouts).items() if sy}
 
 

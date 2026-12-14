@@ -8,7 +8,6 @@ Prints chords (position, glyph, stem, beams, duration, beam types) with what eac
 """
 import sys
 
-import pymupdf
 
 from ungrave import detect, profile_for, vector
 from ungrave.model import replace
@@ -17,11 +16,14 @@ from ungrave.model import replace
 def main():
     pdf, pg, sysi, staffi = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
     x0, x1 = (float(sys.argv[5]), float(sys.argv[6])) if len(sys.argv) > 6 else (0, 1e9)
-    page = pymupdf.open(pdf)[pg - 1]
     backend = detect(pdf)
     fnt = profile_for(pdf, backend)
     if fnt is None:
         sys.exit(f"{pdf}: no backend recognises this PDF")
+    doc, _, scale = vector.lay_out_score(pdf, fnt)
+    if scale != 1:
+        print(f"(the pages are read {scale:.2f} times as large: so are the positions)")
+    page = doc[pg - 1]
     beams = vector.read_page(page, fnt).beams
     systems, _ = vector.parse_page(page, pg, print, fnt=fnt)
     skip = set(fnt.NOTEHEADS)

@@ -373,6 +373,30 @@ class TestDetection(unittest.TestCase):
             self.assertEqual(detect_why(str(path)), ("capella", "capella"))
 
 
+class TestSizes(unittest.TestCase):
+    def test_any_size_of_page(self):
+        # a score reads the same on pages of another size, its warnings are marked at the same place (`vector.lay_out_score`)
+        import pymupdf
+        from ungrave import convert, proof
+        from ungrave.extract import resize
+        from same_score import differences
+        for pdf in (HERE / "Victoria.pdf", HERE / "IMSLP19716-PMLP46230-O_Magnum_Mysterium.pdf"):
+            with self.subTest(pdf.name), tempfile.TemporaryDirectory() as d:
+                d = pathlib.Path(d)
+                places = {}
+                for size in (1, 0.4, 3):
+                    resize(pymupdf.open(pdf), size).save(d / "in.pdf")
+                    geo = convert(str(d / "in.pdf"), str(d / f"{size}.musicxml")).geometry
+                    places[size] = [v / size for v in proof.locate("p1 s1: x", geo)[0][1]]
+                    staff = re.search(r"<millimeters>(.*?)<", (d / f"{size}.musicxml").read_text(encoding="utf-8"))
+                    places[size].append(float(staff.group(1)) / size)
+                    self.assertEqual([x for x in differences(d / "1.musicxml", d / f"{size}.musicxml")
+                                      if not x[2:].startswith("header: defaults")], [])
+                for size in (0.4, 3):
+                    for a, b in zip(places[1], places[size]):
+                        self.assertAlmostEqual(a, b, delta=0.1)
+
+
 class TestUnreadable(unittest.TestCase):
     """Scores whose music can't be read end in UnsupportedPDF or warnings, not a crash."""
 

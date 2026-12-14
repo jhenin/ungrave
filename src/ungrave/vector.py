@@ -5,11 +5,12 @@ and slurs, lyrics, texts, dynamics, staff labels and groups, up to the `StaffRea
 `common.build` assembles into measures.
 
 What differs between programs (glyph tables, symbol encodings, how to tell stems from barlines, voices,
-placement habits) is a font profile `fnt` (see `profiles`), given by each backend module. All tolerances
-are in staff spaces (`sp`), measured from the staff lines.
+placement habits) is a font profile `fnt` (see `profiles`), given by each backend module. Tolerances are in staff
+spaces (`sp`), measured from the staff lines, but for some in points: `lay_out_score` brings unusual sizes to the usual ones.
 """
 import collections
 import re
+import statistics
 from fractions import Fraction as F
 
 import pymupdf
@@ -18,7 +19,7 @@ from . import common, musicxml, voices
 from .apart import is_apart, printed_y
 from .common import build, fix_ties, page_layout, single_voice_runs
 from .extract import (bar_contours, dashed_arcs, drawn_breves, glyph_lines, merge_beam_pieces, merge_collinear,  # noqa: F401
-                      music_fonts, read_hairpins, read_page, stroked_arcs)
+                      music_fonts, read_hairpins, read_page, resize, stroked_arcs)
 from .conventions import Conventions, add
 from .graph import check
 from .jumps import find_jumps
@@ -342,15 +343,45 @@ def is_scan(page):
     return sum(abs(pymupdf.Rect(i['bbox']) & page.rect) for i in page.get_image_info()) > 0.5 * abs(page.rect)
 
 
-def read_score(doc, src, fnt, p0, p1):
+NORMAL_SIZES = 3.2, 5.2  # staff spaces, in points, read as they are: those of all the test scores
+NORMAL_SIZE = 4.0  # the others are brought to this one
+
+
+def staff_space(drawn, layouts, fnt):
+    """The usual staff space of a score, in points, or None (no noteheads). The staves' own where it agrees with the noteheads,
+    0.9 to 1.75 staff spaces wide in every font; on pages of an unusual size staves may be missed, or lines taken for staves."""
+    widths = [g.bbox[2] - g.bbox[0] for P in drawn.values() for g in P.symbols if g.c in fnt.NOTEHEADS]
+    if not widths:
+        return None
+    width, sps = statistics.median(widths), [L.sp for L in layouts.values() if L]
+    sp = statistics.median(sps) if sps else 0
+    return sp if 0.85 * sp < width < 1.9 * sp else width / 1.3
+
+
+def lay_out_score(src, fnt):
+    """(the PDF `src`, {page number: PageLayout or None}, scale): the PDF with its pages enlarged or reduced `scale` times when
+    its staves are of an unusual size: many distances are in points, right at the usual sizes."""
+    original = doc = pymupdf.open(src)
+    scale = 1
+    for _ in range(3):  # (the first measure may be a rough one)
+        drawn = {pn: read_page(doc[pn - 1], fnt) for pn in range(1, len(doc) + 1)}
+        layouts = {pn: lay_out_staves(P, fnt) for pn, P in drawn.items()}
+        sp = staff_space(drawn, layouts, fnt)
+        if sp is None or NORMAL_SIZES[0] <= sp <= NORMAL_SIZES[1]:
+            break
+        scale *= NORMAL_SIZE / sp
+        doc = resize(original, scale)
+    return doc, layouts, scale
+
+
+def read_score(doc, src, fnt, p0, p1, layouts):
     """Reads the PDF `doc` (the file `src`) with the font profile `fnt`: the `Reading` from which the score is written. All its
-    pages are read; `p0`, `p1`: those asked for, the only ones warned about."""
+    pages are read; `p0`, `p1`: those asked for, the only ones warned about. `layouts`: see `lay_out_score`."""
     from . import fonts  # (here: the font modules import this one)
     from .fonts import shapes
     logs = common.Log()
     allsys = []
     header = None
-    layouts = {pn: lay_out_staves(read_page(doc[pn - 1], fnt), fnt) for pn in range(1, len(doc) + 1)}
     # staves without any music on some pages only: pages from another program, their music font not the document's (a
     # document without any music is the caller's: see `read_by_shapes`); a font renumbered by a PDF printer is read by its
     # glyphs' shapes. Such pages follow their own conventions
@@ -423,9 +454,9 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     """Convert PDF `src` to MusicXML `dst` with the font profile `fnt`. Returns the list of warnings.
     The whole score is always read (time signature, part names and ties come from earlier pages);
     only the measures of the requested pages are written."""
-    doc = pymupdf.open(src)
+    doc, layouts, scale = lay_out_score(src, fnt)
     p0, p1 = first_page or 1, last_page or len(doc)
-    r = read_score(doc, src, fnt, p0, p1)
+    r = read_score(doc, src, fnt, p0, p1, layouts)
     pages, allsys, parts, names, first_music, logs = r.pages, r.systems, r.parts, r.names, r.first_music, r.warnings
     if (p0, p1) != (1, len(doc)):
         for ms in parts:
@@ -442,7 +473,7 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     if unnamed:
         # (a single part without a label, an instrumental part: no name, not "Part 1"; warnings still name it so)
         score.parts[0].name = score.parts[0].abbrev = None
-    logs.geometry = common.geometry(allsys, parts, names)
+    logs.geometry = common.geometry(allsys, parts, names) | {'scale': scale}
     # the self-assessment of each system (see assess_system): not warnings, a side channel
     logs.assessment = [(f"p{sy[0].page} s{sy[0].sysno}", sy.assessment) for sy in allsys
                        if sy.assessment is not None]
@@ -453,5 +484,7 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     ext = (min(e[0] for e in ext), min(e[1] for e in ext), max(e[2] for e in ext), max(e[3] for e in ext)) \
         if ext else None
     logs.append(f"header: {info}")
-    musicxml.save(dst, musicxml.score_xml(score, info, page_layout(doc[allsys[0][0].page - 1], sps[len(sps) // 2], ext)))
+    page = page_layout(doc[allsys[0][0].page - 1], sps[len(sps) // 2], ext)
+    page = {k: tuple(x / scale for x in v) if isinstance(v, tuple) else v / scale for k, v in page.items()}
+    musicxml.save(dst, musicxml.score_xml(score, info, page))
     return logs

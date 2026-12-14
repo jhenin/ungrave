@@ -391,6 +391,34 @@ def read_shapes(page, P):
     return slant, flat, ticks
 
 
+def resize(doc, factor):
+    """A copy of a PDF, in memory, with its pages `factor` times as large and all they draw."""
+    doc = pymupdf.open('pdf', doc.tobytes())
+    for page in doc:
+        boxes = {k: [v * factor for v in r] for k in ('MediaBox', 'CropBox')
+                 if (r := page_box(doc, page.xref, k))}
+        pymupdf.TOOLS._insert_contents(page, f"{factor:.6f} 0 0 {factor:.6f} 0 0 cm\n".encode(), False)
+        for annot in page.annots():  # (drawn in their own rectangle, not by the page's contents)
+            if r := page_box(doc, annot.xref, 'Rect'):
+                doc.xref_set_key(annot.xref, 'Rect', f"[{' '.join(f'{v * factor:.4f}' for v in r)}]")
+        for k, r in boxes.items():
+            doc.xref_set_key(page.xref, k, f"[{' '.join(f'{v:.4f}' for v in r)}]")
+    return pymupdf.open('pdf', doc.tobytes())
+
+
+def page_box(doc, xref, key):
+    """The four numbers of a page's box, its own or inherited from the pages' tree, or None."""
+    while xref:
+        kind, value = doc.xref_get_key(xref, key)
+        if kind == 'xref':
+            value = doc.xref_object(int(value.split()[0]))
+        if kind in ('array', 'xref'):
+            return [float(v) for v in value.strip('[] \n').split()]
+        kind, value = doc.xref_get_key(xref, 'Parent')
+        xref = int(value.split()[0]) if kind == 'xref' else 0
+    return None
+
+
 def read_page(page, fnt):
     """The `PageGraphic` of one page: the symbols of the music font, text spans, lines and shapes."""
     glyphs, spans, hyphens = read_spans(page, fnt)

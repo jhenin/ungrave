@@ -175,6 +175,12 @@ def spell(parts, pi, mn, tied):
     return spelled
 
 
+# how far right of a note, in staff spaces, a dynamic or a text is still its own, not one between two notes: where most of the
+# reference scores have them (dynamics are centred under their note, texts start at it). Further for marks that aren't of a note
+# (rehearsal and tempo marks), and after the measure's last note, where there is no other
+DYNAMIC_REACH, TEXT_REACH, MARK_REACH = 1, 1.25, 2
+
+
 class Slurs:
     """The slurs of a part being read, in order."""
 
@@ -421,9 +427,11 @@ class StaffWriter:
                         out.marks.append(Mark(total, 'clef', obj[0].clef))
                         self.clef = obj[0].clef
                     # texts and dynamics go with the main voice's timeline
-                    while words and words[0][0] <= x + 8:
+                    last = obj is vev[-1][2]
+                    while words and words[0][0] <= x + m.sp * (
+                            MARK_REACH if last or len(words[0]) > 2 and words[0][2] in ('rehearsal', 'tempo') else TEXT_REACH):
                         out.marks.append(text_mark(words.pop(0), total))
-                    while dyn and dyn[0][0] <= x + 8:
+                    while dyn and dyn[0][0] <= x + (MARK_REACH if last else DYNAMIC_REACH) * m.sp:
                         out.marks.append(dynamic_mark(dyn.pop(0), total))
                 if kind == 'r':
                     e = self.rest_event(mn, m, obj, total, mlen, only_rest, out)
