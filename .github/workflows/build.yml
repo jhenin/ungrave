@@ -151,7 +151,7 @@ jobs:
           .venv/bin/python web/native_ref.py native Victoria "Schütz die mit Tränen"
           web/test_app.sh site browser Victoria "Schütz die mit Tränen"
           python3 web/spike/same.py native browser
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
@@ -167,4 +167,4 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

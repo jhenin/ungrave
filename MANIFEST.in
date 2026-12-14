@@ -7,3 +7,4 @@ prune scripts
 prune tests
 include tests/test_*.py
 exclude .gitignore CLAUDE.md CONTRIBUTING.md uv.lock
+global-exclude CLAUDE.md
