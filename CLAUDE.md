@@ -37,13 +37,19 @@ project. One backend per source program: `encore`, `musescore`, `finale`,
   `replace(x, field=...)` copies. Objects compare by identity. Line tuples unpack in field order.
 - The reading pipeline for PDFs with vector staff lines, stems and barlines and a music font, in stages:
   `extract.py` (`read_page`: PDF page -> `PageGraphic`; the only stage that knows how a program draws a thing: line
-  glyphs, hairline bundles, curves in pieces), `layout.py` (`lay_out` -> `PageLayout` `L`: staves, systems, the symbols of
+  glyphs, hairline bundles, curves in pieces), `layout.py` (`lay_out_staves`, `lay_out_lines` -> `PageLayout` `L`: staves, systems, the symbols of
   each staff, stems and barlines), `texts.py` (header, lyrics, figured bass, tempo, voltas: `Text.kind`), `staff.py`
   (`parse_staff`: one function per step; `layer_voices`, `cross_staff_beams`), `links.py` (ties and slurs, tuplets,
   dynamics, hairpins and words to their staff), `parts.py` (brackets, braces, labels, `assign_parts`, hidden staves).
-  `vector.py` runs them (`parse_page`, `read_system`, `assess_system`, the generic `convert`) and re-exports the names
+  `vector.py` runs them (`read_pages`: `survey`, then `read_page_systems` -> `read_system`; `assess`; the generic `convert`;
+  `parse_page`: one page alone, for tools and tests) and re-exports the names
   used elsewhere. Functions taking `L` unpack what they use at their start; one that changes a field stores it back
   (`L.stems = stems`).
+- `src/ungrave/conventions.py`: `Conventions`, what the score's pages show of how it is drawn (bars as thin as stems, style
+  and depth of the figured bass, style and row heights of the lyrics, hyphens, side of the dynamics). `vector.survey` measures
+  each on every page before it is used on any, one after the other (each needs the ones before); then a page is read by
+  itself, with the score's conventions. Everywhere: the page's own evidence first, the score's where the page has none, the
+  profile's setting last. Pages in another music font (from another program) are a group with conventions of their own.
 - `src/ungrave/profiles.py`: font profiles (`fnt` in every function above): `BASE` holds the defaults of every attribute
   (glyph tables, hooks, conventions; see the comments there), `profile(base, **changes)` makes one (also as
   `vector.BASE`, `vector.profile`).
@@ -204,7 +210,7 @@ project. One backend per source program: `encore`, `musescore`, `finale`,
 - Hidden staves: a part left out of a system (filler measures, `box` None) gets `<staff-details
   print-object="no">` there and `"yes"` when it returns (`ScoreMeasure.hidden`). MuseScore honours it; verovio doesn't (see proof.py). Page margins
   come from what the reading keeps of the pages with music, all of them (`layout.kept_extent`, per page in
-  `parse_page`'s info, joined in `convert`): staves, music glyphs, written texts (`KEPT_TEXTS`), arcs and the
+  `read_page_systems`' info, joined in `convert`): staves, music glyphs, written texts (`KEPT_TEXTS`), arcs and the
   verticals at the staves; not footers, page numbers, measure numbers, images or a printer's crop and registration
   marks (they had made zero side margins).
 - `scripts/render.py`: verovio render of a MusicXML file to SVG/PNG pages (needs inkscape for PNG).
@@ -492,7 +498,7 @@ profile for `vector`.
 - Ties: filled lens shapes (as MuseScore). Braces: two filled `clcl` halves left of the staves, > 2.5 sp
   wide (merged); brackets: narrower `cclccl` shapes. Curves left of the system are never ties.
 - Staff groups: brackets are narrow filled shapes left of the staves (`cclccl`), square brackets
-  (sub-groups) stroked 3-line paths; a bracket may hold a single staff. `parse_page` stores each system's
+  (sub-groups) stroked 3-line paths; a bracket may hold a single staff. `read_system` stores each system's
   groups (system staff indices, also MuseScore's thick-line bracket) in `SystemRead.groups`;
   `part_groups` maps those of a full system to part indices for `score.make_score`. The test
   `test_groups` compares the part-list grouping with the reference.
@@ -672,12 +678,11 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Lyric hyphen convention, measured per page (`texts.lyric_convention`): hyphens drawn as short lines in the
   lyric rows (MuseScore: a '-' typed in a syllable is then text, and spans are split at character gaps,
   `LYRIC_GAP_SPLIT`), or typed as '-' (Finale, Sibelius, Capella: every '-' after a letter ends a syllable,
-  `LYRIC_HYPHEN_SPLIT`/`LYRIC_DASH_HYPHEN`). A page with neither keeps the earlier pages' finding.
+  `LYRIC_HYPHEN_SPLIT`/`LYRIC_DASH_HYPHEN`). A page with neither: the score's.
 - Stems as wide as barlines (`same_width_verticals`: Finale, Capella, Finale with Opus) or thinner, measured
-  per page on the probable barlines (`layout.measured_verticals`). Measured conventions are remembered from
-  page to page in `habits` (`vector.convert` -> `parse_page`): a page without evidence uses them.
-- Self-assessment, local and reference-free (`vector.assess_system`, run on each system right after
-  `vector.read_system` reads it): rhythm (a voice overfull, or a measure no voice fills inside the system;
+  per page on the probable barlines (`layout.thin_barlines`).
+- Self-assessment, local and reference-free (`vector.assess_system`, run on each system in order once
+  all are read: `vector.assess`): rhythm (a voice overfull, or a measure no voice fills inside the system;
   voices entering/leaving mid-measure merged by `common.lone_voice_run`, as `single_voice_runs` does later;
   without a known meter, staves disagreeing), onsets (events at one x on two staves starting at different times),
   and the warnings logged while reading the system, by category. Total: lower is better, 0 = clean. A side
@@ -685,23 +690,23 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   page state it changes as arguments (text kinds, labels, dashed lines, groups) so that a system can be read
   again on copies of it (plan: trying other settings on one system). Known blind spot: a voice starting late
   without printed rests (padded by x in `score.py`). Tests: `MAX_ASSESSMENT` per score.
-- A page whose lyrics were too sparse to confirm their style (a few "doo"s under many notes) is read again with
-  that style once a later page confirms it (`habits['lyric_sparse']`, `vector.convert`, from the habits the page
-  was first read with; each page's warnings are buffered so a re-read replaces them).
 - Under a staff, lyric rows (verses) are at most 1.8 text sizes apart; a row after a wider gap is lyrics only at a
-  height (below its staff, in sp) where the score has lyrics elsewhere (`habits['lyric_heights']`), else a staff
-  text over the next staff ("sifflé"); under the page's bottom staff, the footer.
+  height (below its staff, in sp) where the score usually has lyrics (a tenth of its rows at least, `Conventions.lyrics_at`: a score of many
+  crowded staves has a row at any height somewhere), else a staff
+  text over the next staff ("sifflé"); under the page's bottom staff, the footer. A row in another font (an editor's underlay) where
+  the score seldom has lyrics must hold four words (a line of text, not "poco cresc.").
 - Lyrics need density: the dominant text style below the staves is the score's lyric style only once a page shows
   it with about one word per four noteheads of the staves it is under (vocal pages: 0.5-1.5; an instrumental
-  score's "cresc.", "con sord.": 0.05-0.2). Confirmed once, it is remembered (`habits['lyric_style']`): a sparse
-  later page keeps it, and a page whose dominant style is rejected uses it. Never confirmed: no lyrics, the texts
+  score's "cresc.", "con sord.": 0.05-0.2). Confirmed on one page (`Conventions.lyric_styles`), it holds
+  for all, the sparse ones (a few "doo"s under many notes) too, and a page whose dominant style is rejected uses it. Never confirmed: no lyrics, the texts
   are expressions.
-- Dynamics' staff, learned from the score (`links.dyn_anchor`, `dyn_side`): the dynamics whose staff is certain
+- Dynamics' staff, learned from the page, else the score (`links.dynamic_votes`, `conventions.dynamics_side`): the dynamics whose staff is certain
   (under a system's last staff, over its first one; between two systems only when clearly nearer one) vote for
   the side their kind of staff takes them on, kept apart for staves with lyrics (dynamics above: the lyrics take the
   space below) and without (below); editorial dynamics in parentheses don't vote (often set apart, above). A dynamic
   in a gap goes to the upper staff if its kind takes them below and the lower one's doesn't take them above (and
-  the reverse); else the profile's prior (nearest, `dyn_above_bias`). Gradual dynamics written as words
+  the reverse); else the profile's prior (nearest, `dyn_above_bias`). "Between a piano's staves: the upper one's" was tried
+  and dropped: the references disagree (Finale's and Sibelius's have them on the lower one). Gradual dynamics written as words
   (`DYNAMIC_TEXT`: cresc., dim., decresc., also in parentheses) and dashed lines without text are placed like
   dynamics; other texts (con sord.) go to the staff below them. Our earlier data was mostly vocal (dynamics above).
 - Dashed lines continued across a system break: a line starting before its staff's first note, without text or
@@ -735,7 +740,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Under a page's bottom staff, lyric rows end at a gap over 1.8 text sizes: a line in the lyric style below it is
   the footer ("This edition ...").
 - Notes drawn as one glyph, head and stem (Capella's capella3 font: `¢`/`£` black up/down, `Æ`/`°` half): table role
-  `[note]` = [head, "up" | "down"] (`NOTES`). `parse_page` reads such a glyph as its family's notehead and adds a stem
+  `[note]` = [head, "up" | "down"] (`NOTES`). `layout.split_drawn_notes` reads such a glyph as its family's notehead and adds a stem
   with the page's stems: 3.5 sp from the head's centre (the engraver's length, measured on the glyphs), at the head's
   right edge going up, its left edge going down. A character another staff role also claims is read as that (a family
   `extends` another by adding meanings: capella3Regular's `°` is a breve rest, its half note stem down `¡`; the two
@@ -915,12 +920,12 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 
 ## Figured bass (learned with Capella continuo parts)
 
-- Figures (`texts.figured_bass`, in `parse_page` before lyrics and expressions): small upright digits in a text font
+- Figures (`texts.figure_style`, `figured_bass`; before lyrics and expressions): small upright digits in a text font
   under a staff, on level rows stacked one text line apart (fingerings follow the noteheads), in the upper half of
   the gap below their staff (measure numbers over every staff sit in the lower half); a style with a letter under a
   staff is words. Accidentals in their rows are the music font's ACCID glyphs at a reduced size, attached to no note:
   they leave `by_staff` (they had warned "not attached to a note"). A staff with accidentals only (raised/lowered
-  thirds): small, unattached, level with each other (2+ on the page) or at the learned depth (`habits['figure_dy']`).
+  thirds): small, unattached, level with each other (2+ on the page) or at the depth of the score's figures (`Conventions.figure_depths`).
   The accidentals of a figure band are taken from every staff: one under a system's last staff may be nearer the next
   system and assigned there (read as musica ficta over a note of it: a wrong D flat).
   A slashed 6 is the digit with one short steep stroke drawn across it (`PageGraphic.strokes`, `read_page`).

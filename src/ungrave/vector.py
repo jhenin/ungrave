@@ -9,7 +9,6 @@ placement habits) is a font profile `fnt` (see `profiles`), given by each backen
 are in staff spaces (`sp`), measured from the staff lines.
 """
 import collections
-import copy
 import re
 from fractions import Fraction as F
 
@@ -19,19 +18,23 @@ from . import common, musicxml
 from .common import build, fix_ties, page_layout, single_voice_runs
 from .extract import (bar_contours, dashed_arcs, drawn_breves, glyph_lines, merge_beam_pieces, merge_collinear,  # noqa: F401
                       music_fonts, read_hairpins, read_page, stroked_arcs)
+from .conventions import Conventions, add
 from .graph import check
-from .layout import (find_staves, kept_extent, lay_out, missing_barlines, same_width_verticals, staff_barlines,  # noqa: F401
-                     tick_barlines)
-from .links import dyn_anchor, match_arcs, place_hairpins, read_dynamics, read_tuplets, read_words, resolve_open_arcs  # noqa: F401
+from .layout import (find_staves, kept_extent, lay_out_lines, lay_out_staves, missing_barlines, same_width_verticals,  # noqa: F401
+                     staff_barlines, tick_barlines)
+from .links import (dynamic_votes, match_arcs, place_hairpins, read_dynamics, read_tuplets, read_words,  # noqa: F401
+                    resolve_open_arcs)
 from .model import Glyph, Rest, SystemRead  # noqa: F401
 from .parts import (assign_parts, braced_parts, fill_hidden, join_braced, line_brackets, name_groups, name_staves,  # noqa: F401
                     part_groups, square_brackets, staff_groups)
 from .profiles import BASE, profile  # noqa: F401
 from .score import make_score
 from .staff import cross_staff_beams, layer_voices, marks_between_staves, parse_staff  # noqa: F401
-from .texts import (attach_figures, classify_texts, continue_header, drop_far_rows, figure_columns, link_hyphens,  # noqa: F401
-                    lyric_convention, lyric_style, lyrics_for_staff, mark_boxed, mark_footer, mark_lyrics,
-                    names_above, read_header, read_metronome, read_voltas, take_figures, title_page, upper_text_lines)
+from .texts import (add_music_figures, attach_figures, classify_texts, continue_header, count_hyphens,  # noqa: F401
+                    drop_far_rows, drop_music_figures, figure_columns, figure_depths, figure_digits, figure_style,
+                    figured_bass, link_hyphens, lyric_convention, lyric_rows, lyric_words, lyrics_for_staff, mark_boxed,
+                    mark_footer, mark_lyrics, mark_underlay, names_above, read_header, read_metronome, read_voltas,
+                    title_page, upper_text_lines)
 
 
 def read_staves(L, si, system, where, figures, pageno, log):
@@ -78,7 +81,7 @@ def read_staves(L, si, system, where, figures, pageno, log):
     return sysdata
 
 
-def read_system(L, si, system, lfnt, texts, labels, figures, hairpins, dashed, groups, pageno, habits, log):
+def read_system(L, si, system, lfnt, texts, labels, figures, hairpins, dashed, groups, pageno, conv, log):
     """The `SystemRead` of one system (`lfnt`: the profile its lyrics are read with). What it changes besides is passed in:
     text kinds and staves, staff labels, dashed lines, staff groups."""
     P, fnt, sp, staff_of, arcs = L.P, L.fnt, L.sp, L.staff_of, L.arcs
@@ -90,7 +93,7 @@ def read_system(L, si, system, lfnt, texts, labels, figures, hairpins, dashed, g
     shapes = staff_groups(L, system, sysdata, squares, thick_brackets)
     name_groups(L, system, sysdata, texts, labels)
     join_braced(L, system, sysdata, texts, labels, shapes)
-    read_dynamics(L, system, sysdata, where, habits, log)
+    read_dynamics(L, system, sysdata, where, conv, log)
     place_hairpins(L, system, sysdata, hairpins)
     read_tuplets(L, system, sysdata, where, texts, log)
     # ties and slurs
@@ -101,31 +104,64 @@ def read_system(L, si, system, lfnt, texts, labels, figures, hairpins, dashed, g
     for st, sd in zip(system, sysdata):
         lyrics_for_staff(st, sd, [t for t in texts if t.staff is st], P.hlines, sp, where, log, lfnt)
     sysdata.voltas = read_voltas(system, P, texts, sp)
-    read_words(L, system, sysdata, texts, dashed, habits)
+    read_words(L, system, sysdata, texts, dashed, conv)
     name_staves(system, sysdata, labels)
     return sysdata
 
 
-def parse_page(page, pageno, log, habits=None, *, fnt):
-    """Parse one page. Returns (systems, group, info) where each system is a `SystemRead`
-    (see common.build) and info has the staff labels. `habits`: the conventions measured on the score's
-    earlier pages ({name: setting}), used on a page that shows no evidence of its own; updated."""
-    habits = {} if habits is None else habits
-    P = read_page(page, fnt)
-    L = lay_out(P, fnt, habits)
-    if L is None:
-        return [], None, {}
-    staves, systems, sp, mus = L.staves, L.systems, L.sp, L.mus
+def survey(layouts):
+    """Measures the conventions of a score on its pages, and sets what depends on them: the pages' stems and barlines, the
+    figured bass, the lyrics. `layouts`: {page number: `PageLayout`}, completed. Returns (Conventions, {page number:
+    (figured bass, profile its lyrics are read with)}).
+
+    Each convention is measured on every page before it is used on any; they are measured one after the other, as each
+    needs the ones before (a row of lyrics, their style)."""
+    conv = Conventions()
+    for L in layouts.values():
+        conv.thin_bars = add(conv.thin_bars, L.thin_bars)
+    for L in layouts.values():
+        lay_out_lines(L, conv)
+        classify_texts(L, L.P.texts)
+        add_music_figures(L)
+        style, texts = figure_style(L)
+        if style:
+            conv.figure_styles[style] += len(texts)
+    digits = {}
+    for pn, L in layouts.items():
+        style, texts = figure_style(L, conv.figure_style)
+        digits[pn] = figure_digits(L, texts), style
+        conv.figure_depths += figure_depths(L, digits[pn][0])
+    figures, words = {}, {}
+    for pn, L in layouts.items():
+        figures[pn] = figured_bass(L, *digits[pn], conv)
+        drop_music_figures(L)
+        continue_header(L, L.P.texts)
+        words[pn] = style, n, dense = lyric_words(L)
+        if dense:
+            conv.lyric_styles[style] += n
+    styles = {pn: style if style in conv.lyric_styles else conv.lyric_style for pn, (style, _, _) in words.items()}
+    for pn, L in layouts.items():
+        mark_lyrics(L, styles[pn])
+        conv.lyric_heights += lyric_rows(L, styles[pn])[0]
+    hyphens = {}
+    for pn, L in layouts.items():
+        mark_underlay(L, styles[pn], conv)
+        drop_far_rows(L, styles[pn], conv)
+        hyphens[pn] = count_hyphens(L)
+        conv.hyphens = add(conv.hyphens, hyphens[pn])
+        L.lyric_staves = {id(t.staff) for t in L.P.texts if t.kind == 'lyric'}
+        L.dynamics = dynamic_votes(L)
+        for kind, votes in L.dynamics.items():
+            conv.dynamics[kind] += votes
+    return conv, {pn: (figures[pn], lyric_convention(L.fnt, hyphens[pn], conv.hyphens)) for pn, L in layouts.items()}
+
+
+def read_page_systems(L, pageno, log, conv, figures, lfnt):
+    """Reads the systems of a surveyed page: ([SystemRead], info: its header, width and extent). It depends on no other page
+    but by the score's conventions."""
+    P, staves, systems, sp, mus = L.P, L.staves, L.systems, L.sp, L.mus
     texts = P.texts
     hairpins = read_hairpins(P.slants, sp / 4)
-    classify_texts(L, texts)
-    figures = take_figures(L, texts, habits)
-    continue_header(L, texts)
-    cand, lyr_style, band = lyric_style(L, texts, pageno, habits)
-    mark_lyrics(L, texts, cand, lyr_style, habits, band)
-    drop_far_rows(L, texts, lyr_style, habits)
-    lfnt = lyric_convention(texts, P.hlines, sp, fnt, habits)
-    dyn_anchor(systems, mus, texts, sp, fnt, habits)
     mark_footer(L, texts)
     read_metronome(L, texts)
     mark_boxed(L, texts)
@@ -142,16 +178,43 @@ def parse_page(page, pageno, log, habits=None, *, fnt):
         def log_(m):
             msgs.append(m)
             log(m)
-        sysdata = read_system(L, si, system, lfnt, texts, labels, figures, hairpins, P.dashed, groups, pageno, habits, log_)
-        try:
-            sysdata.assessment, habits['meter'] = assess_system(sysdata, msgs, habits.get('meter'))
-            sysdata.assessment['links'] = check(sysdata, fnt)  # (not in the total)
-        except Exception as e:  # (a side channel: never a reason for the reading to fail)
-            sysdata.assessment = dict(error=f"{type(e).__name__}: {e}", total=None)
+        sysdata = read_system(L, si, system, lfnt, texts, labels, figures, hairpins, P.dashed, groups, pageno, conv, log_)
+        sysdata.messages = msgs
         out.append(sysdata)
     header = [t for t in texts if t.kind == 'header']
-    return out, (groups[0] if groups else None), dict(header=header, width=P.width,
-                                                      extent=kept_extent(staves, mus, texts, sp, P))
+    return out, dict(header=header, width=P.width, extent=kept_extent(staves, mus, texts, sp, P))
+
+
+def read_pages(layouts):
+    """Reads pages of one score, drawn with one music font: {page number: ([SystemRead], info, warnings)}. `layouts`: {page
+    number: `PageLayout` (`lay_out_staves`) or None, a page without staves}."""
+    with_staves = {pn: L for pn, L in layouts.items() if L}
+    conv, found = survey(with_staves)
+    out = {}
+    for pn, L in layouts.items():
+        msgs = []
+        out[pn] = (*read_page_systems(L, pn, msgs.append, conv, *found[pn]), msgs) if L else ([], {}, msgs)
+    return out
+
+
+def parse_page(page, pageno, log, *, fnt):
+    """Reads one page by itself, with the conventions it shows alone: ([SystemRead], info)."""
+    systems, info, msgs = read_pages({pageno: lay_out_staves(read_page(page, fnt), fnt)})[pageno]
+    for m in msgs:
+        log(m)
+    return systems, info
+
+
+def assess(systems):
+    """Sets the self-assessment of each system of a score, `systems` in order: [(SystemRead, its font profile)]. A side
+    channel: never a reason for the reading to fail."""
+    meter = None
+    for sysdata, fnt in systems:
+        try:
+            sysdata.assessment, meter = assess_system(sysdata, sysdata.messages, meter)
+            sysdata.assessment['links'] = check(sysdata, fnt)  # (not in the total)
+        except Exception as e:
+            sysdata.assessment = dict(error=f"{type(e).__name__}: {e}", total=None)
 
 
 def _meter_len(t):
@@ -270,36 +333,30 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     logs = common.Log()
     allsys = []
     header = None
-    habits = {}  # conventions measured on the pages read so far (see parse_page)
-    fnts, by_shape = {}, []  # the profile of a page in another music font; such pages and their font's family
-    pages, before = {}, {}  # page -> (systems, info, warnings); the habits a page was first read with
-    for pn in range(1, len(doc) + 1):
-        before[pn] = copy.deepcopy(habits)
-        msgs = []
-        sy, _, inf = parse_page(doc[pn - 1], pn, msgs.append, habits, fnt=fnt)
-        pages[pn] = (sy, inf, msgs)
+    layouts = {pn: lay_out_staves(read_page(doc[pn - 1], fnt), fnt) for pn in range(1, len(doc) + 1)}
+    # staves without any music on some pages only: pages from another program, their music font not the document's (a
+    # document without any music is the caller's: see `read_by_shapes`); a font renumbered by a PDF printer is read by its
+    # glyphs' shapes. Such pages follow their own conventions
+    by_shape = {}  # {page: its font's family}
+    if any(L and L.has_music() for L in layouts.values()):
+        for pn in [pn for pn, L in layouts.items() if L and not L.has_music()]:
+            got = shapes.decode_page(doc, doc[pn - 1])
+            if got:
+                by_shape[pn], placed = got
+                font = fonts.family(by_shape[pn]).font
+                own = profile(fnt, PLACED={pn - 1: placed},
+                              **{a: getattr(font, a) for a in fonts.generic.FONT_ATTRS if hasattr(font, a)})
+                layouts[pn] = lay_out_staves(read_page(doc[pn - 1], own), own)
+    pages = {}
+    for family in (None, *dict.fromkeys(by_shape.values())):
+        pages.update(read_pages({pn: L for pn, L in layouts.items() if by_shape.get(pn) == family}))
+    assess([(sy, layouts[pn].fnt) for pn in sorted(pages) for sy in pages[pn][0]])
 
     def silent():
         return [pn for pn, (sy, _, _) in pages.items()
                 if sy and not any(sd.chords or sd.rests for s_ in sy for sd in s_)]
-    # staves without any music on some pages only: pages from another program, their music font not the document's (a
-    # document without any music is the caller's: see `read_by_shapes`); a font renumbered by a PDF printer is read by its
-    # glyphs' shapes
-    empty = silent()
-    if empty and any(sy for pn, (sy, _, _) in pages.items() if pn not in empty):
-        for pn in empty:
-            got = shapes.decode_page(doc, doc[pn - 1])
-            if got:
-                family, placed = got
-                font = fonts.family(family).font
-                fnts[pn] = profile(fnt, PLACED={pn - 1: placed},
-                                   **{a: getattr(font, a) for a in fonts.generic.FONT_ATTRS if hasattr(font, a)})
-                by_shape.append((pn, family))
-                msgs = []
-                sy, _, inf = parse_page(doc[pn - 1], pn, msgs.append, copy.deepcopy(before[pn]), fnt=fnts[pn])
-                pages[pn] = (sy, inf, msgs)
-    for family in dict.fromkeys(f for _, f in by_shape):
-        logs.append(f"{page_list([pn for pn, f in by_shape if f == family])}: another music font, renumbered by the "
+    for family in dict.fromkeys(by_shape.values()):
+        logs.append(f"{page_list(sorted(pn for pn, f in by_shape.items() if f == family))}: another music font, renumbered by the "
                     f"PDF printer; read by its glyphs' shapes as {family}")
     empty = silent()
     if empty and any(sy for pn, (sy, _, _) in pages.items() if pn not in empty):
@@ -314,14 +371,6 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
              and not pages[pn][0] and is_scan(doc[pn - 1])]
     if scans:
         logs.append(f"{page_list(scans)}: scanned images, not read (their music is missing)")
-    # a page whose lyrics were too sparse to confirm their style (a few syllables under many notes), when a
-    # later page confirms that style: read again with it
-    for pn, style in sorted(habits.get('lyric_sparse', {}).items()):
-        if style == habits.get('lyric_style'):
-            h = dict(before[pn], lyric_style=style)
-            msgs = []
-            sy, _, inf = parse_page(doc[pn - 1], pn, msgs.append, h, fnt=fnts.get(pn, fnt))
-            pages[pn] = (sy, inf, msgs)
     for pn in range(1, len(doc) + 1):
         sy, inf, msgs = pages[pn]
         if p0 <= pn <= p1:

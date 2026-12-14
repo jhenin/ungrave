@@ -81,7 +81,7 @@ def geom(r):
 def measure_page(page, pno, fnt):
     """Rows (kind, accepted: bool, value in sp) of one page."""
     P = vector.read_page(page, fnt)
-    systems, _, _ = vector.parse_page(page, pno, lambda m: None, fnt=fnt)
+    systems, _ = vector.parse_page(page, pno, lambda m: None, fnt=fnt)
     vl, beams = P.vlines, P.beams
     rows = []
 

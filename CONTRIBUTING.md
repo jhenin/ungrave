@@ -142,7 +142,8 @@ Each source program has its own backend, because every program draws slightly di
 
 - `src/ungrave/__init__.py`: the `BACKENDS` registry, `detect()` and `convert()`.
 - The reading pipeline for PDFs with vector staff lines, stems and barlines and a music font, shared by all backends.
-  `vector.py` runs its stages: `extract.py` (what a page draws: symbols, texts, lines, beams, curves), `layout.py`
+  `vector.py` runs its stages, after measuring the score's conventions on all its pages (`conventions.py`: which texts are
+  lyrics, whether stems are as thick as barlines...): `extract.py` (what a page draws: symbols, texts, lines, beams, curves), `layout.py`
   (staves, systems, stems and barlines), `texts.py` (header, lyrics, figured bass, tempo), `staff.py` (the notes, rests
   and signatures of a staff, its voices), `links.py` (ties, slurs, tuplets, dynamics), `parts.py` (which staff is which
   part). `model.py` defines what they hand each other (`PageGraphic`, `SystemRead`, `StaffRead`, `Note`, `Rest`,

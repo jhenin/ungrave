@@ -5,6 +5,7 @@ from fractions import Fraction as F
 
 from . import common
 from .common import apply_tuplet
+from .conventions import dynamics_side
 from .texts import DYNAMIC_TEXT, first_event
 
 ARC_KEYS = itertools.count(1)
@@ -246,22 +247,20 @@ def resolve_open_arcs(parts):
                     end.slur_stop += 1
 
 
-def dyn_anchor(systems, mus, texts, sp, fnt, habits):
-    """Learn on which side of their staff the score's dynamics stand, from the ones whose staff is certain: under
+def dynamic_votes(L):
+    """On which side of their staff a page's dynamics stand, from the ones whose staff is certain: under
     a system's last staff (that staff takes them below) or over its first staff (above). Engraving puts dynamics
     under an instrument's staff but above a voice's (its lyrics take the space below), so staves with lyrics on
-    the page and staves without are learned apart (kind 'lyric' / 'plain'). Editorial dynamics, in parentheses,
-    are left out (often placed apart, above the staff), and a dynamic between two systems counts only when
-    clearly nearer one of them. Votes accumulate over the pages in `habits['dyn_votes']`
-    {kind: Counter('below'/'above')}; `habits['lyric_staves']`: this page's staves with lyrics."""
+    the page (`L.lyric_staves`) and staves without are counted apart (kind 'lyric' / 'plain'). Editorial dynamics, in
+    parentheses, are left out (often placed apart, above the staff), and a dynamic between two systems counts only when
+    clearly nearer one of them. Returns {kind: Counter('below'/'above')}."""
+    systems, mus, texts, sp, fnt, lyric = L.systems, L.mus, L.P.texts, L.sp, L.fnt, L.lyric_staves
     paren = [g for g in mus if g.c == '(' or g.c == '\ue26a']  # (an opening parenthesis: Maestro, SMuFL)
     ys = [(g.y, g.x) for g in mus if g.c in fnt.DYN
           and not any(abs(q.y - g.y) < 0.5 * sp and 0 <= g.x - q.x < 1.5 * sp for q in paren)] \
         + [(t.y, t.x0) for t in texts if t.kind is None and DYNAMIC_TEXT.match(t.text.strip())
            and not t.text.strip().startswith('(')]
-    lyric = {id(t.staff) for t in texts if t.kind == 'lyric'}
-    habits['lyric_staves'] = lyric
-    votes = habits.setdefault('dyn_votes', collections.defaultdict(collections.Counter))
+    votes = {'lyric': collections.Counter(), 'plain': collections.Counter()}
     allst = [st for sys_ in systems for st in sys_]
     for y, x in ys:
         for sys_ in systems:
@@ -276,22 +275,13 @@ def dyn_anchor(systems, mus, texts, sp, fnt, habits):
                             default=1e9)
                 if d < 0.6 * other:
                     votes['lyric' if id(st) in lyric else 'plain'][side] += 1
+    return votes
 
 
-def dyn_side(habits, kind):
-    """The side ('below'/'above') the score puts the dynamics of a kind of staff, once its votes are clear
-    (at least 2, two thirds agreeing), else None."""
-    v = habits.get('dyn_votes', {}).get(kind)
-    if not v or sum(v.values()) < 2:
-        return None
-    side, n = v.most_common(1)[0]
-    return side if n >= 2 * sum(v.values()) / 3 else None
-
-
-def dyn_staff(system, y, fnt, habits):
+def dyn_staff(L, system, y, conv):
     """The staff a dynamic at height y belongs to: in a gap between two staves, the upper one if its kind
     of staff takes dynamics below it and the lower one's doesn't take them above (and the reverse), as
-    learned by `dyn_anchor`; else the nearest, the staff above counting `dyn_above_bias` sp nearer (the
+    measured by `dynamic_votes` on the page, or in the score when the page is undecided; else the nearest, the staff above counting `dyn_above_bias` sp nearer (the
     profile's prior)."""
     up = [s_ for s_ in system if s_.yb < y]
     dn = [s_ for s_ in system if s_.top > y]
@@ -301,14 +291,13 @@ def dyn_staff(system, y, fnt, habits):
         return inside[0]
     if up and dn:
         upper, lower = max(up, key=lambda s_: s_.yb), min(dn, key=lambda s_: s_.top)
-        ly = habits.get('lyric_staves', ())
-        su = dyn_side(habits, 'lyric' if id(upper) in ly else 'plain')
-        sl = dyn_side(habits, 'lyric' if id(lower) in ly else 'plain')
+        su, sl = (dynamics_side(L.dynamics, kind) or dynamics_side(conv.dynamics, kind)
+                  for kind in ('lyric' if id(s_) in L.lyric_staves else 'plain' for s_ in (upper, lower)))
         if su == 'below' and sl != 'above':
             return upper
         if sl == 'above' and su != 'below':
             return lower
-    return min(system, key=lambda s_: s_.dist(y) - (fnt.dyn_above_bias * s_.sp if s_.yb < y else 0))
+    return min(system, key=lambda s_: s_.dist(y) - (L.fnt.dyn_above_bias * s_.sp if s_.yb < y else 0))
 
 
 def split_run(r, fnt):
@@ -424,7 +413,7 @@ def match_number(st, sd, n, nx0, nx1, ny, as_text, hooks, sp, strict=False):
     return True
 
 
-def read_dynamics(L, system, sysdata, where, habits, log):
+def read_dynamics(L, system, sysdata, where, conv, log):
     """Dynamics set as glyphs, each to its staff."""
     fnt, sp, by_staff = L.fnt, L.sp, L.by_staff
     # dynamics: glyph runs, belonging to the nearest staff
@@ -450,7 +439,7 @@ def read_dynamics(L, system, sysdata, where, habits, log):
         if name not in VALID_DYNAMICS:
             log(f"{where}: dynamic {name!r} at x{r[0].x:.0f} not recognised; ignored")
             continue
-        st = dyn_staff(system, r[0].y, fnt, habits)
+        st = dyn_staff(L, system, r[0].y, conv)
         sd = next(d for d in sysdata if d.staff is st)
         sd.dyn.append((r[0].x, name, 'above' if r[0].y < st.center else 'below'))
 
@@ -513,7 +502,7 @@ def read_tuplets(L, system, sysdata, where, texts, log):
             log(f"{where}: tuplet {n} at x{(nx0 + nx1) / 2:.0f} without notes")
 
 
-def read_words(L, system, sysdata, texts, dashed, habits):
+def read_words(L, system, sysdata, texts, dashed, conv):
     """Expressions, rehearsal marks, tempo marks and dashed lines, each to its staff."""
     fnt, sp, staff_of = L.fnt, L.sp, L.staff_of
     # expressions, rehearsal marks, tempo (texts nearest to this system): to the staff below them
@@ -533,7 +522,7 @@ def read_words(L, system, sysdata, texts, dashed, habits):
         if fnt.dyn_above_bias or DYNAMIC_TEXT.match(t.text.strip()):
             # placed like dynamics: a gradual dynamic written as a word, or any text with the program's
             # dynamics placement (Finale: below their staff by default)
-            st = dyn_staff(system, t.y, fnt, habits)
+            st = dyn_staff(L, system, t.y, conv)
         else:
             below = [s_ for s_ in system if s_.top > t.y - 1.5 * sp]
             st = min(below, key=lambda s_: s_.top) if below else system[-1]
@@ -564,7 +553,7 @@ def read_words(L, system, sysdata, texts, dashed, habits):
     # dashed lines without text (e.g. continued from the previous system)
     for x0, x1, y in [d for d in dashed if staff_of(d[2]) in system]:
         # (mostly the continuation of a "cresc."/"dim." line: placed like dynamics)
-        st = dyn_staff(system, y, fnt, habits)
+        st = dyn_staff(L, system, y, conv)
         next(d for d in sysdata if d.staff is st).hairpins.append(
             ('dashes', x0, x1, 'above' if y < st.center else 'below', None,
              x0 < first_event(next(d for d in sysdata if d.staff is st))))

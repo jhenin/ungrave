@@ -23,7 +23,7 @@ def main():
     if fnt is None:
         sys.exit(f"{pdf}: no backend recognises this PDF")
     beams = vector.read_page(page, fnt).beams
-    systems, _, _ = vector.parse_page(page, pg, print, fnt=fnt)
+    systems, _ = vector.parse_page(page, pg, print, fnt=fnt)
     skip = set(fnt.NOTEHEADS)
 
     def show(c):

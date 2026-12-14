@@ -1075,6 +1075,38 @@ class TestVectorRules(unittest.TestCase):
         self.assertEqual(fault(('accidental', lambda g, k, s: g.add('accidental', other_note(s, k.b), k.b))),
                          {'two accidentals on a note'})
 
+    def test_conventions(self):
+        # what the score's pages show: a height where lyrics usually stand (not one seen once in a crowded score), the
+        # side of the dynamics once the votes are clear, the page's hyphens before the score's
+        import collections
+        from ungrave import vector
+        from ungrave.conventions import Conventions, dynamics_side
+        conv = Conventions(lyric_heights=collections.Counter({3.5: 15, 4.0: 10, 6.0: 1}))
+        self.assertTrue(conv.lyrics_at(3.8, 0.3))
+        self.assertFalse(conv.lyrics_at(6.1, 0.3))
+        self.assertTrue(conv.lyrics_at(6.1, 0.3, share=0))
+        self.assertFalse(conv.lyrics_at(9, 0.3, share=0))
+        votes = {'lyric': collections.Counter(above=3, below=1), 'plain': collections.Counter(above=2, below=3)}
+        self.assertEqual([dynamics_side(votes, k) for k in ('lyric', 'plain')], ['above', None])
+        fnt = vector.BASE
+        self.assertTrue(vector.lyric_convention(fnt, (3, 0), (3, 50)).LYRIC_HYPHEN_SPLIT)
+        self.assertFalse(vector.lyric_convention(fnt, (0, 0), (3, 50)).LYRIC_HYPHEN_SPLIT)
+        self.assertIs(vector.lyric_convention(fnt, (0, 0), (0, 0)), fnt)
+
+    @unittest.skipUnless(VICTORIA.exists(), "test score not present")
+    def test_pages_read_alone(self):
+        # a page depends on the others only by the conventions: read in another order, the same
+        import pymupdf
+        from ungrave import profile_for, vector
+        fnt, doc = profile_for(str(VICTORIA), 'finale'), pymupdf.open(VICTORIA)
+
+        def read(order):
+            pages = vector.read_pages({n: vector.lay_out_staves(vector.read_page(doc[n - 1], fnt), fnt) for n in order})
+            return [[[(h.x, h.y, h.dur, h.voice, h.lyrics) for ch in sd.chords for h in ch] + sd.dyn for s in pages[n][0] for sd in s]
+                    for n in sorted(order)]
+        numbers = list(range(1, len(doc) + 1))
+        self.assertEqual(read(numbers), read(numbers[::-1]))
+
     def test_hairline_hairpin(self):
         # a hairpin whose lines are bundles of hairlines (a PostScript driver) is one hairpin
         from ungrave import extract

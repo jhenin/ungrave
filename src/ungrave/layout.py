@@ -42,10 +42,18 @@ class PageLayout:
         self.hrel = None  # the same per staff space, with staves of several sizes
         self.by_staff = {}  # {id(staff): [Glyph]}
         self.stem_w = 0  # usual width of a stem
+        self.thin_bars = (0, 0)  # `thin_barlines`
+        self.drawn_stems = []  # `split_drawn_notes`
+        self.lyric_staves = set()  # ids of the staves with lyrics
+        self.dynamics = {}  # `links.dynamic_votes`
         self.stems = []  # [VLine]
         self.barls = []  # [VLine]: the lines that may be barlines
         self.mmrests = {}  # multi-measure rests (`multi_rests`)
         self._staff_of = {}
+
+    def has_music(self):
+        """Whether any symbol is a note or a rest."""
+        return any(g.c in self.fnt.NOTEHEADS or g.c in self.fnt.RESTS for g in self.mus)
 
     def staff_of(self, y):
         """The staff nearest to height y."""
@@ -293,17 +301,12 @@ def missing_barlines(system, barls, sp):
     return out
 
 
-def measured_verticals(vl, staves, sp, mus, fnt, stem_w, habits):
-    """`same_width_verticals` when the page's barlines are as thin as its stems, else None (barlines are
-    the lines thicker than stems). Measured on the probable barlines (lines spanning a staff with no
-    notehead at either end): on the scores seen, either all of a page's are as thin as its stems (Finale,
-    Capella, Finale with Opus fonts) or none are. A page without any keeps the earlier pages' finding."""
-    _, bars = same_width_verticals(vl, staves, sp, mus, fnt)
-    if not bars:
-        return habits.get('verticals')
-    thin = sum(1 for v in bars if v[3] <= stem_w + 0.05)
-    habits['verticals'] = same_width_verticals if thin > len(bars) / 2 else None
-    return habits['verticals']
+def thin_barlines(L):
+    """(probable barlines as thin as stems, probable barlines in all) of a page: lines spanning a staff with no notehead at
+    either end. On the scores seen, either all of a page's are as thin as its stems (Finale, Capella, Finale with Opus
+    fonts) or none are."""
+    _, bars = same_width_verticals(L.vl, L.staves, L.sp, L.mus, L.fnt)
+    return sum(1 for v in bars if v[3] <= L.stem_w + 0.05), len(bars)
 
 
 def small_stem(v, mus, sp, hsize, fnt):
@@ -486,13 +489,13 @@ def scale_widths(L):
     L.vl = vl
 
 
-def split_verticals(L, habits):
+def split_verticals(L, conv):
     """Sets the stems and the lines that may be barlines."""
-    fnt, staves, sp, hsize, vl, mus = L.fnt, L.staves, L.sp, L.hsize, L.vl, L.mus
-    # stems (thin vertical lines) and barlines (thicker ones spanning a whole staff)
-    stem_w = collections.Counter(round(w, 2) for x, y0, y1, w in vl if y1 - y0 < 4.5 * sp).most_common(1)
-    stem_w = stem_w[0][0] if stem_w else 0.1 * sp
-    verticals = fnt.verticals or measured_verticals(vl, staves, sp, mus, fnt, stem_w, habits)
+    fnt, staves, sp, hsize, vl, mus, stem_w = L.fnt, L.staves, L.sp, L.hsize, L.vl, L.mus, L.stem_w
+    # stems (thin vertical lines) and barlines (thicker ones spanning a whole staff; as thin as stems where the page shows
+    # it, or, without any on the page, the score)
+    thin, bars = L.thin_bars if L.thin_bars[1] else conv.thin_bars
+    verticals = fnt.verticals or (same_width_verticals if thin > bars / 2 else None)
     if verticals:
         stems, barls = verticals(vl, staves, sp, mus, fnt)
     else:
@@ -512,7 +515,7 @@ def split_verticals(L, habits):
     if hsize:
         ids = {id(v) for v in stems + barls}
         stems += [v for v in vl if id(v) not in ids and v[3] <= stem_w + 0.05 and small_stem(v, mus, sp, hsize, fnt)]
-    L.stems, L.barls, L.stem_w = stems, barls, stem_w
+    L.stems, L.barls = stems, barls
 
 
 def take_multi_rests(L, texts):
@@ -575,21 +578,31 @@ def add_drawn_stems(L, drawn_stems):
             stems.append((g.x + stem_w / 2, g.y, g.y + 3.5 * gsp, stem_w))
 
 
-def lay_out(P, fnt, habits):
-    """The `PageLayout` of a page, or None when it has no staves."""
+def lay_out_staves(P, fnt):
+    """The `PageLayout` of a page: its staves, systems and their symbols, or None when it has no staves. `lay_out_lines`
+    completes it, once the score's conventions are known."""
     staves = find_staves(P.hlines, P.vlines)
     if not staves:
         return None
     staves = drop_incipits(P, staves)
     drawn_stems = split_drawn_notes(P.symbols, fnt)
     L = PageLayout(P, fnt, staves)
+    L.drawn_stems = drawn_stems
     L.systems = group_systems(staves, P.vlines, P.symbols, fnt)
     note_sizes(L)
     drop_number_commas(L)
     assign_symbols(L)
     scale_widths(L)
-    split_verticals(L, habits)
-    take_multi_rests(L, P.texts)
-    join_stems(L)
-    add_drawn_stems(L, drawn_stems)
+    widths = collections.Counter(round(w, 2) for x, y0, y1, w in L.vl if y1 - y0 < 4.5 * L.sp).most_common(1)
+    L.stem_w = widths[0][0] if widths else 0.1 * L.sp
+    if not fnt.verticals:
+        L.thin_bars = thin_barlines(L)
     return L
+
+
+def lay_out_lines(L, conv):
+    """Sets the stems, the lines that may be barlines and the multi-measure rests of a page."""
+    split_verticals(L, conv)
+    take_multi_rests(L, L.P.texts)
+    join_stems(L)
+    add_drawn_stems(L, L.drawn_stems)

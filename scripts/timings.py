@@ -41,7 +41,7 @@ def main():
     ap.add_argument('--profile', action='store_true')
     args = ap.parse_args()
     spent = {}
-    for module, name in ((vector, 'parse_page'), (vector, 'make_score'), (musicxml, 'score_xml')):
+    for module, name in ((vector, 'read_page'), (vector, 'read_pages'), (vector, 'make_score'), (musicxml, 'score_xml')):
         timed(module, name, spent)
     prof = cProfile.Profile() if args.profile else None
     print(f"{'':32}{'total':>8}{'read':>8}{'score':>8}{'write':>8}{'other':>8}{'proof':>8}{'MB xml':>8}{'MB mem':>8}")
@@ -63,7 +63,7 @@ def main():
             if prof:
                 prof.disable()
             size = len(musicxml.read(dst)) / 1e6
-        r, s, w = (spent.get(k, 0) for k in ('parse_page', 'make_score', 'score_xml'))
+        r, s, w = (sum(spent.get(k, 0) for k in ks) for ks in (('read_page', 'read_pages'), ('make_score',), ('score_xml',)))
         print(f"{pathlib.Path(path).stem[:30]:32}{total:8.1f}{r:8.1f}{s:8.1f}{w:8.1f}{total - r - s - w:8.1f}"
               f"{'' if proof is None else f'{proof:.1f}':>8}{size:8.1f}"
               f"{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:8.0f}")

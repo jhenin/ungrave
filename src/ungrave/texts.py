@@ -43,21 +43,27 @@ def read_voltas(system, P, texts, sp):
     return sorted(out, key=lambda v: v[:2])  # (numbers may be None: not comparable)
 
 
-def lyric_convention(texts, hl, sp, fnt, habits):
-    """The profile for this page's lyrics, with its hyphen convention measured: hyphens drawn as short lines
-    in the lyric rows (then a '-' typed in a syllable is text, and syllables PyMuPDF merges into one span are
-    split at character gaps), or typed as '-' (then every '-' after a letter ends a syllable). On a page
-    with neither, the convention found on the earlier pages, else the profile's own setting (its prior)."""
-    lyr = [t for t in texts if t.kind == 'lyric']
+def count_hyphens(L):
+    """(typed as '-', drawn as short lines) lyric hyphens of a page."""
+    sp, lyr = L.sp, [t for t in L.P.texts if t.kind == 'lyric']
     typed = sum(t.text.count('-') for t in lyr)
-    drawn = sum(1 for x0, x1, y, w in hl if x1 - x0 < 1.5 * sp and any(
+    drawn = sum(1 for x0, x1, y, w in L.P.hlines if x1 - x0 < 1.5 * sp and any(
         t.y - 0.7 * t.size < y < t.y - 0.05 * t.size and t.x0 - 3 * sp < x0 < t.x1 + 3 * sp
         for t in lyr))
-    if drawn > typed:
-        habits['lyrics'] = dict(LYRIC_GAP_SPLIT=0.04, LYRIC_DASH_HYPHEN=False, LYRIC_HYPHEN_SPLIT=False)
-    elif typed > drawn:
-        habits['lyrics'] = dict(LYRIC_GAP_SPLIT=None, LYRIC_DASH_HYPHEN=True, LYRIC_HYPHEN_SPLIT=True)
-    return profile(fnt, **habits['lyrics']) if 'lyrics' in habits else fnt
+    return typed, drawn
+
+
+def lyric_convention(fnt, page, score):
+    """The profile to read a page's lyrics with, from `count_hyphens` of the page and of the score: hyphens drawn as short
+    lines in the lyric rows (then a '-' typed in a syllable is text, and syllables PyMuPDF merges into one span are split at
+    character gaps), or typed as '-' (then every '-' after a letter ends a syllable). On a page with neither, as in the rest
+    of the score; without any, the profile's own setting (its prior)."""
+    for typed, drawn in (page, score):
+        if drawn > typed:
+            return profile(fnt, LYRIC_GAP_SPLIT=0.04, LYRIC_DASH_HYPHEN=False, LYRIC_HYPHEN_SPLIT=False)
+        if typed > drawn:
+            return profile(fnt, LYRIC_GAP_SPLIT=None, LYRIC_DASH_HYPHEN=True, LYRIC_HYPHEN_SPLIT=True)
+    return fnt
 
 
 FIGURE_CHARS = set('0123456789+♯♭♮')
@@ -79,30 +85,30 @@ def music_figure_digits(by_staff, systems, sp, fnt):
     return out
 
 
-def figured_bass(texts, by_staff, strokes, systems, sp, hsize, fnt, habits):
-    """Figured bass under a staff: small upright digits in a text font (one span per digit or per run, "4 3"),
-    stacked one text line apart on level rows (fingerings follow the noteheads; figures don't), with the
-    music font's accidentals in the same rows, alone (an altered third) or beside a digit, and a short steep
-    stroke across a slashed digit. A text style is figures once no word of it under a staff holds a letter and
-    its digits stand on such rows, in the upper half of the gap below their staff (a measure number over the
-    next staff is no figure); remembered in `habits['figure_style']`, with the top row's depth below the staff
-    (`habits['figure_dy']`, sp). Accidentals of a staff without digits (thirds only) are figures when smaller
-    than the notes' accidentals, attached to no note, and level with each other (two at least on the page) or at
-    that depth. Marks the digits' texts `kind = 'figure'` and takes the figures' accidentals out of `by_staff`.
-    Returns {id(staff): [(x, figures)]} by column, figures from the top: (prefix, number, suffix), each None or a
-    MusicXML value (number a string)."""
+def figure_band(systems, sp):
+    """{id(staff): (staff, y from, y to)}: where its figured bass may stand."""
     band = {}
     for sys_ in systems:
         for i, st in enumerate(sys_):
             # (nearer this staff than the next one: a measure number over the next staff is no figure)
             hi = (st.yb + sys_[i + 1].top) / 2 if i + 1 < len(sys_) else st.yb + 8 * sp
             band[id(st)] = (st, st.yb + 1 * sp, hi)
+    return band
+
+
+def figure_style(L, known=None):
+    """The style of a page's figured bass and its texts: ((font, size), [Text]), or (None, []). Small upright digits in a
+    text font under a staff (one span per digit or per run, "4 3"), stacked one text line apart on level rows (fingerings
+    follow the noteheads; figures don't). A text style is figures when no word of it under a staff holds a letter and its
+    digits stand on such rows, in the upper half of the gap below their staff; three of them at least, or any of the
+    style `known` (the score's)."""
+    sp, band = L.sp, figure_band(L.systems, L.sp)
 
     def staff_over(y):
         return next((st for st, lo, hi in band.values() if lo < y < hi), None)
     styles = collections.defaultdict(list)
     wordy = set()
-    for t in texts:
+    for t in L.P.texts:
         if t.kind is not None or staff_over(t.y) is None:
             continue
         txt = t.text.strip()
@@ -121,28 +127,42 @@ def figured_bass(texts, by_staff, strokes, systems, sp, hsize, fnt, habits):
             if len(rows) > 4 or any(not 0.7 * size <= b - a <= 1.7 * size for a, b in zip(rows, rows[1:])):
                 return False
         return True
-    found = None
-    for style, ts in styles.items():
-        if style in wordy or not (len(ts) >= 3 or style == habits.get('figure_style')):
-            continue
-        if level_rows(ts, style[1]) and (found is None or len(ts) > len(styles[found])):
-            found = style
-    if found is not None:
-        habits['figure_style'] = found
-    known = found or habits.get('figure_style')
-    size = known[1] if known else 2 * sp  # (a text size, for the tolerances)
-    # the items of each staff: (x0, x1, y, kind, value); kinds 'digit' (value: the character) and 'acc'
+    found = [(len(ts), style) for style, ts in styles.items() if style not in wordy and (len(ts) >= 3 or style == known)
+             and level_rows(ts, style[1])]
+    style = max(found, key=lambda f: f[0])[1] if found else None
+    return style, styles.get(style, [])
+
+
+def figure_digits(L, texts):
+    """The digits of a page's figured bass, `texts` (from `figure_style`), marked `kind = 'figure'`: {id(staff): items
+    [x0, x1, y, 'digit', character]}."""
+    band = figure_band(L.systems, L.sp)
     items = collections.defaultdict(list)
-    for t in styles.get(found, ()):
+    for t in texts:
         t.kind = 'figure'
-        st = staff_over(t.y)
-        for c, x0, x1 in t.chars:
-            if c.strip():
-                items[id(st)].append([x0, x1, t.y, 'digit', c])
-    for sid, its in items.items():
-        st = band[sid][0]
-        habits.setdefault('figure_dy', []).append(round((min(it[2] for it in its) - st.yb) / sp, 2))
-    dys = sorted(habits.get('figure_dy', []))
+        st = next(st for st, lo, hi in band.values() if lo < t.y < hi)
+        items[id(st)] += [[x0, x1, t.y, 'digit', c] for c, x0, x1 in t.chars if c.strip()]
+    return items
+
+
+def figure_depths(L, items):
+    """Depth of the top row of figures below each staff that has some, in staff spaces."""
+    staves = {id(st): st for st in L.staves}
+    return [round((min(it[2] for it in its) - staves[sid].yb) / L.sp, 2) for sid, its in items.items() if its]
+
+
+def figured_bass(L, items, found, conv):
+    """Figured bass under the staves, from its digits (`items`, changed; `found`: their style on this page, or None): with
+    the music font's accidentals in the same rows, alone (an altered third) or beside a digit, and a short steep stroke
+    across a slashed digit. Accidentals of a staff without digits (thirds only) are figures when smaller than the notes'
+    accidentals, attached to no note, and level with each other (two at least on the page) or at the depth of the score's
+    figures. Takes the figures' accidentals out of `L.by_staff`. Returns {id(staff): [(x, figures)]} by column, figures from
+    the top: (prefix, number, suffix), each None or a MusicXML value (number a string)."""
+    fnt, sp, hsize, by_staff, strokes = L.fnt, L.sp, L.hsize, L.by_staff, L.P.strokes
+    band = figure_band(L.systems, sp)
+    known = found or conv.figure_style
+    size = known[1] if known else 2 * sp  # (a text size, for the tolerances)
+    dys = sorted(conv.figure_depths)
     dy = dys[len(dys) // 2] if dys else None  # the top row's depth below the staff (sp)
     # the figures' accidentals: below the staff, attached to no note, on the rows of the digits; on a staff without
     # digits (raised or lowered thirds only), smaller than the notes' accidentals and level with each other
@@ -516,21 +536,20 @@ def classify_texts(L, texts):
             t.kind = None
 
 
-def take_figures(L, texts, habits):
-    """The figured bass of each staff; its digits and accidentals are nothing else."""
-    P, fnt, systems, sp, hsize, by_staff = L.P, L.fnt, L.systems, L.sp, L.hsize, L.by_staff
-    # figured bass (before lyrics and expressions: its digits are neither). LilyPond sets the figures' digits in
-    # its music font, as time digits of a smaller size under the staff (a time signature stands inside it): each
-    # a text of its own here, sized as drawn (a time digit is 2 spaces tall, half its em); figures, or put back
-    mdigits = music_figure_digits(by_staff, systems, sp, fnt)
-    texts.extend(mdigits)
-    figures = figured_bass(texts, by_staff, P.strokes, systems, sp, hsize, fnt, habits)
-    if mdigits:
-        taken = {id(t.glyph) for t in mdigits if t.kind == 'figure'}
+def add_music_figures(L):
+    """Adds the digits that may be LilyPond's figured bass to the texts. It sets them in its music font, as time digits of a
+    smaller size under the staff (a time signature stands inside it): each a text of its own here, sized as drawn (a time
+    digit is 2 spaces tall, half its em); `drop_music_figures` puts back those that are none."""
+    L.P.texts.extend(music_figure_digits(L.by_staff, L.systems, L.sp, L.fnt))
+
+
+def drop_music_figures(L):
+    texts, by_staff = L.P.texts, L.by_staff
+    if any(t.glyph is not None for t in texts):
+        taken = {id(t.glyph) for t in texts if t.glyph is not None and t.kind == 'figure'}
         for k in by_staff:
             by_staff[k] = [g for g in by_staff[k] if id(g) not in taken]
         texts[:] = [t for t in texts if t.glyph is None]
-    return figures
 
 
 def continue_header(L, texts):
@@ -545,54 +564,58 @@ def continue_header(L, texts):
             t.kind = 'header'
 
 
-def lyric_style(L, texts, pageno, habits):
-    """The texts that may be lyrics, the band below each staff where they stand, and the style of the score's lyrics."""
-    fnt, systems, sp, staff_of, mus = L.fnt, L.systems, L.sp, L.staff_of, L.mus
-    # lyrics: text in the band below a staff, in the dominant (font, size) of such bands
-    band = {}
-    for sys_ in systems:
+def lyric_bands(L):
+    """{id(staff): (y from, y to)}: where its lyrics may stand."""
+    sp, band = L.sp, {}
+    for sys_ in L.systems:
         for i, st in enumerate(sys_):
-            lo = st.yb + 1 * sp
-            hi = sys_[i + 1].top if i + 1 < len(sys_) else st.yb + 12 * sp
-            band[id(st)] = (lo, hi)
-    cand = [t for t in texts if t.kind is None and any(lo < t.y < hi for lo, hi in band.values())]
+            band[id(st)] = (st.yb + 1 * sp, sys_[i + 1].top if i + 1 < len(sys_) else st.yb + 12 * sp)
+    return band
+
+
+def lyric_candidates(L, band):
+    """The texts that may be lyrics: in the band below a staff."""
+    return [t for t in L.P.texts if t.kind is None and any(lo < t.y < hi for lo, hi in band.values())]
+
+
+def lyric_words(L):
+    """(the dominant (font, size) of the texts below a page's staves or None, its words, whether they are dense enough for
+    lyrics). Lyrics give most notes of their staff a syllable; texts below the staves of an instrumental score (cresc., con
+    sord.) are a few per system. A style is the score's lyrics once a page shows it dense enough (another page may have few
+    syllables, e.g. a short ending); never dense, it is text (expressions)."""
+    band = lyric_bands(L)
+    cand = lyric_candidates(L, band)
     style = collections.Counter((t.font, t.size) for t in cand).most_common(1)
-    lyr_style = style[0][0] if style else None
-    if lyr_style is not None and lyr_style != habits.get('lyric_style'):
-        # lyrics give most notes of their staff a syllable; texts below the staves of an instrumental score
-        # (cresc., con sord.) are a few per system. A style is the score's lyrics once a page shows it dense
-        # enough (remembered: a later page may have few syllables, e.g. a short ending); never dense, it is
-        # text (expressions)
-        words = [t for t in cand if (t.font, t.size) == lyr_style]
-        under = {id(st) for t in words for sys_ in systems for st in sys_ if band[id(st)][0] < t.y < band[id(st)][1]}
-        heads = sum(1 for g in mus if g.c in fnt.NOTEHEADS and id(staff_of(g.y)) in under)
-        nwords = sum(len(t.text.split()) for t in words)
-        habits.setdefault('lyric_density', []).append((pageno, round(nwords / max(heads, 1), 2)))
-        if nwords >= 0.25 * heads:
-            habits['lyric_style'] = lyr_style
-        else:
-            # (a page where expressions outnumber the syllables: the score's lyric style, if confirmed; not
-            # confirmed yet, `convert` reads the page again if a later page confirms this style)
-            if 'lyric_style' not in habits:
-                habits.setdefault('lyric_sparse', {})[pageno] = lyr_style
-            lyr_style = habits.get('lyric_style')
-    return cand, lyr_style, band
+    if not style:
+        return None, 0, False
+    style = style[0][0]
+    words = [t for t in cand if (t.font, t.size) == style]
+    under = {id(st) for t in words for sys_ in L.systems for st in sys_ if band[id(st)][0] < t.y < band[id(st)][1]}
+    heads = sum(1 for g in L.mus if g.c in L.fnt.NOTEHEADS and id(L.staff_of(g.y)) in under)
+    nwords = sum(len(t.text.split()) for t in words)
+    return style, nwords, nwords >= 0.25 * heads
 
 
-def mark_lyrics(L, texts, cand, lyr_style, habits, band):
-    """Lyrics: the texts in the lyrics' style, and those in another font on a lyric row."""
-    P, fnt, systems, staff_of, mus = L.P, L.fnt, L.systems, L.staff_of, L.mus
-    for t in cand:
+def mark_lyrics(L, lyr_style):
+    """Lyrics: the texts in the lyrics' style."""
+    P, systems, band = L.P, L.systems, lyric_bands(L)
+    for t in lyric_candidates(L, band):
         if (t.font, t.size) == lyr_style and not any(
                 b.x0 - 1 <= t.x0 and t.x1 <= b.x1 + 1 and b.y0 <= t.y <= b.y1 + 1 for b in P.boxes):
             t.kind = 'lyric'
             t.staff = next(st for sys_ in systems for st in sys_ if band[id(st)][0] < t.y < band[id(st)][1])
+
+
+def mark_underlay(L, lyr_style, conv):
+    """Lyrics in another font than the others, on a lyric row."""
+    P, texts, fnt, systems, staff_of, mus, band = L.P, L.P.texts, L.fnt, L.systems, L.staff_of, L.mus, lyric_bands(L)
+    cand = lyric_candidates(L, band)
     if lyr_style is not None:
         # syllables set in another font of the lyrics' size (an editor's italic text underlay, "die Kro-ne"): lyrics
         # where they stand on a lyric row, the baseline of a syllable of their staff (a few words in a line) or a
         # height below a staff where the score has lyrics (a whole line)
         def lyric_row_heights():
-            hs = set(habits.get('lyric_heights', ()))
+            hs = set()
             for st_ in {id(t.staff): t.staff for t in texts if t.kind == 'lyric'}.values():
                 ys = [t.y for t in texts if t.kind == 'lyric' and t.staff is st_]
                 hs.add(round((min(ys) - st_.yb) / st_.sp, 1))
@@ -607,42 +630,45 @@ def mark_lyrics(L, texts, cand, lyr_style, habits, band):
                 continue
             st_ = next(st for sys_ in systems for st in sys_ if band[id(st)][0] < t.y < band[id(st)][1])
             mates = [u_ for u_ in texts if u_.kind == 'lyric' and u_.staff is st_ and abs(u_.y - t.y) < 0.5]
-            if mates or any(abs((t.y - st_.yb) / st_.sp - h) < 0.3 for h in row_hs):
-                rows_[id(st_), round(t.y)].append((t, st_, mates))
+            height = (t.y - st_.yb) / st_.sp
+            usual = mates or any(abs(height - h) < 0.3 for h in row_hs) or conv.lyrics_at(height, 0.3)
+            if usual or conv.lyrics_at(height, 0.3, share=0):
+                rows_[id(st_), round(t.y)].append((t, st_, mates, usual))
         for row in rows_.values():
             st_ = row[0][1]
-            mates = {id(u_): u_ for _, _, ms in row for u_ in ms}.values()
-            nwords = sum(len(u_.text.split()) for u_ in [t for t, _, _ in row] + list(mates))
+            mates = {id(u_): u_ for _, _, ms, _ in row for u_ in ms}.values()
+            nwords = sum(len(u_.text.split()) for u_ in [t for t, _, _, _ in row] + list(mates))
             heads = sum(1 for g in mus if g.c in fnt.NOTEHEADS and staff_of(g.y) is st_)
-            if nwords >= max(2, 0.25 * heads):
-                for t, _, _ in row:
+            # (where the score seldom has lyrics, a line of them: not "poco cresc.")
+            if nwords >= max(2 if any(u for _, _, _, u in row) else 4, 0.25 * heads):
+                for t, _, _, _ in row:
                     t.kind, t.staff = 'lyric', st_
 
 
-def drop_far_rows(L, texts, lyr_style, habits):
-    """Rows of the lyrics' style too far below a staff are other texts."""
-    staves = L.staves
-    # under a staff, the lyric rows run on at most 1.8 text sizes apart (verses). A row of the lyrics' style after
-    # a wider gap is lyrics only where the score has lyrics at that height below a staff (another staff of the
-    # page, an earlier page: `habits['lyric_heights']`, in staff spaces); else a text over the next staff
-    # ("sifflé"). Under the page's bottom staff, it is the footer ("This edition (c) ...").
-    lyr_staves = {id(t.staff): t.staff for t in texts if t.kind == 'lyric'}.values()
-    blocks, heights = {}, set(habits.get('lyric_heights', ()))
-    for st_ in lyr_staves:
-        rows_ = sorted({round(t.y, 1) for t in texts if t.kind == 'lyric' and t.staff is st_})
-        cut = next((b_ for a_, b_ in zip(rows_, rows_[1:]) if b_ - a_ > 1.8 * lyr_style[1]), None)
-        blocks[id(st_)] = cut
-        heights |= {round((y - st_.yb) / st_.sp, 1) for y in rows_ if cut is None or y < cut - 0.5}
-    for st_ in lyr_staves:
-        cut = blocks[id(st_)]
-        if cut is None:
-            continue
-        for t in texts:
-            if t.kind == 'lyric' and t.staff is st_ and t.y >= cut - 0.5 and (
-                    st_ is staves[-1] or not any(abs((t.y - st_.yb) / st_.sp - h) < 0.75 for h in heights)):
-                t.kind = None
-                t.staff = None
-    habits['lyric_heights'] = sorted(heights)
+def lyric_rows(L, lyr_style):
+    """({height below its staff, in staff spaces, of a page's rows of lyrics: staves}; {id(staff): y of its first row that may be
+    none}). Under a staff, the lyric rows run on at most 1.8 text sizes apart (verses)."""
+    lyr = [t for t in L.P.texts if t.kind == 'lyric']
+    heights, cuts = collections.Counter(), {}
+    for st in {id(t.staff): t.staff for t in lyr}.values():
+        rows = sorted({round(t.y, 1) for t in lyr if t.staff is st})
+        cut = next((b for a, b in zip(rows, rows[1:]) if b - a > 1.8 * lyr_style[1]), None)
+        if cut is not None:
+            cuts[id(st)] = cut
+        heights.update({round((y - st.yb) / st.sp, 1) for y in rows if cut is None or y < cut - 0.5})
+    return heights, cuts
+
+
+def drop_far_rows(L, lyr_style, conv):
+    """Rows of the lyrics' style too far below a staff are other texts: a row after a wide gap (`lyric_rows`) is lyrics only
+    where the score has lyrics at that height below a staff; else a text over the next staff ("sifflé"). Under the page's
+    bottom staff, it is the footer ("This edition (c) ...")."""
+    heights, cuts = lyric_rows(L, lyr_style)
+    for t in L.P.texts:
+        if t.kind == 'lyric' and t.y >= cuts.get(id(t.staff), 1e9) - 0.5:
+            height = (t.y - t.staff.yb) / t.staff.sp
+            if t.staff is L.staves[-1] or not (any(abs(height - h) < 0.75 for h in heights) or conv.lyrics_at(height, 0.75)):
+                t.kind = t.staff = None
 
 
 def mark_footer(L, texts):

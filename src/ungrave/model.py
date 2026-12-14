@@ -269,6 +269,7 @@ class SystemRead(list):
         self.groups = list(groups)  # [Group]
         self.voltas = list(voltas)  # [(x0, x1, numbers or None, closed)]: ending brackets
         self.assessment = None  # (`vector.assess_system`)
+        self.messages = []  # the warnings of its reading
         self.links = LinkGraph()  # which symbol belongs to which, as the rules decided it
 
 
