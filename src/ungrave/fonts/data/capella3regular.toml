@@ -15,6 +15,7 @@ TEXT_SYMBOL_MAP = {}  # (capella.toml maps a text "u" to its fermata "U": here "
 "å" = "black"
 "ä" = "half"
 "ã" = "whole"
+"U+E0DB" = "black diamond"  # (SMuFL's code: the font's own isn't known, read by its shape only: the voices' ranges in Dowland)
 "U" = "breve"  # |=| (capella.toml's "U" is a fermata; here the fermata is "u")
 
 [note]  # a note drawn as one glyph, head and stem: [head, stem] ("¢" black up, from capella)
@@ -36,7 +37,7 @@ TEXT_SYMBOL_MAP = {}  # (capella.toml maps a text "u" to its fermata "U": here "
 "ì" = 3  # byte 0xEC: 32nd, stem down
 
 [symbol]  # other symbols: 'dot', 'met_dot', 'acc_paren', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'dyn_extra', 'repeat_dot'
-"þ" = "clef8"
+"þ" = "clef8"  # (its shapes hold also the older font's "H", an 8 of its own under the clef: Dowland, glyph 27)
 "." = "dot"
 
 [blank]  # known glyphs with nothing to read

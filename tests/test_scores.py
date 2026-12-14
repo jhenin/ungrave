@@ -380,8 +380,7 @@ class TestUnreadable(unittest.TestCase):
     def test_reencoded_music_font(self):
         # Capella (2004) through the Windows PostScript driver and Ghostscript: the music font's characters are
         # renumbered in order of use, so no code is recognised; its glyphs' shapes are (`fonts.shapes`, the packaged
-        # signatures). Left unread: 3 characters of the first system and one per staff end (0x0A). The last measure
-        # before the repeat is half a measure, as printed.
+        # signatures), all 18. The last measure before the repeat is half a measure, as printed.
         import music21
         from ungrave import SHAPES_SOURCE, convert
         with tempfile.TemporaryDirectory() as d:
@@ -391,6 +390,11 @@ class TestUnreadable(unittest.TestCase):
         self.assertTrue(warnings[0].startswith(f"{SHAPES_SOURCE} as capella3regular"))
         self.assertEqual([len(p.getElementsByClass('Measure')) for p in s.parts], [25] * 5)
         self.assertEqual(len(s.recurse().notes), 470)
+        self.assertFalse([w for w in warnings if "unknown glyph" in w])
+        # (Tenor and Quintus: the 8 under their clefs; the cut C is drawn over a covered 4/2)
+        self.assertEqual([p.recurse().getElementsByClass('Clef')[0].octaveChange for p in s.parts], [0, 0, -1, -1, 0])
+        times = [t for p in s.parts for t in p.recurse().getElementsByClass('TimeSignature')]
+        self.assertEqual({(t.ratioString, t.symbol) for t in times}, {('4/2', 'cut')})
         durations = [w for w in warnings if 'duration' in w]
         self.assertEqual(len(durations), 5)
         self.assertTrue(all(' m24: duration 4 != 8' in w for w in durations), durations)

@@ -363,6 +363,7 @@ def read_page(page, fnt):
     hl += hyphens
     hb, hl = hairline_beams(hl, slant)
     beams = merge_beam_pieces(beams + hb)
+    P.slants = merge_slants(P.slants)
     hl, vl = merge_hairlines(hl), [(x, y0, y1, w) for y0, y1, x, w in merge_hairlines([(y0, y1, x, w) for x, y0, y1, w in vl])]
     if ghl or gvl:
         hl += merge_collinear(ghl)
@@ -596,6 +597,25 @@ def music_font(glyphs, fnt):
         if not cnt:
             return None
     return cnt.most_common(1)[0][0]
+
+
+def merge_slants(slants):
+    """Slanted strokes (x0, y0, x1, y1) with the bundles of hairlines joined: a PostScript driver draws a thick line as
+    parallel ones a device pixel apart (see `merge_hairlines`; a hairpin was read four times). Strokes of one extent less
+    than 0.15 pt apart are one, at their middle."""
+    out, runs = [], collections.defaultdict(list)
+    for s in slants:
+        runs[round(s[0], 1), round(s[2], 1), round(s[3] - s[1], 1)].append(s)
+    for ss in runs.values():
+        ss.sort(key=lambda s: s[1])
+        run = [ss[0]]
+        for s in ss[1:] + [None]:
+            if s is not None and s[1] - run[-1][1] < 0.15:
+                run.append(s)
+                continue
+            out.append(tuple(sum(c) / len(run) for c in zip(*run)) if len(run) > 1 else run[0])
+            run = [s]
+    return out
 
 
 def read_hairpins(slants, u=1.0):

@@ -295,9 +295,12 @@ another engraving of the same piece when there is one.
 - `Dowland_lachrimae_antiquae_Flow_my_tears_a_5` (Capella 2004, Windows PostScript driver + Ghostscript 7):
   no reference. Its music font is re-encoded (codes 1, 2, ... in order of use; the TrueType subset keeps
   Capella's glyph numbers and outlines), so no code is recognised: it is read by its glyphs' shapes
-  (`fonts.shapes`) as capella3regular, 15 of its 18 characters (5 parts, 25 measures, 470 notes; checked on the
-  proof). Expected warnings: the 5 parts' m24 `duration 4 != 8` (half a measure before the repeat, as printed),
-  unknown glyphs U+0002/U+0004 (first system) and U+000A (twice per system).
+  (`fonts.shapes`) as capella3regular, all 18 of its characters (5 parts, 25 measures, 470 notes; checked on the
+  proof). Three were identified by their glyph numbers (which follow the codes: A = 20, I = 28): "2", the older font's
+  "H" (an 8 of its own under a clef, kept as shapes of "þ"; unread, two parts were an octave too high) and a black diamond
+  (the voices' ranges). Its cut C is drawn over a 4/2 covered in white: a time symbol over digits is one signature, the
+  symbol shown, the digits' length (`time_signatures`). Expected warnings: the 5 parts' m24 `duration 4 != 8` (half a
+  measure before the repeat, as printed).
   Without noteheads, a font counts as the music font only if most of its glyphs are music symbols
   (`extract.music_font`): otherwise Capella's letter clefs and rests are found in the title's text font.
 
@@ -507,6 +510,7 @@ profile for `vector`.
   (no U+F000), the title is "Finale NotePad 2002 - [x.mus]". Every line is a bundle of parallel hairlines
   0.06 pt apart (one device pixel), split over several paths: `extract.merge_hairlines` makes staff lines,
   stems and barlines of them, `hairline_beams` makes beams of bundles ≥ 1 pt thick (slanted ones too).
+  `merge_slants` does the same for hairpins' lines (each hairpin was read four times).
   Arcs are curves flattened into filled polygons of many points (read as arcs: beams have 4).
 - `compare.py` ranks each part's verse numbers (Finale 2014 exported a part's only verse as verse 2). Measure numbers are italic digits (also mid-system).
 - Dynamics and text expressions sit ~4 sp below their staff, about as far above the next one: they go to

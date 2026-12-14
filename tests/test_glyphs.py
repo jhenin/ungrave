@@ -1075,6 +1075,17 @@ class TestVectorRules(unittest.TestCase):
         self.assertEqual(fault(('accidental', lambda g, k, s: g.add('accidental', other_note(s, k.b), k.b))),
                          {'two accidentals on a note'})
 
+    def test_hairline_hairpin(self):
+        # a hairpin whose lines are bundles of hairlines (a PostScript driver) is one hairpin
+        from ungrave import extract
+        slants = [(x0, y0 + 0.06 * k, x1, y1 + 0.06 * k) for x0, y0, x1, y1 in ((10, 50, 60, 47), (10, 50, 60, 53))
+                  for k in range(4)]
+        self.assertEqual(len(extract.read_hairpins(slants)), 4)
+        merged = extract.merge_slants(slants)
+        self.assertEqual(len(merged), 2)
+        self.assertEqual([h[3] for h in extract.read_hairpins(merged)], ['crescendo'])
+        self.assertEqual(extract.merge_slants([(0, 0, 50, 3), (0, 1, 50, 4)]), [(0, 0, 50, 3), (0, 1, 50, 4)])
+
     def test_collinear_pieces(self):
         # the pieces of a stem are one line; a stem further down the page, a hair to the left, is another
         from ungrave import vector

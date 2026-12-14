@@ -247,7 +247,14 @@ def time_signatures(st, gs, sp, fnt):
                 times.append((min(c[0], bg[0].x), int(beats), den))
     for g in gs:
         if g.c in fnt.TIME_SYMBOLS and near(g.y - fnt.TIME_SYMBOL_DY * sp, st.center, 0.5 * sp):
-            times.append((g.x,) + fnt.TIME_SYMBOLS[g.c])
+            t = (g.x,) + fnt.TIME_SYMBOLS[g.c]
+            # (a symbol drawn over digits: they are covered on the page, Capella's way to print a cut C for 4/2; the symbol is
+            # shown, the digits tell its length)
+            under = next((d for d in times if len(d) == 3 and abs(d[0] - g.x) < sp), None)
+            if under:
+                times.remove(under)
+                t = (g.x,) + under[1:] + (t[3],)
+            times.append(t)
     return times
 
 
