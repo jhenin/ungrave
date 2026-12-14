@@ -22,7 +22,7 @@ disk image (macOS) or AppImage (Linux), with nothing else to install. The page a
 system shows the first time (the apps aren't signed yet).
 
 **[Or try it in your browser](https://jhenin.github.io/ungrave/app/)**, without installing anything: the same
-conversion and proof, run in the browser (your PDF is not uploaded; the first visit downloads about 35 MB). Teaching
+conversion and proof, run in the browser (your PDF is not uploaded; the first visit downloads about 30 MB). Teaching
 ungrave a new music font needs the desktop app.
 
 For users of Python tools: with [uv](https://docs.astral.sh/uv/), one command opens ungrave, with nothing else to
@@ -144,7 +144,7 @@ for a development install.)
   part with several staves
 - Clefs (treble, treble-8, bass, bass-8, C clefs, percussion; changes inside a staff too), key signatures (including changes after a
   barline), time signatures (numbers, common and cut time, additive numerators such as 2+3+2/8)
-- Notes and chords, accidentals (double ones too), dots, rests (whole-measure rests too); rhythm
+- Notes and chords, accidentals as printed (cautionary and double ones too), dots, rests (whole-measure rests too); rhythm
   from beams, flags and tuplet numbers; beaming is written as printed; other notehead shapes (x, diamond,
   triangle, slash...: percussion, spoken, whistled notes, harmonics) by their value, written with their shape
 - Percussion: one-line staves, unpitched notes
@@ -155,7 +155,7 @@ for a development install.)
 - Several voices on a staff (Finale layers, Sibelius, Capella and MuseScore voices, crossed voices and unisons),
   including voices that enter or leave mid-measure
 - Ties (per note within chords, across system breaks, between voices) and slurs
-- Lyrics with hyphenation and several verses
+- Lyrics with hyphenation and several verses, also a translation in italics or the text in another alphabet under it
 - Dynamics, hairpins, articulations (accent, staccato, staccatissimo, tenuto, marcato, and several drawn as one
   symbol), ornaments
   (trills, mordents, turns), string marks (up and down bow, harmonics), arpeggios, fermatas (over notes, rests or
@@ -190,8 +190,8 @@ for a development install.)
   use may be misread: watch the warnings.
 - Encore: tested on three scores, none with a reference file.
 - MuseScore: brace symbols don't make braced (piano) parts yet.
-- Finale: two stemless notes in two voices at one place come out as a chord; a third layer becomes
-  voice 1 or 2.
+- Finale: two stemless notes in two voices at one place come out as a chord; a third layer is read
+  as a voice of its own only in a measure that doesn't add up without it.
 - LilyPond: tested on a few editions (versions 2.12 to 2.18). Musica ficta is written as an
   ordinary accidental, and ligature brackets are not read.
 

@@ -93,7 +93,7 @@
     <strong>Drop a PDF score here</strong>
     <p>or click to choose one. It must be a PDF exported or printed from a notation program (MuseScore, Finale,
     Sibelius, Capella, LilyPond, Encore…), not a scan.</p>
-    <small>Everything runs in this browser: your file is not uploaded. The first visit downloads about 35 MB;
+    <small>Everything runs in this browser: your file is not uploaded. The first visit downloads about 30 MB;
     later ones start from the browser's cache.</small>
   </div>
 </div>
@@ -198,7 +198,7 @@ async function convert() {
   if (!pdf) return;
   if (!ready) {
     status('Still loading; the conversion starts when ready…', true);
-    wait(`Getting ready to convert ${pdf.name}…`, 'Loading ungrave (the first visit downloads about 35 MB)');
+    wait(`Getting ready to convert ${pdf.name}…`, 'Loading ungrave (the first visit downloads about 30 MB)');
     return;
   }
   busy = true; refresh();
