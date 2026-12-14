@@ -20,7 +20,7 @@ def symbol_decode(c, font=None):
 
 def symbol_text_filter(s):
     """Spans made only of a symbol font's characters (e.g. a system separator) are not text."""
-    return not all(0xF000 <= ord(c) <= 0xF0FF for c in s["text"].strip())
+    return not all(0xF000 <= ord(c) <= 0xF0FF for c in s.text.strip())
 
 
 # encoding -> the profile attributes it sets ('glyph-names': a decode made per PDF, in `font_for`)

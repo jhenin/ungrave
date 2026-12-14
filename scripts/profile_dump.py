@@ -13,6 +13,8 @@ import sys
 
 import pymupdf
 
+from ungrave.model import Text
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 from ungrave import detect, profile_for  # noqa: E402
 
@@ -56,9 +58,9 @@ def dump(src):
         dropped = []
         for s in spans:
             txt = "".join(c["c"] for c in s["chars"])
-            sd = dict(font=s["font"], text=txt, flags=s["flags"],
-                      chars=[(c["c"], c["origin"][0], c["bbox"][2]) for c in s["chars"]])
-            if txt.strip() and not fnt.text_filter(sd):
+            span = Text(font=s["font"], text=txt, flags=s["flags"], size=s["size"], x0=s["bbox"][0], x1=s["bbox"][2],
+                        y=s["bbox"][3], chars=[(c["c"], c["origin"][0], c["bbox"][2]) for c in s["chars"]])
+            if txt.strip() and not fnt.text_filter(span):
                 dropped.append(f"{s['font'].split('+')[-1]}|{txt!r}")
         out['text_filter_drops'] = sorted(dropped)
     return out

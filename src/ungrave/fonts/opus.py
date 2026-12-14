@@ -52,4 +52,4 @@ FONT = vector.profile(
     # (OpusText's letter m: SMuFL's dynamic m, opus.toml; byte 0x6D of the music font is the short trill)
     TEXT_SYMBOL_MAP={str(i): TUPLET_GLYPHS[i] for i in range(10)} | {'m': '\ue521'},
     MET_FONTS=TEXT_FONTS,
-    text_filter=lambda s: font_name(s['font']) not in TEXT_FONTS or s['text'].strip() not in ('', ' '))
+    text_filter=lambda s: font_name(s.font) not in TEXT_FONTS or s.text.strip() not in ('', ' '))

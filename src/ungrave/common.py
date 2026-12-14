@@ -1,6 +1,6 @@
 """Program-independent parts shared by the backends.
 
-A backend reads its PDF into per-system data (one dict per staff, see `build`), made of
+A backend reads its PDF into per-system data (a `model.StaffRead` per staff), made of
 `Note` chords, rests, barlines, signatures, lyrics and expressions. Everything from there on
 (measure assembly, beams, lyric alignment, ties, music21 output) is common.
 
@@ -16,6 +16,8 @@ import re
 import tempfile
 import zipfile
 from fractions import Fraction as F
+
+from .model import Beam, Glyph, Measure, Note, Rest, replace  # noqa: F401
 
 DIATONIC = 'CDEFGAB'
 # bottom staff line of each clef
@@ -68,111 +70,11 @@ class UnsupportedPDF(Exception):
     """The PDF can't be converted: no backend recognises it, or its music can't be read."""
 
 
-class Glyph:
-    __slots__ = ('c', 'x', 'y', 'size', 'font', 'bbox')
-
-    def __init__(self, c, x, y, size, font, bbox):
-        self.c, self.x, self.y, self.size, self.font, self.bbox = c, x, y, size, font, bbox
-
-    def __repr__(self):
-        return f"{self.c}@({self.x:.1f},{self.y:.1f})"
-
-
 # ornament (articulation value of the glyph tables) -> music21 expression (MusicXML <ornaments>)
 ORNAMENTS = {'trill': 'Trill', 'mordent': 'Mordent', 'inverted-mordent': 'InvertedMordent', 'turn': 'Turn',
              'inverted-turn': 'InvertedTurn'}
 # technical marks (MusicXML <technical>): articulation value -> music21 articulation
 TECHNICAL = {'up-bow': 'UpBow', 'down-bow': 'DownBow', 'harmonic': 'Harmonic'}
-
-
-class Beam:
-    """Filled beam polygon (possibly slanted)."""
-
-    def __init__(self, rect, pts):
-        self.x0, self.x1, self.y0, self.y1 = rect.x0, rect.x1, rect.y0, rect.y1
-        self.height = rect.height
-        self.pts = pts
-
-    def ymid_at(self, x):
-        """Vertical centre of the polygon at abscissa x."""
-        ys = self._ys_at(x)
-        if not ys:
-            return (self.y0 + self.y1) / 2
-        return (min(ys) + max(ys)) / 2
-
-    def thickness_at(self, x):
-        """Vertical extent of the polygon at abscissa x (a steep beam's box is much taller)."""
-        ys = self._ys_at(x)
-        return max(ys) - min(ys) if ys else self.height
-
-    def _ys_at(self, x):
-        ys = []
-        n = len(self.pts)
-        for i in range(n):
-            (ax, ay), (bx, by) = self.pts[i], self.pts[(i + 1) % n]
-            if ax == bx:
-                continue
-            if min(ax, bx) - 0.01 <= x <= max(ax, bx) + 0.01:
-                ys.append(ay + (by - ay) * (x - ax) / (bx - ax))
-        return ys
-
-
-class Note:
-    """One notehead. `steps` = diatonic steps above the bottom staff line; `kind` = black/half/whole/breve."""
-
-    def __init__(self, g, kind, steps):
-        self.g, self.x, self.y = g, g.x, g.y
-        self.kind = kind
-        self.steps = steps
-        self.acc = None
-        self.ficta = False  # `acc` printed above the note (musica ficta): for this note only
-        self.clef = None  # the clef in force at the note (None: the measure's)
-        self.dots = 0
-        self.stem = None  # (x, yend, dir)
-        self.beams = 0
-        self.dur = None
-        self.tie_start = False
-        self.tie_stop = False
-        self.slur = None
-        self.slur_start = 0  # number of slurs starting / ending on this note (backends that output slurs)
-        self.slur_stop = 0
-        self.slur_keys_start = []  # the arcs (keys) of slurs starting / ending here, when both ends are known
-                                   # (a dashed slur's is ('dashed', key))
-        self.slur_keys_stop = []
-        self.lyrics = {}
-        self.tuplet = None
-        self.artic = []
-        self.chord = [self]
-        self.beam_rects = []
-        self.all_beams = []  # every beam its stem ends at, those of the neighbouring staff's chords too
-        self.cross = False  # in a beam joining chords of two staves
-        self.home = 0  # printed on another staff than its voice's: that staff's offset (`vector.cross_staff_beams`)
-        self.beam_types = []
-        self.grace = False  # a small notehead (grace note, or cue note)
-        self.cue = False  # a cue note (small, in its measure's time: `vector.parse_staff`)
-        self.slash = False  # a grace chord's slash across its stem (acciaccatura)
-        self.shape = None  # notehead shape other than the usual one (MusicXML <notehead>: 'x', 'diamond'...)
-        self.graces = []  # the grace chords just before this chord (on its first head), in order
-        self.tremolo = 0  # strokes of a measured tremolo across its stem
-        self.tremolo2 = None  # a two-note tremolo: ('start' | 'stop', strokes between the two notes' stems)
-        self.figures = []  # figured bass (on the chord's first head): [(fraction of the note, figures)]
-
-
-class Staff:
-    def __init__(self, yb, x0, x1):
-        self.yb, self.x0, self.x1 = yb, x0, x1
-        self.clef = None
-        self.clefchanges = []  # (x, clef) of the clefs after the opening one
-        self.key = 0
-        self.items = []  # notes/rests
-
-    def clef_at(self, x):
-        """The clef in force at x: the last one drawn before it."""
-        return next((c for cx, c in reversed(self.clefchanges) if cx < x), self.clef)
-
-    @property
-    def center(self):
-        return self.yb - 8
 
 
 def near(a, b, tol):
@@ -293,38 +195,6 @@ def align_lyrics(syl, heads, cost, log, where):
     return True
 
 
-def read_hairpins(page, u=1.0):
-    """Hairpins: two long, slightly slanted stroked segments sharing one end (the tip), each its own
-    path or item. Tip on the left = crescendo, on the right = diminuendo.
-    Returns a list of (x_left, x_right, y_tip, kind)."""
-    segs = []
-    for d in page_drawings(page):
-        if d["type"] != 's':
-            continue
-        for it in d["items"]:
-            if it[0] == 'l':
-                a, b = it[1], it[2]
-                if abs(b.x - a.x) > 15 * u and 0.5 * u < abs(b.y - a.y) < abs(b.x - a.x) / 4:
-                    segs.append((a, b))
-    out, used = [], set()
-    for i, (a1, b1) in enumerate(segs):
-        for j in range(i + 1, len(segs)):
-            if i in used or j in used:
-                continue
-            a2, b2 = segs[j]
-            tip = next((p for p in (a1, b1) for q in (a2, b2) if abs(p.x - q.x) < 0.5 * u and abs(p.y - q.y) < 0.5 * u), None)
-            if tip is None:
-                continue
-            e1 = b1 if tip is a1 else a1
-            e2 = b2 if (abs(a2.x - tip.x) < 0.5 * u and abs(a2.y - tip.y) < 0.5 * u) else a2
-            if abs(e1.x - e2.x) > 1.5 * u or abs(e1.y - e2.y) < 2 * u:
-                continue  # open ends must be vertically aligned and apart
-            used.update((i, j))
-            kind = 'crescendo' if tip.x < e1.x else 'diminuendo'
-            out.append((min(tip.x, e1.x), max(tip.x, e1.x), tip.y, kind))
-    return out
-
-
 class Log(list):
     """The warnings of a conversion (strings), with `geometry` (see `geometry`) to locate them."""
     geometry = None
@@ -339,65 +209,60 @@ def geometry(allsys, parts, names):
     systems = {}
     for sy in allsys:
         for sd in sy:
-            if sd.get('filler'):
+            if sd.filler:
                 continue
-            st, k = sd['staff'], (sd['page'], sd['sysno'])
+            st, k = sd.staff, (sd.page, sd.sysno)
             b = systems.get(k)
             systems[k] = (st.x0, st.top, st.x1, st.yb) if b is None else \
                 (min(b[0], st.x0), min(b[1], st.top), max(b[2], st.x1), max(b[3], st.yb))
     measures = collections.defaultdict(list)
     for pi, ms in enumerate(parts):
         for mn, m in enumerate(ms, 1):
-            if m.get('box'):
-                measures[(names[pi], mn)].append((m['page'], m['box']))
-    hides = any(sd.get('filler') for sy in allsys for sd in sy)
+            if m.box:
+                measures[(names[pi], mn)].append((m.page, m.box))
+    hides = any(sd.filler for sy in allsys for sd in sy)
     return {'systems': systems, 'measures': dict(measures), 'hides_staves': hides}
 
 
 def build(systems_all, log, nparts=4):
     """Turn parsed systems into per-part measure lists.
 
-    Each system is a list of per-staff dicts with: staff (Staff with x0, x1, key, clef), bars
-    (barline x positions, the last one closing the staff), chords, rests, times [(x, num, den[, symbol])],
-    keychanges [(x, fifths)], dyn [(x, name[, placement])], words [(x, text[, kind])],
-    hairpins [(kind, xl, xr[, placement[, text]])] (placement: 'above'/'below' the staff, None = reader's
-    default; kind 'crescendo'/'diminuendo', or 'dashes' for a dashed line after `text`, e.g. "rit. - - -"),
-    page, sysno (from 1), and optionally `part` (part index, default: position in the system),
-    `barstyles` {x: style} and `bar_fermatas` {x: 'fermata' | 'fermata-below'} (a fermata over a barline)."""
+    `systems_all`: [SystemRead]; a staff without a `part` is the part of its position in the system.
+    Returns [[Measure]], one list per part."""
     parts = [[] for _ in range(nparts)]
     curkey = [0] * nparts
     times = [None] * nparts  # current time signature of each part
     def last_empty(sd):
         # nothing between the staff's last two barlines
-        bars = sd['bars']
+        bars = sd.bars
         if len(bars) < 2:
             return False
         a, b = bars[-2], bars[-1]
-        return not any(a - 1 <= x < b - 1 for x in [ch[0].x for ch in sd['chords']] + [r['x'] for r in sd['rests']])
+        return not any(a - 1 <= x < b - 1 for x in [ch[0].x for ch in sd.chords] + [r.x for r in sd.rests])
 
     for sysdata in systems_all:
         # an empty space after the last barline is a measure only if another staff has music there (a part
         # resting without a printed rest); empty in every staff it is a cautionary key/time area
         trailing = all(last_empty(sd) for sd in sysdata)
         for pi_, sd in enumerate(sysdata):
-            pi = sd.get('part', pi_)
-            st = sd['staff']
-            bars = sd['bars']
+            pi = pi_ if sd.part is None else sd.part
+            st = sd.staff
+            bars = sd.bars
             # measure boundaries: start = after clef/key/time area
             starts = [st.x0] + bars[:-1] if bars else [st.x0]
             ends = bars if bars else [st.x1]
-            items = [('c', ch[0].x, ch) for ch in sd['chords']] + [('r', r['x'], r) for r in sd['rests']]
+            items = [('c', ch[0].x, ch) for ch in sd.chords] + [('r', r.x, r) for r in sd.rests]
             time = times[pi]
             # a dashed line ending after a barline but before the measure's first note ends the measure
             # before it (MuseScore draws it up to the next note)
-            for k, hp in enumerate(sd['hairpins']):
+            for k, hp in enumerate(sd.hairpins):
                 if hp[0] != 'dashes':
                     continue
                 mi = next((i for i, (a, b) in enumerate(zip(starts, ends)) if a - 1 <= hp[2] < b - 1), None)
                 if mi and not any(starts[mi] - 1 <= it[1] <= hp[2] for it in items):
-                    sd['hairpins'][k] = (hp[0], hp[1], ends[mi - 1] - 1.5) + tuple(hp[3:])
+                    sd.hairpins[k] = (hp[0], hp[1], ends[mi - 1] - 1.5) + tuple(hp[3:])
             for mi, (a, b) in enumerate(zip(starts, ends)):
-                ts = [t for t in sd['times'] if a - 2 <= t[0] < b]
+                ts = [t for t in sd.times if a - 2 <= t[0] < b]
                 if ts:
                     time = times[pi] = (ts[0][1], ts[0][2]) + tuple(ts[0][3:])
                 ev = sorted([it for it in items if a - 1 <= it[1] < b - 1], key=lambda it: it[1])
@@ -405,16 +270,16 @@ def build(systems_all, log, nparts=4):
                     if trailing:
                         continue  # empty space after the last barline (e.g. cautionary key/time change)
                     # a measure left blank while other staves play (LilyPond): an invisible measure rest
-                    ev = [('r', a + 0.5, dict(x=a + 0.5, y=0, dur=F(0), glyph='blank', invisible=True))]
-                reps = sd.get('repeats', {})
+                    ev = [('r', a + 0.5, Rest(x=a + 0.5, dur=F(0), glyph='blank', invisible=True))]
+                reps = sd.repeats
                 if not ev and mi == 0 and 'forward' in reps.get(b, ()):
                     continue  # a start-repeat barline after the clef and key: not a measure
                 # a volta (ending) bracket over the middle of the measure: (bracket key, numbers, closed)
-                volta = next((((sd['page'], sd['sysno'], v[0]), v[2], v[3]) for v in sysdata[0].get('voltas', ())
+                volta = next((((sd.page, sd.sysno, v[0]), v[2], v[3]) for v in sysdata.voltas
                               if v[0] - 2 <= (a + b) / 2 <= v[1] + 2), None)
-                dyn = [d for d in sd['dyn'] if a - 10 <= d[0] < b - 10]
-                words = [w for w in sd.get('words', []) if (a - 10 <= w[0] < b - 10) or (mi == 0 and w[0] < a)]
-                kc = [k for x, k in sd['keychanges'] if a - 2 <= x < b - 2]
+                dyn = [d for d in sd.dyn if a - 10 <= d[0] < b - 10]
+                words = [w for w in sd.words if (a - 10 <= w[0] < b - 10) or (mi == 0 and w[0] < a)]
+                kc = [k for x, k in sd.keychanges if a - 2 <= x < b - 2]
                 if mi == 0:
                     curkey[pi] = st.key
                 if kc:
@@ -423,43 +288,43 @@ def build(systems_all, log, nparts=4):
                 # (one ending on the system's closing barline, continued on the next system, or just past it,
                 # within a staff space (MuseScore's "cresc." line): the last measure's)
                 last = mi == len(starts) - 1
-                hpp = [(x_, id(hp), k_) for hp in sd['hairpins'] for k_, x_ in enumerate(hp[1:3])
-                       if a - 1 <= x_ < (b + max(1, getattr(st, 'sp', 0)) if last else b - 1)]
+                hpp = [(x_, id(hp), k_) for hp in sd.hairpins for k_, x_ in enumerate(hp[1:3])
+                       if a - 1 <= x_ < (b + max(1, st.sp) if last else b - 1)]
                 # (a dashed line continued from the previous system: see to_music21)
-                hpc = {id(hp) for hp in sd['hairpins'] if len(hp) > 5 and hp[5]}
+                hpc = {id(hp) for hp in sd.hairpins if len(hp) > 5 and hp[5]}
                 hpk = {id(hp): (hp[0], hp[3] if len(hp) > 3 else None, hp[4] if len(hp) > 4 else None)
-                       for hp in sd['hairpins']}
-                if sd.get('time_on_change'):
-                    prev = next((m['meter'] for m in reversed(parts[pi])), None)
+                       for hp in sd.hairpins}
+                if sd.time_on_change:
+                    prev = next((m.meter for m in reversed(parts[pi])), None)
                     show = time if prev is None or prev != time else None
                 else:
                     show = time if ts or not parts[pi] else None
-                parts[pi].append(dict(hp_points=hpp, hp_kind=hpk, hp_cont=hpc, xa=a, xb=b, events=ev, time=show, key=curkey[pi],
+                parts[pi].append(Measure(hp_points=hpp, hp_kind=hpk, hp_cont=hpc, xa=a, xb=b, events=ev, time=show, key=curkey[pi],
                                       clef=st.clef_at(a), dyn=dyn, words=words, meter=time, newsys=(mi == 0),
-                                      barstyle=sd.get('barstyles', {}).get(b),
+                                      barstyle=sd.barstyles.get(b),
                                       # its closing barline doesn't cross the staff (Mensurstrich)
-                                      open_bar=any(abs(b - x_) < 1 for x_ in sd.get('mensur', ())),
-                                      bar_fermata=sd.get('bar_fermatas', {}).get(b),
+                                      open_bar=any(abs(b - x_) < 1 for x_ in sd.mensur),
+                                      bar_fermata=sd.bar_fermatas.get(b),
                                       repeat_start='forward' in reps.get(a, ()), repeat_end='backward' in reps.get(b, ()),
                                       volta=volta,
-                                      page=sd['page'], where=f"p{sd['page']} s{sd['sysno']}",
+                                      page=sd.page, where=f"p{sd.page} s{sd.sysno}",
                                       # where the measure is printed (None for a hidden staff's filler)
-                                      box=None if sd.get('filler') else (a, st.top, b, st.yb)))
+                                      filler=sd.filler, box=None if sd.filler else (a, st.top, b, st.yb)))
                 # a multi-measure rest (`multi` measures under one bar): the measures after its first one, each a
                 # measure rest
-                multi = next((o.get('multi') for k, _, o in ev if k == 'r' and o.get('multi')), None)
+                multi = next((o.multi for k, _, o in ev if k == 'r' and o.multi), None)
                 if multi and len(ev) == 1:
                     m0 = parts[pi][-1]
-                    m0['multi'] = multi
+                    m0.multi = multi
                     for _ in range(multi - 1):
-                        r = dict(ev[0][2], multi=None)
-                        parts[pi].append(dict(m0, events=[('r', r['x'], r)], time=None, newsys=False, dyn=[], words=[],
+                        r = replace(ev[0][2], multi=None)
+                        parts[pi].append(replace(m0, events=[('r', r.x, r)], time=None, newsys=False, dyn=[], words=[],
                                               hp_points=[], barstyle=None, bar_fermata=None, repeat_start=False,
                                               repeat_end=False, multi=None))
                     m_last = parts[pi][-1]
-                    m_last.update(barstyle=m0['barstyle'], bar_fermata=m0['bar_fermata'], repeat_end=m0['repeat_end'])
+                    m_last.barstyle, m_last.bar_fermata, m_last.repeat_end = m0.barstyle, m0.bar_fermata, m0.repeat_end
                     if multi > 1:
-                        m0.update(barstyle=None, bar_fermata=None, repeat_end=False)
+                        m0.barstyle, m0.bar_fermata, m0.repeat_end = None, None, False
     return parts
 
 
@@ -477,27 +342,27 @@ def carry_over(parts):
     is empty), or is itself overfull, and so on, through open barlines (a carried note may push the next
     measure's last note across its barline, a breve may cover the next measure)."""
     def dur(k, o):
-        return o['dur'] if k == 'r' else o[0].dur
+        return o.dur if k == 'r' else o[0].dur
 
     def mlen(m):
-        return F(m['meter'][0] * 4, m['meter'][1])
+        return F(m.meter[0] * 4, m.meter[1])
 
     def voice(m, v):
-        return [e for e in m['events'] if voice_of(e[0], e[2]) == v]
+        return [e for e in m.events if voice_of(e[0], e[2]) == v]
 
     def splits(m, ev, over):
         # the measure's last event can carry `over` across its closing barline
-        if not m.get('open_bar') or not ev:
+        if not m.open_bar or not ev:
             return False
         k, _, ch = ev[-1]
         if k == 'r':
-            return ch['dur'] > over and _plain(over) and _plain(ch['dur'] - over)
+            return ch.dur > over and _plain(over) and _plain(ch.dur - over)
         return k == 'c' and not ch[0].tuplet and not ch[0].grace and ch[0].dur > over \
             and _plain(over) and _plain(ch[0].dur - over)
 
     def fits(ms, j, v, c):
         # measure j, receiving `c` quarters from the one before, adds up (carrying its own surplus on)
-        if j >= len(ms) or not ms[j]['meter']:
+        if j >= len(ms) or not ms[j].meter:
             return False
         ev = voice(ms[j], v)
         tot = sum(dur(k, o) for k, _, o in ev) + c
@@ -507,9 +372,9 @@ def carry_over(parts):
 
     for ms in parts:
         for i, m in enumerate(ms[:-1]):
-            if not m.get('open_bar') or not m['meter']:
+            if not m.open_bar or not m.meter:
                 continue
-            for v in sorted({voice_of(k, o) for k, _, o in m['events']}):
+            for v in sorted({voice_of(k, o) for k, _, o in m.events}):
                 ev = voice(m, v)
                 over = sum(dur(k, o) for k, _, o in ev) - mlen(m)
                 if over <= 0 or not splits(m, ev, over) or not fits(ms, i + 1, v, over):
@@ -517,9 +382,9 @@ def carry_over(parts):
                 ch = ev[-1][2]
                 if ev[-1][0] == 'r':
                     # (a rest printed across the barline: a rest on each side of it)
-                    ch['dur'] -= over
+                    ch.dur -= over
                     nxt = ms[i + 1]
-                    nxt['events'].insert(0, ('r', nxt['xa'] + 0.5, dict(ch, dur=over)))
+                    nxt.events.insert(0, ('r', nxt.xa + 0.5, replace(ch, dur=over)))
                     continue
                 first = ch[0].dur - over
                 cont = []
@@ -541,7 +406,7 @@ def carry_over(parts):
                                    if f * (first + over) >= first]
                 ch[0].figures = [(f * (first + over) / first, fg) for f, fg in figs if f * (first + over) < first]
                 nxt = ms[i + 1]
-                nxt['events'].insert(0, ('c', nxt['xa'] + 0.5, cont))
+                nxt.events.insert(0, ('c', nxt.xa + 0.5, cont))
 
 
 def measured_symbols(parts):
@@ -551,15 +416,15 @@ def measured_symbols(parts):
     (60%) hold twice the length, far more (3x) than hold the usual one."""
     def fullest(m):
         tot = collections.defaultdict(F)
-        for k, _, o in m['events']:
-            tot[voice_of(k, o)] += o['dur'] if k == 'r' else o[0].dur
+        for k, _, o in m.events:
+            tot[voice_of(k, o)] += o.dur if k == 'r' else o[0].dur
         return max(tot.values(), default=F(0))
     n = min((len(ms) for ms in parts), default=0)
     mi = 0
     while mi < n:
-        met = parts[0][mi]['meter']
+        met = parts[0][mi].meter
         run = mi
-        while run < n and all(ms[run]['meter'] == met for ms in parts):
+        while run < n and all(ms[run].meter == met for ms in parts):
             run += 1
         if run == mi:
             mi += 1
@@ -574,9 +439,9 @@ def measured_symbols(parts):
                 new = (int(nominal), 2)  # (twice the length, in half notes)
                 for ms in parts:
                     for k in range(mi, run):
-                        ms[k]['meter'] = new + tuple(ms[k]['meter'][2:])
-                        if ms[k]['time']:
-                            ms[k]['time'] = new + tuple(ms[k]['time'][2:])
+                        ms[k].meter = new + tuple(ms[k].meter[2:])
+                        if ms[k].time:
+                            ms[k].time = new + tuple(ms[k].time[2:])
         mi = run
 
 
@@ -588,23 +453,23 @@ def fill_unmetered(parts):
     takes the previous one's length, else 4 quarters."""
     last = F(4)
     for mi in range(max((len(ms) for ms in parts), default=0)):
-        ms_ = [ms[mi] for ms in parts if mi < len(ms) and ms[mi]['meter'] is None]
+        ms_ = [ms[mi] for ms in parts if mi < len(ms) and ms[mi].meter is None]
         if not ms_:
             continue
         best = F(0)
         for m in ms_:
-            if len(m['events']) == 1 and m['events'][0][0] == 'r':
+            if len(m.events) == 1 and m.events[0][0] == 'r':
                 continue
             tot = collections.defaultdict(F)
-            for k, _, o in m['events']:
-                tot[voice_of(k, o)] += o['dur'] if k == 'r' else o[0].dur
+            for k, _, o in m.events:
+                tot[voice_of(k, o)] += o.dur if k == 'r' else o[0].dur
             best = max([best] + list(tot.values()))
         if not best:  # rests only, or nothing at all
-            best = max((m['events'][0][2]['dur'] for m in ms_ if m['events']), default=last)
+            best = max((m.events[0][2].dur for m in ms_ if m.events), default=last)
         last = best
         for m in ms_:
-            m['meter'] = (int(best * 8), 32)
-            m['senza'] = True
+            m.meter = (int(best * 8), 32)
+            m.senza = True
 
 
 def check_onsets(parts, names, log, tol=1.0):
@@ -618,18 +483,18 @@ def check_onsets(parts, names, log, tol=1.0):
             if mi >= len(ms):
                 continue
             m = ms[mi]
-            if m.get('box', True) is None or not m['meter']:
+            if m.filler or not m.meter:
                 continue
-            ev = [(x, k, o) for k, x, o in m['events'] if voice_of(k, o) == 1]
-            durs = [o['dur'] if k == 'r' else o[0].dur for x, k, o in ev]
-            if not ev or sum(durs) != F(m['meter'][0] * 4, m['meter'][1]) \
+            ev = [(x, k, o) for k, x, o in m.events if voice_of(k, o) == 1]
+            durs = [o.dur if k == 'r' else o[0].dur for x, k, o in ev]
+            if not ev or sum(durs) != F(m.meter[0] * 4, m.meter[1]) \
                     or (len(ev) == 1 and ev[0][1] == 'r'):
                 continue
             t = F(0)
             for (x, k, o), d in zip(ev, durs):
                 cols.append((x, t, pi))
                 t += d
-            where = where or m['where']
+            where = where or m.where
         cols.sort()
         for (x1, t1, p1), (x2, t2, p2) in zip(cols, cols[1:]):
             if x2 - x1 <= tol and p1 != p2 and t1 != t2:
@@ -638,8 +503,8 @@ def check_onsets(parts, names, log, tol=1.0):
 
 
 def voice_of(kind, obj):
-    """Voice number of an event (chord: list of Notes, rest: dict); 1 unless a backend set one."""
-    return obj.get('voice', 1) if kind == 'r' else getattr(obj[0], 'voice', 1)
+    """Voice number of an event (a chord, its Notes, or a Rest)."""
+    return obj.voice if kind == 'r' else obj[0].voice
 
 
 def lone_voice_run(ev, mlen):
@@ -649,7 +514,7 @@ def lone_voice_run(ev, mlen):
         return []
 
     def dur(k, o):
-        return o['dur'] if k == 'r' else o[0].dur
+        return o.dur if k == 'r' else o[0].dur
     v1 = [e for e in ev if voice_of(e[0], e[2]) == 1]
     v2 = [e for e in ev if voice_of(e[0], e[2]) == 2]
     short = mlen - sum(dur(k, o) for k, _, o in v1)
@@ -678,7 +543,7 @@ def single_voice_runs(parts):
     and are not just voice 2's note values continuing (`lone_voice_run`)."""
     for ms_ in parts:
         for m in ms_:
-            for _, _, o in lone_voice_run(m['events'], F(m['meter'][0] * 4, m['meter'][1])):
+            for _, _, o in lone_voice_run(m.events, F(m.meter[0] * 4, m.meter[1])):
                 for h in o:
                     h.voice = 1
 
@@ -692,20 +557,20 @@ def voices_by_rhythm(parts):
     A staff that falls short because chords printed on it belong to the neighbouring staff's voice (`Note.home`) gets
     hidden rests in their place."""
     def dur(e):
-        return e[2]['dur'] if e[0] == 'r' else e[2][0].dur
+        return e[2].dur if e[0] == 'r' else e[2][0].dur
 
     def put(e, v):
         if e[0] == 'r':
-            e[2]['voice'] = v
+            e[2].voice = v
         else:
             for h in e[2]:
                 h.voice = v
     for pi, ms in enumerate(parts):
         for mi, m in enumerate(ms):
-            ev = m['events']
-            if not ev or not m['meter'] or m.get('senza') or m.get('box', True) is None:
+            ev = m.events
+            if not ev or not m.meter or m.senza or m.filler:
                 continue
-            mlen = F(m['meter'][0] * 4, m['meter'][1])
+            mlen = F(m.meter[0] * 4, m.meter[1])
             by = collections.defaultdict(list)
             for e in ev:
                 by[voice_of(e[0], e[2])].append(e)
@@ -745,18 +610,18 @@ def voices_by_rhythm(parts):
                         break
     for pi, ms in enumerate(parts):
         for mi, m in enumerate(ms):
-            away = [(x, o) for k, x, o in m['events'] if k == 'c' and o[0].home]
+            away = [(x, o) for k, x, o in m.events if k == 'c' and o[0].home]
             for home in {o[0].home for _, o in away}:
                 other = parts[pi + home][mi] if 0 <= pi + home < len(parts) and mi < len(parts[pi + home]) else None
-                if not other or not other['meter']:
+                if not other or not other.meter:
                     continue
-                mlen = F(other['meter'][0] * 4, other['meter'][1])
+                mlen = F(other.meter[0] * 4, other.meter[1])
                 tot = collections.defaultdict(F)
-                for e in other['events']:
+                for e in other.events:
                     tot[voice_of(e[0], e[2])] += dur(e)
                 # (each at its onset in its own voice: in a gap only if the staff's voice has come just that far)
                 gone, at = [], collections.defaultdict(F)
-                for e in m['events']:
+                for e in m.events:
                     v = voice_of(e[0], e[2])
                     if e[0] == 'c' and e[2][0].home == home:
                         gone.append((e[1], at[v], e[2][0]))
@@ -764,7 +629,7 @@ def voices_by_rhythm(parts):
                 if mlen in tot.values():
                     continue
                 for v in sorted(tot) or [1]:
-                    evs = [(x, d, None) for x, d in ((e[1], dur(e)) for e in other['events'] if voice_of(e[0], e[2]) == v)]
+                    evs = [(x, d, None) for x, d in ((e[1], dur(e)) for e in other.events if voice_of(e[0], e[2]) == v)]
                     t, fill = F(0), []
                     for x, d, h in sorted(evs + gone, key=lambda e: e[0]):
                         if h is None:
@@ -773,9 +638,9 @@ def voices_by_rhythm(parts):
                             fill.append((x, h))
                             t += h.dur
                     if t == mlen:
-                        other['events'] += [('r', x, dict(x=x, y=0, w=0, dur=h.dur, glyph='', voice=v,
+                        other.events += [('r', x, Rest(x=x, dur=h.dur, voice=v,
                                                           tuplet=h.tuplet, invisible=True)) for x, h in fill]
-                        other['events'].sort(key=lambda e: e[1])
+                        other.events.sort(key=lambda e: e[1])
                         break
 
 
@@ -784,7 +649,7 @@ def fix_ties(parts):
     for ms in parts:
         prev = {}
         for m in ms:
-            for kind, x, obj in m['events']:
+            for kind, x, obj in m.events:
                 v = voice_of(kind, obj)
                 if kind == 'r':
                     prev[v] = None
@@ -816,13 +681,13 @@ def untie_pitch_changes(parts):
     for ms in parts:
         tied = {}
         for m in ms:
-            keyalt = {p_.step: p_.alter for p_ in key_signature(m['key']).alteredPitches}
+            keyalt = {p_.step: p_.alter for p_ in key_signature(m.key).alteredPitches}
             measure_acc = {}
-            for kind, x, obj in m['events']:
+            for kind, x, obj in m.events:
                 if kind != 'c':
                     continue
                 for n, h in numbered(obj):
-                    step, octv = note_name(h.clef or m['clef'], h.steps)
+                    step, octv = note_name(h.clef or m.clef, h.steps)
                     k = (step, octv)
                     kt = k + (n,)
                     if h.tie_stop and kt in tied:
@@ -845,7 +710,7 @@ def boxed_numbers(parts):
     """Numbers in boxes are rehearsal marks (1, 2, 3...) or measure numbers (Capella): measure numbers when most of them
     are the number of the measure they stand in (one off, after an upbeat), or grow as the measures do from one to the
     next (a count going on from elsewhere). Measure numbers are removed."""
-    marks = sorted({(i, int(w[1])) for ms in parts for i, m in enumerate(ms, 1) for w in m['words']
+    marks = sorted({(i, int(w[1])) for ms in parts for i, m in enumerate(ms, 1) for w in m.words
                     if len(w) > 2 and w[2] == 'rehearsal' and w[1].isdigit()})
     counted = {k for k, (i, n) in enumerate(marks) if n in (i - 1, i)}
     for k in range(1, len(marks)):
@@ -855,7 +720,7 @@ def boxed_numbers(parts):
     if 2 * len(counted) > len(marks):
         for ms in parts:
             for m in ms:
-                m['words'] = [w for w in m['words']
+                m.words = [w for w in m.words
                               if not (len(w) > 2 and w[2] == 'rehearsal' and w[1].isdigit())]
 
 
@@ -881,11 +746,11 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     bar_fermatas = []  # (part, measure number, fermata type) of fermatas over a measure's closing barline
     # an upbeat: the first measure is short in every part (and not empty) -> measure 0, implicit
     def first_len(ms):
-        ev = ms[0]['events'] if ms else []
+        ev = ms[0].events if ms else []
         tot = collections.defaultdict(F)
         for k, _, o in ev:
-            tot[voice_of(k, o)] += o['dur'] if k == 'r' else o[0].dur
-        return max(tot.values(), default=F(0)), F(ms[0]['meter'][0] * 4, ms[0]['meter'][1]) if ms else F(0)
+            tot[voice_of(k, o)] += o.dur if k == 'r' else o[0].dur
+        return max(tot.values(), default=F(0)), F(ms[0].meter[0] * 4, ms[0].meter[1]) if ms else F(0)
     lens = [first_len(ms) for ms in parts if ms]
     lens = [(got, full) for got, full in lens if got > 0]  # (a hidden staff's filler rests last 0)
     pickup = bool(lens) and all(got < full for got, full in lens) and len({got for got, _ in lens}) == 1
@@ -909,21 +774,21 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
     # marks; one in another part is shown again there). The source may print one over each staff group.
     if parts and parts[0]:
         for mn in range(max(len(ms) for ms in parts)):
-            marks = [w for ms in parts if mn < len(ms) for w in ms[mn]['words'] if len(w) > 2 and w[2] == 'tempo']
+            marks = [w for ms in parts if mn < len(ms) for w in ms[mn].words if len(w) > 2 and w[2] == 'tempo']
             for ms in parts:
                 if mn < len(ms):
-                    ms[mn]['words'] = [w for w in ms[mn]['words'] if not (len(w) > 2 and w[2] == 'tempo')]
+                    ms[mn].words = [w for w in ms[mn].words if not (len(w) > 2 and w[2] == 'tempo')]
             seen = set()
             for w in sorted(marks):
                 if w[3] not in seen and mn < len(parts[0]):
                     seen.add(w[3])
-                    parts[0][mn]['words'].append(w)
+                    parts[0][mn].words.append(w)
     # the source's line and page breaks: measure number -> 'system' or 'page' (any part starting a system)
     breaks = {}
     for ms in parts:
         for mn, m in enumerate(ms, 1):
-            if m['newsys'] and mn > 1:
-                kind = 'page' if m['page'] != ms[mn - 2]['page'] else 'system'
+            if m.newsys and mn > 1:
+                kind = 'page' if m.page != ms[mn - 2].page else 'system'
                 if breaks.get(mn) != 'page':
                     breaks[mn] = kind
     for pi, ms in enumerate(parts):
@@ -955,7 +820,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                     i = next((j for j in free if open_slurs[j][1].since >= system - 1),
                              free[0] if free else 0 if open_slurs else None)
                 if i is None:
-                    log(f"{m['where']} {names[pi]} m{mn}: slur end without a start")
+                    log(f"{m.where} {names[pi]} m{mn}: slur end without a start")
                     continue
                 open_slurs.pop(i)[1].addSpannedElements(n)
             starts = [k for hh in chd for k in hh.slur_keys_start]
@@ -970,7 +835,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
         volta_measures = []  # (Measure, (bracket key, numbers, closed)) in order
         system = 0
         for mn, m in enumerate(ms, 1):
-            if m['newsys']:
+            if m.newsys:
                 system += 1
                 # a slur ends on its system or the next one, or the one after (an arc across a whole system is not
                 # read): one still open then lost its end, and would take that of a later slur
@@ -981,35 +846,35 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             M = stream.Measure(number=(mn - 1 if pickup else mn) - sum(1 for k in split2 if k <= mn))
             if mn in split2:
                 M.numberSuffix = 'X'
-            if m['time']:
+            if m.time:
                 # (an additive numerator is written as printed, 2+3+2+3/8)
-                beats = m['time'][3] if len(m['time']) > 3 and m['time'][3] else m['time'][0]
-                ts_ = meter.TimeSignature(f"{beats}/{m['time'][1]}")
-                if len(m['time']) > 2 and m['time'][2]:
-                    ts_.symbol = m['time'][2]
+                beats = m.time[3] if len(m.time) > 3 and m.time[3] else m.time[0]
+                ts_ = meter.TimeSignature(f"{beats}/{m.time[1]}")
+                if len(m.time) > 2 and m.time[2]:
+                    ts_.symbol = m.time[2]
                 M.append(ts_)
-            if m.get('senza') and mn == 1:
+            if m.senza and mn == 1:
                 ts_ = meter.SenzaMisuraTimeSignature()  # (written hidden: see write_musicxml)
                 M.append(ts_)
             lines_ = None
-            if m['clef'] != prevclef:
-                M.append(m21_clef(m['clef']))
-                if 'percussion1' in (m['clef'], prevclef):
+            if m.clef != prevclef:
+                M.append(m21_clef(m.clef))
+                if 'percussion1' in (m.clef, prevclef):
                     # (a one-line staff: written in the measure's <staff-details>)
-                    lines_ = layout.StaffLayout(staffLines=1 if m['clef'] == 'percussion1' else 5)
+                    lines_ = layout.StaffLayout(staffLines=1 if m.clef == 'percussion1' else 5)
                     M.insert(0, lines_)
-                prevclef = m['clef']
-            if m['key'] != prevkey:
-                M.append(key.KeySignature(m['key']))
-                prevkey = m['key']
-            ks = key_signature(m['key'])
+                prevclef = m.clef
+            if m.key != prevkey:
+                M.append(key.KeySignature(m.key))
+                prevkey = m.key
+            ks = key_signature(m.key)
             keyalt = {p_.step: p_.alter for p_ in ks.alteredPitches}
             measure_acc = {}
-            mlen = F(m['meter'][0] * 4, m['meter'][1])
+            mlen = F(m.meter[0] * 4, m.meter[1])
             xt = []
-            ev = m['events']
-            dyn_list = sorted(m['dyn'])
-            words_list = sorted(m['words'])
+            ev = m.events
+            dyn_list = sorted(m.dyn)
+            words_list = sorted(m.words)
             # pitches in x order over all voices (accidentals hold for the whole staff)
             spelled = {}
             # (a chord printed on the neighbouring staff, in this one's voice, follows the accidentals of that staff, and
@@ -1019,9 +884,9 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             def printed(pj, home, x1):
                 out = []
                 mj = parts[pj][mn - 1] if 0 <= pj < len(parts) and mn <= len(parts[pj]) else None
-                for k_, x_, o_ in mj['events'] if mj else ():
+                for k_, x_, o_ in mj.events if mj else ():
                     if k_ == 'c' and o_[0].home == home and x_ < x1:
-                        out += [(x_, note_name(h_.clef or mj['clef'], h_.steps), h_.acc) for h_ in o_
+                        out += [(x_, note_name(h_.clef or mj.clef, h_.steps), h_.acc) for h_ in o_
                                 if h_.acc is not None and not h_.ficta]
                 return out
             visits = [(pj, -d_) for pj, d_ in ((pi - 1, -1), (pi + 1, 1)) if printed(pj, -d_, 1e9)]
@@ -1036,7 +901,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 for pj, d_ in visits:
                     for xa, k_, a_ in printed(pj, d_, x):
                         if xa > max((x2 for k2, x2, o2 in ev if k2 == 'c' and x2 < x and any(
-                                h2.acc is not None and note_name(h2.clef or m['clef'], h2.steps) == k_ for h2 in o2)),
+                                h2.acc is not None and note_name(h2.clef or m.clef, h2.steps) == k_ for h2 in o2)),
                                     default=-1):
                             own_acc[k_] = a_
                 if obj[0].home:
@@ -1044,7 +909,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 for chd in obj[0].graces + [obj]:  # (grace notes come first: their accidentals hold too)
                     pitches = []
                     for n, h in numbered(chd):
-                        step, octv = note_name(h.clef or m['clef'], h.steps)
+                        step, octv = note_name(h.clef or m.clef, h.steps)
                         k = (step, octv)
                         kt = k + (n,)
                         if h.acc is not None and not h.ficta:
@@ -1063,7 +928,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             totals = {}
             # the timeline comes from the fullest voice (voice 1 may be a few sparse notes, Capella); the
             # other voices are placed on it by x
-            raw = {v: sum((o['dur'] if k_ == 'r' else o[0].dur) for k_, _, o in ev if voice_of(k_, o) == v) for v in vids}
+            raw = {v: sum((o.dur if k_ == 'r' else o[0].dur) for k_, _, o in ev if voice_of(k_, o) == v) for v in vids}
             ref_v = max(vids, key=lambda v: (raw[v], -v))
             first_t = []  # (x, onset) of the reference voice's events
             voices_ = {}
@@ -1082,7 +947,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 C = stream.Voice(id=str(vi)) if multi else M
                 vev = [e for e in ev if voice_of(e[0], e[2]) == vi]
                 total = F(0)
-                only_rest = len(vev) == 1 and vev[0][0] == 'r' and (not multi or vev[0][2]['dur'] >= mlen)
+                only_rest = len(vev) == 1 and vev[0][0] == 'r' and (not multi or vev[0][2].dur >= mlen)
                 for kind, x, obj in vev:
                     if vi != ref_v and not only_rest:
                         # a later voice may start after the measure start or pause (Finale layers: hidden
@@ -1113,22 +978,22 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                             graces_m21.append(gn)
                     if kind == 'r':
                         # (a whole-measure rest of the upbeat lasts the upbeat)
-                        dur = short.get(mn, mlen) if only_rest else obj['dur']
+                        dur = short.get(mn, mlen) if only_rest else obj.dur
                         n = note.Rest(quarterLength=dur)
-                        if obj.get('tuplet') and not only_rest:
-                            n.duration = tuplet_duration(dur, obj['tuplet'])
+                        if obj.tuplet and not only_rest:
+                            n.duration = tuplet_duration(dur, obj.tuplet)
                         if only_rest and mn not in short:
                             n.fullMeasure = True
-                        if only_rest and (m.get('multi') or 0) > 1:
+                        if only_rest and (m.multi or 0) > 1:
                             # (written as printed: one bar for its measures, `<multiple-rest>`)
                             mmr = spanner.MultiMeasureRest(n, useSymbols=False)
-                            mmr.numRests = m['multi']
+                            mmr.numRests = m.multi
                             p.insert(0, mmr)
-                        if obj.get('invisible'):
+                        if obj.invisible:
                             n.style.hideObjectOnPrint = True
-                        if obj.get('fermata'):
+                        if obj.fermata:
                             fe = expressions.Fermata()
-                            fe.type = 'upright' if obj['fermata'] == 'fermata' else 'inverted'
+                            fe.type = 'upright' if obj.fermata == 'fermata' else 'inverted'
                             n.expressions.append(fe)
                     else:
                         pitches = spelled[id(obj)]
@@ -1153,7 +1018,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                         if obj[0].cue:
                             for sub in [n] + list(getattr(n, 'notes', ())):
                                 sub.style.noteSize = 'cue'
-                        if (obj[0].clef or m['clef']) in PERCUSSION and obj[0].stem:
+                        if (obj[0].clef or m.clef) in PERCUSSION and obj[0].stem:
                             # (stems as printed: a reader's default for a percussion staff is its drum set's, or
                             # down on a one-line staff, MuseScore; pitched staves are left to the readers' rules)
                             n.stemDirection = 'up' if obj[0].stem[2] < 0 else 'down'
@@ -1204,11 +1069,11 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                                 # (added after makeAccidentals: music21 would print the accidental of the
                                 # ornament's auxiliary note, a guess the source doesn't show, and count it)
                                 ornaments.append((n, getattr(expressions, ORNAMENTS[a])()))
-                        if getattr(h, 'tremolo', 0):
+                        if h.tremolo:
                             tr = expressions.Tremolo()
                             tr.numberOfMarks = min(h.tremolo, 4)
                             n.expressions.append(tr)
-                        if getattr(h, 'tremolo2', None):
+                        if h.tremolo2:
                             role, marks = h.tremolo2
                             if role == 'start':
                                 ts = expressions.TremoloSpanner(n)
@@ -1233,7 +1098,7 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                             M.insert(float(total), _text_element(words_list.pop(0), expressions, tempo, duration))
                         while dyn_list and dyn_list[0][0] <= x + 8:
                             M.insert(float(total), _dynamic(dyn_list.pop(0), dynamics))
-                    figs = obj.get('figures') if kind == 'r' else obj[0].figures
+                    figs = obj.figures if kind == 'r' else obj[0].figures
                     if figs:
                         # a placeholder text before the note, replaced by its <figured-bass> (music21 has no writer)
                         C.insert(float(total), expressions.TextExpression(f'{FIGURE_MARK}{len(figured)}'))
@@ -1255,20 +1120,20 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
             total = max(totals.values()) if multi else totals[vids[0]]
             # marks between notes (hairpin ends, dynamics after the last note): time offset
             # interpolated from x between event onsets / barlines
-            pts = [(m['xa'], F(0))] + [(x_, t_) for x_, t_ in xt] + [(m['xb'], total)]
+            pts = [(m.xa, F(0))] + [(x_, t_) for x_, t_ in xt] + [(m.xb, total)]
 
             def x_to_offset(xh):
                 lo = max((p_ for p_ in pts if p_[0] <= xh), key=lambda p_: p_[0], default=pts[0])
-                hi = min((p_ for p_ in pts if p_[0] > xh), key=lambda p_: p_[0], default=(m['xb'], total))
+                hi = min((p_ for p_ in pts if p_[0] > xh), key=lambda p_: p_[0], default=(m.xb, total))
                 t = lo[1] + (hi[1] - lo[1]) * F(xh - lo[0]) / F(hi[0] - lo[0]) if hi[0] > lo[0] else lo[1]
                 return F(round(float(t) * 16), 16)  # snap to 64th notes
             for d_ in dyn_list:
                 M.insert(float(x_to_offset(d_[0])), _dynamic(d_, dynamics))
-            for xh, hid, k_ in m['hp_points']:
+            for xh, hid, k_ in m.hp_points:
                 t = x_to_offset(xh)
                 anc = spanner.SpannerAnchor()
                 M.insert(float(t), anc)
-                if hid in m.get('hp_cont', ()) and (k_ == 1 or last_dashes is not None):
+                if hid in m.hp_cont and (k_ == 1 or last_dashes is not None):
                     # a dashed line continued from the previous system: it extends the part's last one
                     if k_ == 0:
                         cont_of[hid] = last_dashes
@@ -1279,27 +1144,27 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                         cont_of[hid] = None
                     if cont_of[hid] is not None:
                         continue
-                anchors.setdefault(hid, [m['hp_kind'][hid], None, None, None])[1 + k_] = anc
+                anchors.setdefault(hid, [m.hp_kind[hid], None, None, None])[1 + k_] = anc
                 if k_ == 0:
                     anchors[hid][3] = (mn, t)
-                    if m['hp_kind'][hid][0] == 'dashes':
+                    if m.hp_kind[hid][0] == 'dashes':
                         last_dashes = hid
             for w in words_list:
                 M.insert(0, _text_element(w, expressions, tempo, duration))
-            if m.get('barstyle'):
-                M.rightBarline = bar.Barline(m['barstyle'])
-            if m.get('repeat_end'):
+            if m.barstyle:
+                M.rightBarline = bar.Barline(m.barstyle)
+            if m.repeat_end:
                 M.rightBarline = bar.Repeat(direction='end')
-            if m.get('bar_fermata'):
+            if m.bar_fermata:
                 if M.rightBarline is None:
                     M.rightBarline = bar.Barline('regular')
                 M.rightBarline.pause = expressions.Fermata()
-                M.rightBarline.pause.type = 'upright' if m['bar_fermata'] == 'fermata' else 'inverted'
+                M.rightBarline.pause.type = 'upright' if m.bar_fermata == 'fermata' else 'inverted'
                 bar_fermatas.append((pi, str(M.number), M.rightBarline.pause.type))  # (music21 doesn't write it)
-            if m.get('repeat_start'):
+            if m.repeat_start:
                 M.leftBarline = bar.Repeat(direction='start')
-            if m.get('volta'):
-                volta_measures.append((M, m['volta']))
+            if m.volta:
+                volta_measures.append((M, m.volta))
             full = any(tv == mlen for tv in totals.values())
             if pickup and mn == 1:
                 M.paddingLeft = float(mlen - max(totals.values()))
@@ -1309,12 +1174,12 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
                 if tv > mlen or (tv != mlen and not full and vi == ref_v and not (pickup and mn == 1)
                                  and short.get(mn) != tv):
                     vev = [(k, round(x)) for k, x, o in ev if voice_of(k, o) == vi]
-                    log(f"{m['where']} {names[pi]} m{mn}: duration {tv} != {mlen}"
+                    log(f"{m.where} {names[pi]} m{mn}: duration {tv} != {mlen}"
                         f"{f' (voice {vi})' if multi else ''}  events={vev}")
             if mn in breaks:
                 M.insert(0, layout.PageLayout(isNew=True) if breaks[mn] == 'page' else layout.SystemLayout(isNew=True))
             # a staff left out of its system in the source (only rests there): not printed from here on
-            hidden = 'box' in m and m['box'] is None
+            hidden = m.filler
             if hidden != was_hidden:
                 if lines_ is not None:
                     lines_.hidden = hidden
@@ -1360,9 +1225,9 @@ def to_music21(parts, title, log, group=None, names=None, abbrevs=None, slurs=Fa
         sg = layout.StaffGroup([ps[i] for i in b], name=names[b[0]], abbreviation=abbrevs[b[0]],
                                symbol='brace', barTogether=True)
         sc.insert(0, sg)
-    for g in ([group] if group and len(group['staves']) > 1 else []) + list(groups):
-        sg = layout.StaffGroup([ps[i] for i in g['staves']], name=g.get('name'), symbol=g['symbol'],
-                               barTogether=g['barthrough'])
+    for g in ([group] if group and len(group.staves) > 1 else []) + list(groups):
+        sg = layout.StaffGroup([ps[i] for i in g.staves], name=g.name, symbol=g.symbol,
+                               barTogether=g.barthrough)
         sc.insert(0, sg)
     # texts of the dashed lines in the order their starts appear in the file (see write_musicxml)
     sc.dash_texts = [t for _, t in sorted(dash_texts, key=lambda d: d[0])]
@@ -1470,7 +1335,7 @@ def _dynamic(d, dynamics):
 def page_layout(page, sp, extent=None):
     """Page geometry of a PyMuPDF `page` for write_musicxml: size, staff space `sp` (all in pt) and
     margins (left, top, right, bottom) from `extent`, the box of what the conversion keeps of the page
-    (`vector.kept_extent`: not footers, printer's marks...), else from the extent of everything drawn on the page
+    (`layout.kept_extent`: not footers, printer's marks...), else from the extent of everything drawn on the page
     (Encore). Give it a page with music: a title page's margins are those of its few lines of text."""
     import pymupdf
     W, H = page.rect.width, page.rect.height

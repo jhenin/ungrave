@@ -398,9 +398,10 @@ class TestUnreadable(unittest.TestCase):
     def test_unmetered_empty_measure(self):
         # a measure without time signature that is empty in every part (nothing was read in it)
         from ungrave import common
-        parts = [[dict(meter=None, events=[])], [dict(meter=None, events=[])]]
+        from ungrave.model import Measure
+        parts = [[Measure()], [Measure()]]
         common.fill_unmetered(parts)
-        self.assertEqual([ms[0]['meter'] for ms in parts], [(32, 32)] * 2)
+        self.assertEqual([ms[0].meter for ms in parts], [(32, 32)] * 2)
 
 
 # one test class per private reference pair, and per pair made by tests/generated/generate.py (a program's PDF and its

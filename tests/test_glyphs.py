@@ -14,6 +14,8 @@ import re
 import tempfile
 import unittest
 
+from ungrave.model import Measure, Rest, Staff, StaffRead, SystemRead, Text
+
 HERE = pathlib.Path(__file__).parent
 PRIVATE = HERE / "private"
 SCHUTZ = HERE / "Schütz die mit Tränen.pdf"
@@ -740,11 +742,11 @@ class TestVectorRules(unittest.TestCase):
         page.draw_rect(pymupdf.Rect(30, 40, 170, 250))
         self.assertEqual(common.page_layout(page, 2)['margins'], (29.5, 39.5, 29.5, 49.5))
         self.assertEqual(common.page_layout(page, 2, (20, 30, 180, 200))['margins'], (20, 30, 20, 100))
-        st = vector.MStaff(116, 20, 180, 4)
+        st = Staff(116, 20, 180, 4)
         g = types.SimpleNamespace(bbox=(10, 0, 18, 200), y=110)
-        texts = [dict(kind='lyric', x0=25, x1=60, y=130, size=10, top=121, text='la'),
-                 dict(kind='footer', x0=0, x1=200, y=290, size=8, text='Copyright'),
-                 dict(kind='header', x0=90, x1=95, y=10, size=8, text='3')]
+        texts = [Text(kind='lyric', x0=25, x1=60, y=130, size=10, top=121, text='la'),
+                 Text(kind='footer', x0=0, x1=200, y=290, size=8, text='Copyright'),
+                 Text(kind='header', x0=90, x1=95, y=10, size=8, text='3')]
         self.assertEqual(vector.kept_extent([st], [g], texts, 4), (10, 100, 180, 130))
 
     def test_unpitched(self):
@@ -979,7 +981,7 @@ class TestVectorRules(unittest.TestCase):
                                                    slur_keys_stop=[], tuplet=None)])
 
         def voices(*ev):
-            common.voices_by_rhythm([[dict(events=list(ev), meter=(4, 4))]])
+            common.voices_by_rhythm([[Measure(events=list(ev), meter=(4, 4))]])
             return [e[2][0].voice for e in ev]
         # stems turned mid-measure: one voice; not when two notes stand at one x
         self.assertEqual(voices(ch(0, 2, 1, 2), ch(20, 2, -1, 1)), [1, 1])
@@ -1011,11 +1013,11 @@ class TestVectorRules(unittest.TestCase):
         from ungrave import common
 
         def left(marks, n=40):
-            part = [dict(words=[]) for _ in range(n)]
+            part = [Measure() for _ in range(n)]
             for i, text in marks:
-                part[i - 1]['words'].append((0, text, 'rehearsal'))
+                part[i - 1].words.append((0, text, 'rehearsal'))
             common.boxed_numbers([part])
-            return [w[1] for m in part for w in m['words']]
+            return [w[1] for m in part for w in m.words]
         self.assertEqual(left([(5, "5"), (10, "10"), (16, "15")]), [])
         self.assertEqual(left([(5, "105"), (10, "110")]), [])
         self.assertEqual(left([(9, "1"), (14, "2"), (19, "3")]), ["1", "2", "3"])
@@ -1119,7 +1121,7 @@ class TestVectorRules(unittest.TestCase):
         # a barline every other staff of a system has is added to the one lacking it (2 others at least)
         import types
         from ungrave import vector
-        staves = [vector.MStaff(t + 16, 0, 200, 4) for t in (0, 40, 80)]
+        staves = [Staff(t + 16, 0, 200, 4) for t in (0, 40, 80)]
         barls = [(100, 0, 56, 0.6), (150, 0, 96, 0.6), (200, 0, 96, 0.6)]
         self.assertEqual(vector.missing_barlines(staves, barls, 4), [(100, 80, 96, 0.6)])
         self.assertEqual(vector.missing_barlines(staves[:2], barls[:1], 4), [])
@@ -1130,23 +1132,23 @@ class TestVectorRules(unittest.TestCase):
         from ungrave import vector
 
         def sysd(labels):
-            return [dict(label=lb, page=1, sysno=1, chords=[], staff=types.SimpleNamespace(clef=c))
-                    for lb, c in labels]
+            return SystemRead(StaffRead(label=lb, page=1, sysno=1, staff=types.SimpleNamespace(clef=c))
+                              for lb, c in labels)
         full = sysd([('Sopran 1', 'treble'), ('Sopran 2', 'treble'), ('Alt', 'treble'), ('Tenor', 'treble8'),
                      ('Bass', 'bass')])
         choral = sysd([('Sopran', 'treble'), ('Alt', 'treble'), ('Tenor', 'treble8'), ('Bass', 'bass')])
         vector.assign_parts([full, choral], print)
-        self.assertEqual([sd['part'] for sd in choral], [0, 2, 3, 4])
+        self.assertEqual([sd.part for sd in choral], [0, 2, 3, 4])
 
     def test_short_barlines(self):
         # a short stroke of barline width inside each staff, at one x in every staff: a barline of each staff
         import types
         from ungrave import vector
-        staves = [vector.MStaff(t + 16, 0, 200, 4) for t in (0, 40)]
+        staves = [Staff(t + 16, 0, 200, 4) for t in (0, 40)]
         ticks = [(100, 4, 12, 0.65), (100, 44, 52, 0.65), (150, 4, 12, 0.65)]  # (x 150: one staff only)
         self.assertEqual(vector.tick_barlines(staves, ticks, 4), [(100, 0, 16, 0.65), (100, 40, 56, 0.65)])
         # between the staves (Mensurstrich): across every gap, without entering the staves
-        staves3 = staves + [vector.MStaff(96, 0, 200, 4)]
+        staves3 = staves + [Staff(96, 0, 200, 4)]
         strokes = [(120, 16, 40, 0.65), (120, 56, 80, 0.65), (170, 16, 40, 0.65)]  # (x 170: one gap only)
         mensur = []
         self.assertEqual(vector.tick_barlines(staves3, strokes, 4, mensur=mensur),
@@ -1169,11 +1171,11 @@ class TestVectorRules(unittest.TestCase):
             return [n]
 
         def meas(evs, open_bar=True):
-            return dict(meter=(2, 2), open_bar=open_bar, xa=0, newsys=False,
-                        events=[('c', i, chord(d)) if d > 0 else ('r', i, dict(dur=-d)) for i, d in enumerate(evs)])
+            return Measure(meter=(2, 2), open_bar=open_bar,
+                           events=[('c', i, chord(d)) if d > 0 else ('r', i, Rest(dur=-d)) for i, d in enumerate(evs)])
 
         def durs(ms):
-            return [[(o[0].dur, o[0].tie_start, o[0].tie_stop) if k == 'c' else -o['dur'] for k, _, o in m['events']]
+            return [[(o[0].dur, o[0].tie_start, o[0].tie_stop) if k == 'c' else -o.dur for k, _, o in m.events]
                     for m in ms]
         ms = [meas([-2, 4]), meas([2])]
         common.carry_over([ms])
@@ -1195,15 +1197,15 @@ class TestVectorRules(unittest.TestCase):
         from ungrave import common
 
         def part(durs, meter=(2, 2, 'cut')):
-            return [dict(meter=meter, time=meter if i == 0 else None,
-                         events=[('r', 0, dict(dur=F(d), y=0, x=0))]) for i, d in enumerate(durs)]
+            return [Measure(meter=meter, time=meter if i == 0 else None,
+                            events=[('r', 0, Rest(dur=F(d)))]) for i, d in enumerate(durs)]
         parts = [part([8, 8, 8, 4]), part([8, 8, 8, 8])]
         common.measured_symbols(parts)
-        self.assertEqual(parts[0][0]['meter'], (4, 2, 'cut'))
-        self.assertEqual(parts[1][0]['time'], (4, 2, 'cut'))
+        self.assertEqual(parts[0][0].meter, (4, 2, 'cut'))
+        self.assertEqual(parts[1][0].time, (4, 2, 'cut'))
         parts = [part([4, 4, 8])]
         common.measured_symbols(parts)
-        self.assertEqual(parts[0][0]['meter'], (2, 2, 'cut'))
+        self.assertEqual(parts[0][0].meter, (2, 2, 'cut'))
 
     def test_blank_last_measure(self):
         # a staff left blank after its last barline while another staff plays there keeps that measure
@@ -1213,13 +1215,13 @@ class TestVectorRules(unittest.TestCase):
         from ungrave import common
 
         def staff(xs, bars):
-            st = types.SimpleNamespace(x0=0, x1=bars[-1], top=0, yb=16, key=0, clef='G', clef_at=lambda x: 'G')
-            return dict(staff=st, bars=bars, chords=[], rests=[dict(x=x, y=8, dur=F(4), glyph='w') for x in xs],
-                        times=[(1, 4, 4)], hairpins=[], dyn=[], words=[], keychanges=[], page=1, sysno=1)
-        parts = common.build([[staff((25, 75, 125), [50, 100, 150]), staff((25, 75), [50, 100, 150])]], print, 2)
+            st = types.SimpleNamespace(x0=0, x1=bars[-1], sp=4, top=0, yb=16, key=0, clef='G', clef_at=lambda x: 'G')
+            return StaffRead(staff=st, bars=bars, rests=[Rest(x=x, y=8, dur=F(4), glyph='w') for x in xs],
+                             times=[(1, 4, 4)], page=1, sysno=1)
+        parts = common.build([SystemRead([staff((25, 75, 125), [50, 100, 150]), staff((25, 75), [50, 100, 150])])], print, 2)
         self.assertEqual([len(ms) for ms in parts], [3, 3])
-        self.assertTrue(parts[1][2]['events'][0][2]['invisible'])
-        parts = common.build([[staff((25, 75), [50, 100, 150]), staff((25, 75), [50, 100, 150])]], print, 2)
+        self.assertTrue(parts[1][2].events[0][2].invisible)
+        parts = common.build([SystemRead([staff((25, 75), [50, 100, 150]), staff((25, 75), [50, 100, 150])])], print, 2)
         self.assertEqual([len(ms) for ms in parts], [2, 2])
 
     def test_barline_fermata(self):
@@ -1227,11 +1229,11 @@ class TestVectorRules(unittest.TestCase):
         import types
         from fractions import Fraction as F
         from ungrave import common
-        st = types.SimpleNamespace(x0=0, x1=100, top=0, yb=16, key=0, clef='treble', clef_at=lambda x: 'treble')
-        sd = dict(staff=st, bars=[50, 100], chords=[], rests=[dict(x=x, y=8, dur=F(4), glyph='w') for x in (25, 75)],
-                  times=[(1, 4, 4)], hairpins=[], dyn=[], words=[], keychanges=[], page=1, sysno=1,
-                  barstyles={100: 'final'}, bar_fermatas={50: 'fermata', 100: 'fermata-below'})
-        sc = common.to_music21(common.build([[sd]], print, 1), 'T', print)
+        st = types.SimpleNamespace(x0=0, x1=100, sp=4, top=0, yb=16, key=0, clef='treble', clef_at=lambda x: 'treble')
+        sd = StaffRead(staff=st, bars=[50, 100], rests=[Rest(x=x, y=8, dur=F(4), glyph='w') for x in (25, 75)],
+                       times=[(1, 4, 4)], page=1, sysno=1,
+                       barstyles={100: 'final'}, bar_fermatas={50: 'fermata', 100: 'fermata-below'})
+        sc = common.to_music21(common.build([SystemRead([sd])], print, 1), 'T', print)
         ms = list(sc.parts[0].getElementsByClass('Measure'))
         self.assertEqual([(m.rightBarline.type, m.rightBarline.pause.type) for m in ms],
                          [('regular', 'upright'), ('final', 'inverted')])

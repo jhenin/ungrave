@@ -13,17 +13,28 @@ project. Output goes through music21. One backend per source program: `encore`, 
   read as the F family`). A PDF no backend claims
   (e.g. its printer driver replaced the program's name in the metadata) goes to the backend built on its music
   font family (`fonts.identify`, `FAMILY_BACKENDS`); the first warning then says so (`source: ...`).
-- `src/ungrave/common.py`: program-independent parts: `Note`/`Staff`/`Beam`, `build` (measure
-  assembly from per-staff dicts), beam types, tuplets, lyric DP, hairpins, `fix_ties`, `to_music21`
+- `src/ungrave/common.py`: program-independent parts: `build` (measure
+  assembly from `StaffRead`s), beam types, tuplets, lyric DP, hairpins, `fix_ties`, `to_music21`
   (voices, multi-staff parts), `write_musicxml` (credits). Tolerances there are Encore's; functions taking
   `u` scale them (u = staff space/4).
 - `src/ungrave/encore.py`: the Encore backend, a thin one like the others (`detect`, `PROFILE`, `convert` =
   `vector.convert`): its glyph-drawn staves, stems and barlines are read as lines from their ink (`LINE_GLYPHS`).
-- `src/ungrave/vector.py`: the reading pipeline for PDFs with vector staff lines, stems and barlines
-  and a music font (`read_page` ... `parse_page`/`parse_staff`, arcs, lyrics, labels, hidden staves,
-  braces/groups, `layer_voices`, the generic `convert`). Its functions take a font profile `fnt`:
-  `vector.BASE` holds the defaults of every attribute (glyph tables, hooks, conventions; see the comments
-  there), `vector.profile(base, **changes)` makes one.
+- `src/ungrave/model.py`: what the stages hand each other, as classes with declared fields (no dicts, no attributes added
+  on the fly): `PageGraphic` (what a page draws: `Glyph`, `Text`, `HLine`, `VLine`, `Beam`, arcs), `SystemRead` (a list of
+  `StaffRead`, with the system's groups, voltas, assessment), `Note`, `Rest`, `Staff`, `Measure` (from `common.build`).
+  `replace(x, field=...)` copies. Objects compare by identity. Line tuples unpack in field order.
+- The reading pipeline for PDFs with vector staff lines, stems and barlines and a music font, in stages:
+  `extract.py` (`read_page`: PDF page -> `PageGraphic`; the only stage that knows how a program draws a thing: line
+  glyphs, hairline bundles, curves in pieces), `layout.py` (`lay_out` -> `PageLayout` `L`: staves, systems, the symbols of
+  each staff, stems and barlines), `texts.py` (header, lyrics, figured bass, tempo, voltas: `Text.kind`), `staff.py`
+  (`parse_staff`: one function per step; `layer_voices`, `cross_staff_beams`), `links.py` (ties and slurs, tuplets,
+  dynamics, hairpins and words to their staff), `parts.py` (brackets, braces, labels, `assign_parts`, hidden staves).
+  `vector.py` runs them (`parse_page`, `read_system`, `assess_system`, the generic `convert`) and re-exports the names
+  used elsewhere. Functions taking `L` unpack what they use at their start; one that changes a field stores it back
+  (`L.stems = stems`).
+- `src/ungrave/profiles.py`: font profiles (`fnt` in every function above): `BASE` holds the defaults of every attribute
+  (glyph tables, hooks, conventions; see the comments there), `profile(base, **changes)` makes one (also as
+  `vector.BASE`, `vector.profile`).
 - `src/ungrave/fonts/`: music font families (`maestro`, `opus`, `smufl`, `emmentaler`, `capella`, `sonata`), each a
   `FONT` profile holding only what follows from the font (glyph tables, `decode`, metrics, companion fonts).
   A family may be a data file alone (`[font]` section: `names`, `encoding` unicode/symbol/glyph-names,
@@ -116,7 +127,7 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - `src/ungrave/musescore.py`, `finale.py`, `sibelius.py`, `capella.py`, `lilypond.py`: thin backends: a font
   family's `FONT` plus the program's habits (`PROFILE`), `detect`, `convert` (= `vector.convert`). The
   habits come from one or two scores each: hypotheses, to be measured on the score where possible.
-- Boundary: `vector` reads PDFs into per-staff dicts; `common` builds measures and writes MusicXML.
+- Boundary: `vector` and its stages read PDFs into `SystemRead`s; `common` builds `Measure`s and writes MusicXML.
 - `src/ungrave/cli.py`: `ungrave-cli score.pdf [-o out] [-p 1-3] [-s <backend>]`; `ungrave-glyphs` (glyphs.py).
   `ungrave` (no suffix) is the window (`gui.app.main`; `python -m ungrave`): options given to it get a pointer to
   `ungrave-cli`. PySide6-Essentials is a regular dependency, so that `uvx ungrave` opens the window with nothing
@@ -182,7 +193,7 @@ project. Output goes through music21. One backend per source program: `encore`, 
 - Hidden staves: a part left out of a system (filler measures, `box` None) gets `<staff-details
   print-object="no">` there and `"yes"` when it returns (music21 `StaffLayout(hidden=...)`; `staff_details`
   adds the staff number in braced parts). MuseScore honours it; verovio doesn't (see proof.py). Page margins
-  come from what the reading keeps of the pages with music, all of them (`vector.kept_extent`, per page in
+  come from what the reading keeps of the pages with music, all of them (`layout.kept_extent`, per page in
   `parse_page`'s info, joined in `convert`): staves, music glyphs, written texts (`KEPT_TEXTS`), arcs and the
   verticals at the staves; not footers, page numbers, measure numbers, images or a printer's crop and registration
   marks (they had made zero side margins).
@@ -277,7 +288,7 @@ another engraving of the same piece when there is one.
   proof). Expected warnings: the 5 parts' m24 `duration 4 != 8` (half a measure before the repeat, as printed),
   unknown glyphs U+0002/U+0004 (first system) and U+000A (twice per system).
   Without noteheads, a font counts as the music font only if most of its glyphs are music symbols
-  (`vector.music_font`): otherwise Capella's letter clefs and rests are found in the title's text font.
+  (`extract.music_font`): otherwise Capella's letter clefs and rests are found in the title's text font.
 
 - `1918wewillrememberthem` (Capella through PrimoPDF, © 2018 Jeremy Rawson, freely distributable with
   acknowledgement): no reference, no test class yet. No program metadata: read through the font-family
@@ -337,14 +348,14 @@ from improvements: 30 more dynamics, slurs, voices).
 
 - Staves, stems, barlines and the system bracket are glyphs ([symbol] `"line"` -> `LINE_GLYPHS`): `=` five staff-line
   segments (origin on the bottom line), `«`/`»` stem pieces, `l` barline pieces down the system, `”` the final
-  barline's thick line, `[` the bracket. `vector.glyph_lines` reads each one's ink (`outlines.char_outlines`, matched by
+  barline's thick line, `[` the bracket. `extract.glyph_lines` reads each one's ink (`outlines.char_outlines`, matched by
   its decoded character: a notehead may share a stem piece's origin); `bar_contours`: every contour a thin
   axis-aligned bar, else it stays a glyph. Pieces end to end are one line (`merge_collinear`). The music font is the
   one drawing most line glyphs (`music_font`: a page of few notes had made the lyrics' font the music font).
   `find_staves` leaves out of a staff line a short piece of another width (the bracket hook, a 0.12 pt hairline).
 - Up- and down-stem noteheads are different glyphs (`œ` down, `ˆ` up). A flag's origin is its notehead's
   (`FLAG_AT_HEAD`, [font]); `k`/`K` are 16th flags.
-- Ties/slurs: each arc stroked in two halves, each stroked twice (`STROKED_ARCS`, `vector.stroked_arcs`: copies of one
+- Ties/slurs: each arc stroked in two halves, each stroked twice (`STROKED_ARCS`, `extract.stroked_arcs`: copies of one
   extent and pieces sharing an end point are one arc); a tie's body may be a filled rectangle along it (not a beam).
   A slur ends a little past its last note; without a continuation on the next system it ends on the last chord it
   reached (`runs_off`). The 0.12 pt cap of a tie running off the system is no lyric hyphen (`> 0.1 sp`).
@@ -378,7 +389,7 @@ note glyphs are in a separate text font (LelandText). Staff space ≈ 4.22pt her
 - Ties and slurs: one filled lens shape (`c` items) each; its first item's end points are the two tips.
   A slur and a tie can both join the same two notes. A slur may join two equal pitches: its tips stand over
   the heads' centres, ≥ 0.85 sp from them; a tie's are 0.73 sp off, at 0.55-0.64 of the head width
-  (`vector.slur_tips`, profile flag `SLUR_TIPS`, MuseScore only: Sibelius places ties otherwise). Arcs running off a system end are resolved
+  (`links.slur_tips`, profile flag `SLUR_TIPS`, MuseScore only: Sibelius places ties otherwise). Arcs running off a system end are resolved
   across the break (`open_arcs` / `pending_cont` → tie if same pitch on the next chord, else slur).
 - Lyrics: one span per syllable, but PyMuPDF sometimes merges adjacent syllables into one span
   ("denund", "ben,und"). They are split at character gaps > 0.04 em. A '-' typed inside a syllable
@@ -468,14 +479,14 @@ profile for `vector`.
   wide (merged); brackets: narrower `cclccl` shapes. Curves left of the system are never ties.
 - Staff groups: brackets are narrow filled shapes left of the staves (`cclccl`), square brackets
   (sub-groups) stroked 3-line paths; a bracket may hold a single staff. `parse_page` stores each system's
-  groups (system staff indices, also MuseScore's thick-line bracket) in `sysdata[0]['groups']`;
+  groups (system staff indices, also MuseScore's thick-line bracket) in `SystemRead.groups`;
   `part_groups` maps those of a full system to part indices for `to_music21(groups=...)`. The test
   `test_groups` compares the part-list grouping with the reference.
 - Braced staves are one part: the label beside the brace names all of them, each gets `staffno`;
   `assign_parts` matches staves by (label, staffno), and `to_music21(braces=...)` writes PartStaffs in a
   brace StaffGroup (one `<part>` with `<staves>`).
 - Two voices (Finale layers) on a staff: rests ~3 sp above/below the center, or up- and down-stem chords
-  at one x, or shifted by a head width for a unison/second (`vector.layer_voices`). Voice 1 = stem up /
+  at one x, or shifted by a head width for a unison/second (`staff.layer_voices`). Voice 1 = stem up /
   rest above; two chords with stems the same way at one x: the upper one. A rest where one voice has a
   chord is the other voice's; a rest at its normal height goes with the nearest chord of its value. A note shared by both voices is printed twice at one place, one copy per stem. A
   stem that ends at a head beats one that only passes through it or whose tip is within 2 sp of it.
@@ -483,7 +494,7 @@ profile for `vector`.
   every '-' after a letter ends a syllable (measured: see the lyric hyphen convention).
 - Finale NotePad 2002 through a PostScript driver (PScript5 + Distiller): Maestro comes as Mac Roman text
   (no U+F000), the title is "Finale NotePad 2002 - [x.mus]". Every line is a bundle of parallel hairlines
-  0.06 pt apart (one device pixel), split over several paths: `vector.merge_hairlines` makes staff lines,
+  0.06 pt apart (one device pixel), split over several paths: `extract.merge_hairlines` makes staff lines,
   stems and barlines of them, `hairline_beams` makes beams of bundles ≥ 1 pt thick (slanted ones too).
   Arcs are curves flattened into filled polygons of many points (read as arcs: beams have 4).
 - `compare.py` ranks each part's verse numbers (Finale 2014 exported a part's only verse as verse 2). Measure numbers are italic digits (also mid-system).
@@ -529,7 +540,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - The dot glyph's origin is at its note; the dot is drawn at the right end of its wide box
   (`DOT_IN_BOX`, applied at read time).
 - Stems and barlines are thin filled rectangles of the same width (read as lines; told apart by
-  `vector.same_width_verticals`). Beams: filled rectangles or 4-point polygons, steep ones included
+  `layout.same_width_verticals`). Beams: filled rectangles or 4-point polygons, steep ones included
   (a beam's thickness at the stem is measured, not its box).
 - Ties/slurs: filled-and-stroked lens shapes starting with a short end cap: an arc's tips are its
   leftmost/rightmost on-curve points.
@@ -579,8 +590,8 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   The voices' ranges (small notes before the first note) are ignored (small, stemless, before any normal chord).
 - Repeats: a repeat barline is a barline with two dots (the augmentation-dot glyph) in the spaces either side of
   the middle line, before it (end) or after it (start); the dots are removed from the staff's glyphs
-  (`sd['repeats']`). Voltas: a horizontal line above the system's top staff with a hook down at its start and
-  the number ("1.", "1, 2.") inside (`read_voltas`, `sysdata[0]['voltas']`); a bracket without a number at the
+  (`StaffRead.repeats`). Voltas: a horizontal line above the system's top staff with a hook down at its start and
+  the number ("1.", "1, 2.") inside (`read_voltas`, `SystemRead.voltas`); a bracket without a number at the
   system start continues the previous one; no hook at its end = open (`type="discontinue"`, `open_endings`).
   Written as music21 `bar.Repeat` and `RepeatBracket` in every part; `compare.py` compares them per measure.
   Only seen in CS-015 (Opus dots): MuseScore's SMuFL repeat dots, forward repeats and open/continued endings
@@ -643,16 +654,16 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   is read as two breves (flagged by the duration check). Its "U" also inherits capella's fermata through `extends`:
   a notehead character is never read as an articulation (every breve had a fermata). A fermata over such a two-breve
   final note is the second one's. Capella may also draw these breves with lines, |=|, two thick bars between two thin
-  verticals (the inner ones longer, stems): `vector.drawn_breves` (in `read_page`) makes them the font's breve glyphs.
-- Lyric hyphen convention, measured per page (`vector.lyric_convention`): hyphens drawn as short lines in the
+  verticals (the inner ones longer, stems): `extract.drawn_breves` (in `read_page`) makes them the font's breve glyphs.
+- Lyric hyphen convention, measured per page (`texts.lyric_convention`): hyphens drawn as short lines in the
   lyric rows (MuseScore: a '-' typed in a syllable is then text, and spans are split at character gaps,
   `LYRIC_GAP_SPLIT`), or typed as '-' (Finale, Sibelius, Capella: every '-' after a letter ends a syllable,
   `LYRIC_HYPHEN_SPLIT`/`LYRIC_DASH_HYPHEN`). A page with neither keeps the earlier pages' finding.
 - Stems as wide as barlines (`same_width_verticals`: Finale, Capella, Finale with Opus) or thinner, measured
-  per page on the probable barlines (`vector.measured_verticals`). Measured conventions are remembered from
+  per page on the probable barlines (`layout.measured_verticals`). Measured conventions are remembered from
   page to page in `habits` (`vector.convert` -> `parse_page`): a page without evidence uses them.
 - Self-assessment, local and reference-free (`vector.assess_system`, run on each system right after
-  `parse_page`'s `read_system` reads it): rhythm (a voice overfull, or a measure no voice fills inside the system;
+  `vector.read_system` reads it): rhythm (a voice overfull, or a measure no voice fills inside the system;
   voices entering/leaving mid-measure merged by `common.lone_voice_run`, as `single_voice_runs` does later;
   without a known meter, staves disagreeing), onsets (events at one x on two staves starting at different times),
   and the warnings logged while reading the system, by category. Total: lower is better, 0 = clean. A side
@@ -671,7 +682,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   score's "cresc.", "con sord.": 0.05-0.2). Confirmed once, it is remembered (`habits['lyric_style']`): a sparse
   later page keeps it, and a page whose dominant style is rejected uses it. Never confirmed: no lyrics, the texts
   are expressions.
-- Dynamics' staff, learned from the score (`vector.dyn_anchor`, `dyn_side`): the dynamics whose staff is certain
+- Dynamics' staff, learned from the score (`links.dyn_anchor`, `dyn_side`): the dynamics whose staff is certain
   (under a system's last staff, over its first one; between two systems only when clearly nearer one) vote for
   the side their kind of staff takes them on, kept apart for staves with lyrics (dynamics above: the lyrics take the
   space below) and without (below); editorial dynamics in parentheses don't vote (often set apart, above). A dynamic
@@ -682,7 +693,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - Dashed lines continued across a system break: a line starting before its staff's first note, without text or
   with its text in parentheses ("(dim.)", MuseScore's continuation text), extends the part's previous line.
 - Fermatas over rests are read (the fermata goes to the rest under it when no note is); with neither, a fermata
-  within a staff space of a barline is that barline's (`sd['bar_fermatas']`, MusicXML `<barline><fermata>`, written
+  within a staff space of a barline is that barline's (`StaffRead.bar_fermatas`, MusicXML `<barline><fermata>`, written
   by `common.barline_fermatas`: music21 doesn't write a `Barline.pause`). Checked
   by a unit test only (the score it was made for had breves drawn with lines, read since). The footer is
   below the music's lowest lyrics, dashed lines and dynamics (a "cresc." under the last staff is not a footer).
@@ -697,9 +708,9 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 ## Learned with NoteWorthy's font and a Capella 3 font
 
 - Beams drawn as one polygon per pair of stems (NoteWorthy): pieces meeting end to end at the same height and
-  slope are one beam (`vector.merge_beam_pieces`, in `read_page`); otherwise the middle note counts it twice.
+  slope are one beam (`extract.merge_beam_pieces`, in `read_page`); otherwise the middle note counts it twice.
 - A barline every other staff of a system (at least two) has is added to a staff lacking it
-  (`vector.missing_barlines`): NoteWorthy drew one stopping short of the staff below.
+  (`layout.missing_barlines`): NoteWorthy drew one stopping short of the staff below.
 - A flag belongs to a stem when its origin is at the tip or along the stem above the head's space (NoteWorthy's
   stem-up flags have their origin 2 sp below the tip).
 - Flags stacked on one stem add up (distinct glyph positions): Finale (Petrucci) draws a 16th as the 8th flag `J`/`j`
@@ -722,11 +733,11 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 
 ## Percussion and notehead shapes (learned with a Finale score with percussion)
 
-- One-line staves (`vector.one_line_staves`, from `find_staves(hl, vl)`): a long line, not one of a five-line staff,
+- One-line staves (`layout.one_line_staves`, from `find_staves(hl, vl)`): a long line, not one of a five-line staff,
   as long as a five-line staff of the page and starting where it starts, crossed by a vertical line at its end (the
-  closing barline; a thick final one's centre stands inside the staff's end). Read as an `MStaff(lines=1)`: a
+  closing barline; a thick final one's centre stands inside the staff's end). Read as an `Staff(lines=1)`: a
   five-line staff whose middle line is its line (positions, centre and area as usual), its staff space the page's.
-  Its barlines need only cross the line (`MStaff.bar0`/`bar1`, the drawn extent, used by `staff_barlines`,
+  Its barlines need only cross the line (`Staff.bar0`/`bar1`, the drawn extent, used by `staff_barlines`,
   `same_width_verticals` and `left_shapes`: a bracket's hooks reach past a one-line staff's line, not past the
   virtual five lines; it had made the percussion staves one braced part). Finale draws a one-line staff's barlines a
   space beyond its line.
@@ -787,9 +798,9 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   measure with no normal-size chord they are cue notes (`Note.cue`: in the measure's time; written with
   `<type size="cue">` and, by `write_musicxml`, `<cue/>` without `<tie>`, as MusicXML wants); else a small chord with
   a stem just before a normal chord (6 sp, same measure) is a grace chord of it (`Note.graces`). A short slanted
-  stroke across a grace chord's stem (`P['strokes']`, MuseScore 4) is its slash (`Note.slash`, acciaccatura): the
+  stroke across a grace chord's stem (`PageGraphic.strokes`, MuseScore 4) is its slash (`Note.slash`, acciaccatura): the
   references agree (slashed and plain ones). A small clef in a cue passage is an ordinary clef change.
-- Multi-measure rests (`vector.multi_rests`): a thick horizontal bar (0.4-1.5 sp thick, stroked or filled, level) on
+- Multi-measure rests (`layout.multi_rests`): a thick horizontal bar (0.4-1.5 sp thick, stroked or filled, level) on
   the middle line, the count above the staff over its middle (time digits of the music font, or a text). Its end
   strokes, 2 sp tall, had been read as tick barlines (a one-staff system: every staff has them): they leave the
   barlines. A rest `multi=N` in its measure; `build` makes N measures of it (the first one `multi`), `to_music21`
@@ -816,7 +827,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 - A rest between two notes of one beam is moved out of the beam's way: not a second voice, in a measure where no two
   events share an x.
 - A bracket's name ("Coro I": left of the staves, at the bracket's middle, between two staves, every staff having its own
-  label) is the group's (`g['name']` -> `<group-name>`), not a part's label. `PartProfile.match` uses it for a system
+  label) is the group's (`Group.name` -> `<group-name>`), not a part's label. `PartProfile.match` uses it for a system
   with fewer staves whose labels are ambiguous ("Coro I + II": the parts of Coro I).
 - Maestro's metronome glyphs: `e` eighth, `k` dot (`met_dot`, only in the music font: else a letter), `»` the '=' ([blank]);
   `∆` is the half inverted triangle, its stem at its middle. Checked by drawing MakeMusic's fonts: MaestroWide, Petrucci
@@ -829,11 +840,11 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   earlier 2%: no beam, arc or brace was read). Marks written on a page by hand were 0.29 grey: not read.
 - Orso (OrsoStd, OrsoSpecial, OrsoText) has Opus's layout (`fonts/opus.py`'s names; a font family's `[blank]` replaces its
   parent's: opus.toml repeats Maestro's). OpusSpecial 0xBC/0xBD: staccatissimo wedges.
-- Dashed slurs drawn as one small filled shape per dash: `vector.dashed_arcs` joins a chain of four or more; written
+- Dashed slurs drawn as one small filled shape per dash: `extract.dashed_arcs` joins a chain of four or more; written
   `line-type="dashed"` (arcs with both ends on one system). Slurs are paired by a number of their own (`ARC_KEYS`), not by
   `id()`, which a later page's arcs reused. A slur still open more than two systems later lost its end: dropped with a
   warning (`common.to_music21`, `since`); a slur end rather takes a start from its system or the one before.
-- Dashed vertical strokes between the staves (`P['vdashed']`, LilyPond) are only candidates for `tick_barlines`' Mensurstriche,
+- Dashed vertical strokes between the staves (`PageGraphic.vdashed`, LilyPond) are only candidates for `tick_barlines`' Mensurstriche,
   never stems. `common.carry_over` splits rests printed across such a barline too.
 - A brace glyph stretched to its staves: its height is its box's over the font's line height (the span's size is the mean
   of both scales). The score's only braced part is the system's only brace, whatever its clefs (`assign_parts`). A label
@@ -861,7 +872,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 
 ## Piano rhythms (learned with a vocal score's piano part)
 
-- Beams from one staff to the other (`vector.cross_staff_beams`, before `layer_voices`): a beam between two staves with
+- Beams from one staff to the other (`staff.cross_staff_beams`, before `layer_voices`): a beam between two staves with
   stems down to it from above and up from below is one group and one voice, on the staff with most of its chords; the
   others move there (`Note.home` = -1/1: the staff they are printed on), keep that staff's clef and accidentals, and are
   written with its `<staff>` (`STAFF_MARK` ids, `write_musicxml`). Where they leave a gap in their own staff's voice it
@@ -881,7 +892,7 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
 
 ## Figured bass (learned with Capella continuo parts)
 
-- Figures (`vector.figured_bass`, in `parse_page` before lyrics and expressions): small upright digits in a text font
+- Figures (`texts.figured_bass`, in `parse_page` before lyrics and expressions): small upright digits in a text font
   under a staff, on level rows stacked one text line apart (fingerings follow the noteheads), in the upper half of
   the gap below their staff (measure numbers over every staff sit in the lower half); a style with a letter under a
   staff is words. Accidentals in their rows are the music font's ACCID glyphs at a reduced size, attached to no note:
@@ -889,11 +900,11 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   thirds): small, unattached, level with each other (2+ on the page) or at the learned depth (`habits['figure_dy']`).
   The accidentals of a figure band are taken from every staff: one under a system's last staff may be nearer the next
   system and assigned there (read as musica ficta over a note of it: a wrong D flat).
-  A slashed 6 is the digit with one short steep stroke drawn across it (`P['strokes']`, `read_page`).
+  A slashed 6 is the digit with one short steep stroke drawn across it (`PageGraphic.strokes`, `read_page`).
 - Columns (`figure_columns`): by x centre, figures top to bottom; an accidental before a digit is its prefix, after it
   its suffix, alone a figure of its own (prefix); two digits on one row are two columns ("343" set tight).
   `attach_figures`: a column goes to the last chord/rest starting at or before it; further ones over a held note get
-  the fraction of the way to the next event (`Note.figures` / rest `'figures'`: [(fraction, figures)]).
+  the fraction of the way to the next event (`Note.figures` / `Rest.figures`: [(fraction, figures)]).
 - Writing: music21 (10.5) neither reads nor writes `<figured-bass>`. `to_music21` inserts a placeholder
   TextExpression (`common.FIGURE_MARK`) before the note; `write_musicxml` replaces its `<direction>` with the
   `<figured-bass>` elements (`figure_times`: several columns over one note each get a `<duration>`, on a grid of

@@ -75,8 +75,8 @@ CLEF8 = ''  # SMuFL clef8
 def stacked_digits(s):
     """A span of digits set one above the other (a proportion '3/2' shown over the staff with the original
     mensuration sign): not a text."""
-    cs = [(x, xe) for c, x, xe in s['chars'] if c.strip()]
-    return not (s['text'].strip().isdigit() and len(cs) > 1 and all(abs(x - cs[0][0]) < 0.5 for x, _ in cs))
+    cs = [(x, xe) for c, x, xe in s.chars if c.strip()]
+    return not (s.text.strip().isdigit() and len(cs) > 1 and all(abs(x - cs[0][0]) < 0.5 for x, _ in cs))
 
 
 FONT = vector.profile(

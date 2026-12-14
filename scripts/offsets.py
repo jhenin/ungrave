@@ -81,7 +81,7 @@ def measure_page(page, pno, fnt):
     """Rows (kind, accepted: bool, value in sp) of one page."""
     P = vector.read_page(page, fnt)
     systems, _, _ = vector.parse_page(page, pno, lambda m: None, fnt=fnt)
-    vl, beams = P['vl'], P['beams']
+    vl, beams = P.vlines, P.beams
     rows = []
 
     def add(kind, ok, v):
@@ -89,12 +89,12 @@ def measure_page(page, pno, fnt):
             rows.append((kind, ok, v))
     for sysd in systems:
         for sd in sysd:
-            st = sd['staff']
-            sp = getattr(st, 'sp', None) or 4.0
-            bars = sd['bars']
-            chords = sd['chords']
+            st = sd.staff
+            sp = st.sp
+            bars = sd.bars
+            chords = sd.chords
             heads = [h for ch in chords for h in ch]
-            gs = sd.get('glyphs', [])
+            gs = sd.glyphs
             # verticals that could be stems (not this staff's barlines)
             vert = [v for v in vl if not any(abs(v[0] - b) < 0.5 for b in bars)
                     and v[1] < st.yb + 4 * sp and v[2] > st.top - 4 * sp]
@@ -144,9 +144,9 @@ def measure_page(page, pno, fnt):
                             add('beam_tip', False, dy / sp)
             # augmentation dots (not those following a rest): gap to the nearest head on the left at the dot's
             # height (rival: the nearest head of another chord)
-            rests = sd.get('rests', [])
+            rests = sd.rests
             for g in gs:
-                if g.c != fnt.DOT or any(0 < g.x - r['x'] < 3 * sp and abs(g.y - r['y']) < 1.5 * sp for r in rests):
+                if g.c != fnt.DOT or any(0 < g.x - r.x < 3 * sp and abs(g.y - r.y) < 1.5 * sp for r in rests):
                     continue
                 left = sorted((h for h in heads if h.x + 0.5 * h.w < g.x < h.x + h.w + 4 * sp
                                and abs(g.y - h.y) < 1.0 * sp), key=lambda h: g.x - (h.x + h.w))
@@ -163,7 +163,7 @@ def measure_page(page, pno, fnt):
             # accidentals (the glyph at the head's accidental x, nearest in height: chords stack them)
             accg = [g for g in gs if g.c in fnt.ACCID]
             for h in heads:
-                ax = getattr(h, 'acc_x', None)
+                ax = h.acc_x
                 if h.acc is None or ax is None or h.ficta:
                     continue
                 g = min((g for g in accg if abs(g.x - ax) < 0.01), key=lambda g: abs(g.y - h.y), default=None)

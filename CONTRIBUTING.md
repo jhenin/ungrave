@@ -140,17 +140,21 @@ on its pages, a symbol's meaning from what its measures hold), let it.
 Each source program has its own backend, because every program draws slightly differently.
 
 - `src/ungrave/__init__.py`: the `BACKENDS` registry, `detect()` and `convert()`.
-- `vector.py`: the reading pipeline for PDFs with vector staff lines, stems and barlines and a music
-  font, shared by the MuseScore, Finale, Sibelius, Capella and LilyPond backends. A backend describes its
+- The reading pipeline for PDFs with vector staff lines, stems and barlines and a music font, shared by all backends.
+  `vector.py` runs its stages: `extract.py` (what a page draws: symbols, texts, lines, beams, curves), `layout.py`
+  (staves, systems, stems and barlines), `texts.py` (header, lyrics, figured bass, tempo), `staff.py` (the notes, rests
+  and signatures of a staff, its voices), `links.py` (ties, slurs, tuplets, dynamics), `parts.py` (which staff is which
+  part). `model.py` defines what they hand each other (`PageGraphic`, `SystemRead`, `StaffRead`, `Note`, `Rest`,
+  `Measure`). A backend describes its
   program with a font profile (`vector.profile(...)`): glyph tables (noteheads, rests, clefs,
   accidentals...), how characters are decoded, and hooks for the program's habits (how stems and
-  barlines are told apart, how voices are assigned, where dynamics sit...). `vector.BASE` lists
+  barlines are told apart, how voices are assigned, where dynamics sit...). `vector.BASE` (in `profiles.py`) lists
   every attribute with its default.
 - `musescore.py`, `finale.py`, `sibelius.py`, `capella.py`, `lilypond.py`, `encore.py`: thin backends, each a
   profile plus `detect` and `convert`. Encore draws staff lines, stems and barlines as glyphs: `vector` reads
   their ink as lines (`LINE_GLYPHS`).
 - `common.py`: what doesn't depend on the program: measure assembly, beams, tuplets, lyric
-  alignment, ties, hairpins, voices, and the music21/MusicXML output.
+  alignment, ties, voices, and the music21/MusicXML output.
 - `fonts/`: the music font families (glyph tables as data files, see below) and `fonts.identify`, which names
   a PDF's family from its fonts' content. A PDF no backend claims by its metadata is read with the backend of
   its font family, or by the `generic` backend (`generic.py`) for a family defined by its data file alone.

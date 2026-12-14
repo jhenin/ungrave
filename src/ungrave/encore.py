@@ -2,8 +2,8 @@
 
 Encore draws almost everything with glyphs of its music font (Sonata's layout: fonts/data/sonata.toml): staff lines
 are '=' segments (five lines each, origin on the bottom line), stems stacked segment glyphs, barlines 'l' segments
-repeated down the system, the system bracket '[' pieces. `vector.read_page` reads those glyphs' ink as lines
-(`LINE_GLYPHS`, `vector.glyph_lines`), so the shared reading does the rest. Encore's own habits:
+repeated down the system, the system bracket '[' pieces. `extract.read_page` reads those glyphs' ink as lines
+(`LINE_GLYPHS`, `extract.glyph_lines`), so the shared reading does the rest. Encore's own habits:
 - Ties and slurs are stroked curves, each drawn as two halves, twice (`STROKED_ARCS`); a tie's body may be filled
   too (not a beam).
 - Up- and down-stem noteheads are different glyphs; a flag's origin is its notehead's (`FLAG_AT_HEAD`, [font]).

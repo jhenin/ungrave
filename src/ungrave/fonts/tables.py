@@ -367,7 +367,7 @@ def data_families():
 
 # the role sets callers use (see `known`)
 ALL = tuple(ROLES) + tuple(SYMBOLS) + ('blank',)
-# what a staff's glyphs may be without being reported as unknown (`vector.parse_staff`; metronome notes are
+# what a staff's glyphs may be without being reported as unknown (`staff.parse_staff`; metronome notes are
 # read from texts, not staves)
 STAFF_ROLES = ('notehead', 'note', 'rest', 'accidental', 'clef', 'time_digit', 'time_symbol', 'flag', 'tremolo',
                'tuplet_digit', 'articulation', 'dynamic', 'dot', 'clef8', 'time_plus', 'brace', 'bracket_ends', 'blank')

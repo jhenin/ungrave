@@ -342,15 +342,15 @@ def survey(pdf, pages=None, backend=None, fnt=None):
     for pn in pages:
         page = doc[pn - 1]
         r = vector.read_page(page, base)
-        staves = vector.find_staves(r['hl'], r['vl'])
+        staves = vector.find_staves(r.hlines, r.vlines)
         sv.staves += len(staves)
-        stems = [v for v in r['vl'] if v[2] - v[1] > 1]
+        stems = [v for v in r.vlines if v[2] - v[1] > 1]
         area = page.rect.width * page.rect.height
         for img in page.get_image_info():
             b = pymupdf.Rect(img['bbox'])
             sv.images = max(sv.images, b.width * b.height / area)
         # (a page without staves has no music font: `music_font` may name a text font there)
-        musfonts = {f.split('+')[-1] for f in r['musfonts'] if f} if staves else set()
+        musfonts = {f.split('+')[-1] for f in r.music_fonts if f} if staves else set()
         outs = outlines.page_outlines(doc, page)
         for b in page.get_text("rawdict")["blocks"]:
             for l in b.get("lines", []):
@@ -766,7 +766,7 @@ def diagnose(pdf, pages=None):
             dg.step = 'no-staves'
             dg.evidence.append("no staff lines (5 equally spaced horizontal lines) on the pages read")
             dg.proposal.append("not a score ungrave can read, or its staves are drawn in a way not handled "
-                               "(check `vector.find_staves` on a page)")
+                               "(check `layout.find_staves` on a page)")
         return dg
     dg.evidence.append(f"{sv.staves} staves on pages {pages[0]}-{pages[-1]}")
     # the music font: glyphs on the staves, on the grid, at stem ends

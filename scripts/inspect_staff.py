@@ -11,6 +11,7 @@ import sys
 import pymupdf
 
 from ungrave import detect, profile_for, vector
+from ungrave.model import replace
 
 
 def main():
@@ -21,7 +22,7 @@ def main():
     fnt = profile_for(pdf, backend)
     if fnt is None:
         sys.exit(f"{pdf}: no backend recognises this PDF")
-    beams = vector.read_page(page, fnt)['beams']
+    beams = vector.read_page(page, fnt).beams
     systems, _, _ = vector.parse_page(page, pg, print, fnt=fnt)
     skip = set(fnt.NOTEHEADS)
 
@@ -30,21 +31,21 @@ def main():
             return repr(c)  # '' (a glyph decoded to nothing) or a '<name>'
         return f"U+{ord(c):04X}" if ord(c) > 0x2FFF else c
     sd = systems[sysi - 1][staffi - 1]
-    st = sd['staff']
-    print('backend', backend, ' staff bottom line y =', round(st.yb, 1), ' barlines x =', [round(b, 1) for b in sd['bars']],
-          ' key =', st.key, ' clef =', st.clef, ' label =', sd.get('label'))
-    for ch in sd['chords']:
+    st = sd.staff
+    print('backend', backend, ' staff bottom line y =', round(st.yb, 1), ' barlines x =', [round(b, 1) for b in sd.bars],
+          ' key =', st.key, ' clef =', st.clef, ' label =', sd.label)
+    for ch in sd.chords:
         h = ch[0]
         if x0 <= h.x <= x1:
-            print('N', round(h.x, 1), [round(n.y, 1) for n in ch], show(h.g.c), 'voice', getattr(h, 'voice', 1),
+            print('N', round(h.x, 1), [round(n.y, 1) for n in ch], show(h.g.c), 'voice', h.voice,
                   'stem', h.stem and tuple(round(v, 1) for v in h.stem),
                   'beams', h.beams, 'dots', h.dots, 'dur', h.dur, h.beam_types,
                   'ties', [(n.tie_start, n.tie_stop) for n in ch],
                   'slurs', [(n.slur_start, n.slur_stop) for n in ch], 'lyrics', h.lyrics, 'artic', h.artic)
-    for r in sd['rests']:
-        if x0 <= r['x'] <= x1:
-            print('R', dict(r, glyph=show(r['glyph'])))
-    for g in sorted(sd['glyphs'], key=lambda g: g.x):
+    for r in sd.rests:
+        if x0 <= r.x <= x1:
+            print('R', replace(r, glyph=show(r.glyph)))
+    for g in sorted(sd.glyphs, key=lambda g: g.x):
         if x0 <= g.x <= x1 and g.c not in skip:
             print('G', show(g.c), round(g.x, 1), round(g.y, 1))
     for b in beams:
