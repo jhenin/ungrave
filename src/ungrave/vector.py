@@ -26,12 +26,12 @@ from .layout import (find_staves, kept_extent, lay_out_lines, lay_out_staves, mi
                      staff_barlines, tick_barlines)
 from .links import (dynamic_votes, match_arcs, place_hairpins, read_dynamics, read_tuplets, read_words,  # noqa: F401
                     resolve_open_arcs)
-from .model import Glyph, Rest, SystemRead  # noqa: F401
+from .model import Glyph, Reading, Rest, SystemRead  # noqa: F401
 from .parts import (assign_parts, braced_parts, fill_hidden, join_braced, line_brackets, name_groups, name_staves,  # noqa: F401
                     part_groups, square_brackets, staff_groups)
 from .profiles import BASE, profile  # noqa: F401
 from .score import make_score
-from .staff import cross_staff_beams, layer_voices, marks_between_staves, parse_staff  # noqa: F401
+from .staff import cross_staff_beams, layer_voices, lone_time_digits, marks_between_staves, parse_staff, times_in_mid_measure  # noqa: F401
 from .texts import (add_music_figures, attach_figures, classify_texts, continue_header, count_hyphens,  # noqa: F401
                     drop_far_rows, drop_music_figures, figure_columns, figure_depths, figure_digits, figure_style,
                     figured_bass, link_hyphens, lyric_convention, lyric_rows, lyric_words, lyrics_for_staff, mark_boxed,
@@ -71,6 +71,10 @@ def read_staves(L, si, system, where, figures, pageno, log):
         if figures.get(id(st)):
             attach_figures(sdata, figures[id(st)], ssp)
         sysdata.append(sdata)
+    for x, n in sorted({(round(x), n) for sd in sysdata for x, n in lone_time_digits(sd, fnt)}):
+        log(f"{where}: time signature {n} at x{x} not read")
+    for x in sorted({round(x) for sd in sysdata for x in times_in_mid_measure(sd)}):
+        log(f"{where}: time signature at x{x} in the middle of a measure: counted from the measure's start")
     marks_between_staves(sysdata, fnt)
     guests = cross_staff_beams(system, sysdata, sp)
     for st, sdata in zip(system, sysdata):
@@ -239,10 +243,11 @@ def assess_system(sysdata, msgs, meter=None, tol=1.0):
     (from the earlier systems), None if unknown. The assessment is a dict:
     - 'rhythm': staff measures whose voices don't fit (a voice overfull, or no voice filling the measure
       inside the system; a voice entering or leaving mid-measure is merged as `common.single_voice_runs`
-      will); with no meter known yet, staff measures disagreeing with the system's other staves;
+      will); with no meter known yet, staff measures disagreeing with the system's other staves; a measure the staves
+      agree has another length than its meter's (`common.agreed_length`) counts once, and the staves that differ from it;
     - 'onsets': events printed at one x on two staves with different onsets (voice 1, filled measures);
     - 'warnings': {category: count}, the warnings' texts without their place and numbers;
-    - 'where': [(staff, measure of the system (both from 1), found, expected)] for rhythm and onsets;
+    - 'where': [(staff, or 0 for all of them, measure of the system (both from 1), found, expected)] for rhythm and onsets;
     - 'total': lower is better, 0 = nothing to object.
     `parse_page` adds 'links', what `graph.check` finds wrong with the links between symbols: not in the total.
     Local: it reads only this system (and the meter carried from the earlier ones)."""
@@ -293,8 +298,13 @@ def assess_system(sysdata, msgs, meter=None, tol=1.0):
         if m_ is not None:
             edge = mi == 0 or mi == nmeas - 1
             agree = len(set(v.values())) == 1
-            bad = {s_ for s_, d in v.items() if d > m_ or (d < m_ and not (edge and agree))}
             want = m_
+            if len(v) > 1 and not (edge and agree and max(v.values()) < m_):
+                want = common.agreed_length(list(v.values()), m_) or m_
+            if want != m_:  # (the meter, or a barline, is in question: once, not for each staff)
+                rhythm += 1
+                where.append((0, mi + 1, str(want), str(m_)))
+            bad = {s_ for s_, d in v.items() if d > want or (d < want and not (edge and agree))}
         else:
             want = collections.Counter(v.values()).most_common(1)[0][0]
             bad = {s_ for s_, d in v.items() if d != want}
@@ -332,14 +342,11 @@ def is_scan(page):
     return sum(abs(pymupdf.Rect(i['bbox']) & page.rect) for i in page.get_image_info()) > 0.5 * abs(page.rect)
 
 
-def convert(src, dst, first_page=None, last_page=None, *, fnt):
-    """Convert PDF `src` to MusicXML `dst` with the font profile `fnt`. Returns the list of warnings.
-    The whole score is always read (time signature, part names and ties come from earlier pages);
-    only the measures of the requested pages are written."""
+def read_score(doc, src, fnt, p0, p1):
+    """Reads the PDF `doc` (the file `src`) with the font profile `fnt`: the `Reading` from which the score is written. All its
+    pages are read; `p0`, `p1`: those asked for, the only ones warned about."""
     from . import fonts  # (here: the font modules import this one)
     from .fonts import shapes
-    doc = pymupdf.open(src)
-    p0, p1 = first_page or 1, last_page or len(doc)
     logs = common.Log()
     allsys = []
     header = None
@@ -409,18 +416,29 @@ def convert(src, dst, first_page=None, last_page=None, *, fnt):
     fix_ties(parts)
     resolve_open_arcs(parts)
     link_hyphens(parts)
+    return Reading(layouts, pages, allsys, parts, names, abbrevs, braces, groups, header or [], first_music, logs)
+
+
+def convert(src, dst, first_page=None, last_page=None, *, fnt):
+    """Convert PDF `src` to MusicXML `dst` with the font profile `fnt`. Returns the list of warnings.
+    The whole score is always read (time signature, part names and ties come from earlier pages);
+    only the measures of the requested pages are written."""
+    doc = pymupdf.open(src)
+    p0, p1 = first_page or 1, last_page or len(doc)
+    r = read_score(doc, src, fnt, p0, p1)
+    pages, allsys, parts, names, first_music, logs = r.pages, r.systems, r.parts, r.names, r.first_music, r.warnings
     if (p0, p1) != (1, len(doc)):
         for ms in parts:
             ms[:] = [m for m in ms if p0 <= m.page <= p1]
             if ms and not ms[0].time:
                 ms[0].time = ms[0].meter
-    info = read_header(header or [], doc[0].rect.width)
+    info = read_header(r.header, doc[0].rect.width)
     if not info.get('title') and first_music > 1:
         title = title_page(doc, first_music - 1)
         if title:
             info['title'] = title
     unnamed = len(names) == 1 and not any(sd.label for sy in allsys for sd in sy)
-    score = make_score(parts, info.get('title', ''), logs.append, names, abbrevs, braces, groups)
+    score = make_score(parts, info.get('title', ''), logs.append, names, r.abbrevs, r.braces, r.groups)
     if unnamed:
         # (a single part without a label, an instrumental part: no name, not "Part 1"; warnings still name it so)
         score.parts[0].name = score.parts[0].abbrev = None

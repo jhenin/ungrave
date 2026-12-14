@@ -17,8 +17,10 @@ try:  # written by setuptools-scm from the git tag when the package is built or 
 except ImportError:  # a source tree never installed
     __version__ = "0+unknown"
 
-BACKENDS = {"encore": encore, "musescore": musescore, "finale": finale, "sibelius": sibelius,
-            "capella": capella, "lilypond": lilypond, "generic": generic}
+# (in the order they are tried: Encore after those named by the PDF's metadata, for it looks at what the fonts draw, and "=" and "w"
+# of a text font may pass for its staff lines and noteheads)
+BACKENDS = {"musescore": musescore, "finale": finale, "sibelius": sibelius, "capella": capella, "lilypond": lilypond,
+            "encore": encore, "generic": generic}
 
 
 # the backend built on each font family (`fonts.identify`): for a PDF no backend claims, e.g. one whose

@@ -26,6 +26,7 @@
 # neomensural notes (a modern edition's square breve, its longa with the stem drawn on the head: a final note);
 # other ancient glyphs (mensural, petrucci...) are the editor's display of the original, not read
 "noteheads.sM1neomensural" = "U+E0A0"  # noteheadDoubleWhole
+"noteheads.srM1neomensural" = "U+E0A0"  # noteheadDoubleWhole (its other form)
 "noteheads.urM2neomensural" = "U+E95D"  # mensuralWhiteLonga
 "noteheads.drM2neomensural" = "U+E95D"  # mensuralWhiteLonga
 "noteheads.ulM2neomensural" = "U+E95D"  # mensuralWhiteLonga

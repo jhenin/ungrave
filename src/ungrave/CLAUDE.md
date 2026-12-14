@@ -43,6 +43,7 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
 - **LilyPond**: Emmentaler, characters renumbered but named in /Differences (`make_decode`); `<name>` = unknown. Time digits have
   their origin at the baseline. Ancient glyphs (mensural, petrucci) are the editor's display: dropped, but a modern edition's neomensural
   breves and longas are notes. Hyphens are left out between close syllables: nearer than `LYRIC_WORD_SPACE` (0.16 em) is one word.
+  A tempo mark's notes are those of the staff in another size, next to a text "=" (`extract.drawn_tempo_notes`).
   A clef's 8 is a small italic text digit. Figures are smaller time digits of the music font.
 - **Encore**: staves, stems, barlines and bracket are glyphs, read as lines from their ink (`LINE_GLYPHS`, `extract.glyph_lines`).
   Different heads for up and down stems; a flag's origin is its head's. Each arc is stroked four times (`stroked_arcs`).
@@ -75,7 +76,10 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
 - Time: numerator and denominator equally far from the centre; additive numerators. A symbol drawn over digits is one signature: the
   symbol shown, the digits' length. A symbol whose measures last twice its length in every part means that length (cut C for 4/2).
   No time signature at all: each measure lasts as long as its fullest voice (`senza`).
-- Incipits (a short staff left of the first system) and ranges (heads before the opening time signature or clef) are set aside.
+- Incipits (a short staff left of the first system) and ranges (one or two heads without stems before the
+  opening time signature or clef) are set aside; other notes before a system's first signature are music (`drop_ambitus`).
+- Early music's "3" alone, signatures in mid-measure: no meaning is made up for them (no tripla, no split measure). A warning; the
+  measures last what they hold.
 
 ## Notes
 
@@ -108,6 +112,11 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
   fills the measure with what is printed (a silence put in would hide a note not read); notes sound together only with heads
   touching; several parts equally too long: the meter is wrong, not the voices.
 - In time, the fullest voice leads; the others are placed on it by x (`score.other_voice_onset`), with hidden rests.
+- A measure that doesn't have its meter's length in any part: the length most parts agree on is the measure's
+  (`common.agreed_length`), in every part, those resting too (`score.lengths_by_content`). Several in a row of one length: a
+  change of meter, written, and the printed one again after it; one alone: no signature, readers take its length from its notes.
+  One warning for all of them (`score.report_lengths`: "all parts m54-66"); a part with another one is the suspect, and is warned
+  about against that length. A staff printed blank: one warning for its run of measures.
 - `check_onsets` warns when events at one x on two staves start at different times: misreadings that keep the total.
 - An upbeat is measure 0, implicit; two short measures making one of their meter are `N` and an implicit `NX`.
 - A staff blank in a system's last measure while others play keeps that measure (an invisible rest).
@@ -132,7 +141,7 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
   expressions ("unis.") unless the score has longer rows in that font.
 - A syllable goes on in another font when touching; an elision sign joins two. One printed inside a wider one is dropped (warning).
 - Composed letters (`extract.join_accents`): an accent drawn over its letter, a sideways parenthesis tying two. Fonts drawing Cyrillic
-  under other codes: `fonts/data/text_fonts.toml`.
+  under other codes: `fonts/data/text_fonts.toml`. A word printed twice at one place is one.
 - A dynamic's staff: the upper one if its kind of staff takes them below and the lower one's doesn't take them above, and the
   reverse; else the nearest, with `dyn_above_bias`. cresc./dim. and dashed lines alike; other texts go to the staff below them.
   ("Between a piano's staves: the upper" was tried and dropped: the references disagree.)
@@ -161,6 +170,8 @@ channel (`Log.assessment`), never warnings. Blind spot: a voice entering late wi
 - Accidentals, beams, percussion stems are the printed ones. Pitched stems are left to the reader.
 - Tempo marks are written once, in the top part (readers show them again otherwise), keeping the copy with a text; the text is a
   direction of its own with `system="only-top"` (in one with the metronome, MuseScore carries it to the next mark).
+- MuseScore 4 prints a courtesy signature at a system's end even for a hidden one (none are written), and loses a metric
+  modulation whose second note is dotted.
 - Jumps: the sign or words with their `<sound>` (`dalsegno="segno"`...), in the top part, as MuseScore exports them. MuseScore 4 reads
   them as jumps only with its import preference "Infer text type" (`import/musicXml/importInferTextType`); 2 and 3 always.
 - Dynamics and hairpins carry a `placement`. No `spread` on a wedge: MuseScore draws a flat line. `<credit-type>` for its header fields.
@@ -178,6 +189,6 @@ channel (`Log.assessment`), never warnings. Blind spot: a voice entering late wi
 ## The proof (`proof.py`)
 
 Each source page with its warnings marked, beside verovio's rendering. Warnings are located by their text: the prefixes `pN sM [NAME
-mK]:` and `xN` are an interface, keep them. Rendered pages are paired with source pages by their first measure. Verovio ignores hidden
+mK]:` (NAME may be `all parts` or `most parts`, `mK` a run `mK-L`) and `xN` are an interface, keep them. Rendered pages are paired with source pages by their first measure. Verovio ignores hidden
 staves, so a score that hides some is rendered twice and each page takes the nearer one. The fixes for verovio's SVG in MuPDF are in
 its docstring. Its time is mostly verovio's own.

@@ -5,6 +5,7 @@
 - `SystemRead`, `StaffRead`: what the reading of a system found on each staff (`vector.parse_page`).
 - `Note`, `Rest`: the events of a staff; a chord is a list of `Note`s.
 - `Measure`: a measure of a part (`common.build`), from which the score is written.
+- `Reading`: all of these, of a whole score.
 
 Objects are compared by identity: two texts drawn alike are two texts."""
 from __future__ import annotations
@@ -295,6 +296,7 @@ class Measure:
     events: list = field(default_factory=list)  # [('c', x, chord) | ('r', x, Rest)] by x
     meter: tuple | None = None  # (num, den[, symbol[, printed numerator]]) in force; None: not known
     time: tuple | None = None  # a time signature to write
+    printed: tuple | None = None  # the meter printed, where `meter` is the length of its content (`score.lengths_by_content`)
     key: int = 0  # fifths
     clef: str | None = None  # in force at its start
     xa: float = 0  # x of its start and end
@@ -319,6 +321,23 @@ class Measure:
     page: int = 0
     where: str = ''  # "pN sM", for the warnings
     box: tuple | None = None  # where it is printed (x0, y0, x1, y1); None for a hidden staff's
+
+
+@dataclass(eq=False, slots=True)
+class Reading:
+    """All that was read in a score, before it is put in time (`vector.read_score`). `scripts/readings.py` saves those of the
+    test scores."""
+    layouts: dict  # {page number: PageLayout or None}, with the page's `PageGraphic` (`P`)
+    pages: dict  # {page number: ([SystemRead], info, warnings)}
+    systems: list  # [SystemRead], of all pages
+    parts: list  # [[Measure]], one list per staff
+    names: list  # of the staves' parts
+    abbrevs: list
+    braces: list
+    groups: list
+    header: list
+    first_music: int  # the first page with music
+    warnings: list
 
 
 @dataclass(eq=False, slots=True)

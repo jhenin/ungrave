@@ -197,7 +197,7 @@ class TestMagnum(Base, unittest.TestCase):
     regression snapshot, not ground truth)."""
     PDF, REF = MAGNUM, MAGNUM.with_suffix(".mxl")
     TOTAL, TITLE, BACKEND = 296, "O magnum mysterium", "lilypond"
-    MAX_ASSESSMENT = 4  # the final breves, overfull as printed (4 staves)
+    MAX_ASSESSMENT = 1  # the final breves, overfull as printed
     # the final breve fills two 2/2 measures: printed so in the source (overfull last measure)
     KNOWN_WARNINGS = (r"m74: duration 8 != 4",)
 
@@ -396,8 +396,7 @@ class TestUnreadable(unittest.TestCase):
         times = [t for p in s.parts for t in p.recurse().getElementsByClass('TimeSignature')]
         self.assertEqual({(t.ratioString, t.symbol) for t in times}, {('4/2', 'cut')})
         durations = [w for w in warnings if 'duration' in w]
-        self.assertEqual(len(durations), 5)
-        self.assertTrue(all(' m24: duration 4 != 8' in w for w in durations), durations)
+        self.assertEqual(durations, ["p2 s3 all parts m24: duration 4 != 8"])
         self.assertFalse(s.recurse().getElementsByClass('Fermata'))  # (a breve is not a fermata)
 
     def test_unmetered_empty_measure(self):

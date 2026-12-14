@@ -34,6 +34,10 @@ class LinkGraph:
         self.links = []
         self.by_end = collections.defaultdict(list)  # key of an object -> its links, from either end
 
+    def __reduce__(self):
+        # (saved and loaded, or copied: the objects are others, found by an index of their own)
+        return rebuilt, (self.links,)
+
     def add(self, kind, a, b, distance=None, rule=''):
         link = Link(kind, a, b, distance, rule)
         self.links.append(link)
@@ -59,6 +63,14 @@ class LinkGraph:
 
     def kind(self, kind):
         return [k for k in self.links if k.kind == kind]
+
+
+def rebuilt(links):
+    """A `LinkGraph` of these links."""
+    graph = LinkGraph()
+    for k in links:
+        graph.add(k.kind, k.a, k.b, k.distance, k.rule)
+    return graph
 
 
 def check(system, fnt):

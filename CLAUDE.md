@@ -72,6 +72,10 @@ by identity, copied with `replace`):
    [X0 X1]`: what was read there and the links. `scripts/assess.py in.pdf`: what each system's self-assessment and links object
    to. The per-measure duration check is the main self-test: almost every rhythm bug shows as `mN: duration X != Y`.
 
+`scripts/readings.py`: the test scores as read (`model.Reading`, from `vector.read_score`), saved in `tests/readings/` and read again
+by themselves when the code or the PDF changes: for any question or count over all of them (`for name, r in readings.load():`).
+`offsets.py` and `assess.py` without a PDF use them.
+
 Other scripts: `compare.py out.musicxml ref.mxl` (note by note; not dynamics, texts or articulations), `offsets.py` (distances
 of links and of their rivals), `timings.py` (seconds per stage), `profile_dump.py` (the profile a PDF is read with; diff two
 after refactoring profiles), `render.py` (a MusicXML file to PNG), `screenshots.py`, and the font scripts.
@@ -112,7 +116,7 @@ Reference scores in `tests/` (KNOWN = differences of the reference, explained in
 
 - Not read: ottava lines, chord symbols, ligature brackets, figures above the staff, slurs from one
   staff to another (warning), a rest printed once for two voices, tuplets whose number is printed only on the first group,
-  accents drawn as shapes over a text.
+  accents drawn as shapes over a text, a lone "3" as time signature or a signature in mid-measure (warnings).
 - A book of parts (each from measure 1) is read as one part. The instruments of a drum set's lines aren't named.
 - MuseScore's SMuFL brace glyphs join systems but make no braced part. Header texts other than title, subtitle, composer,
   lyricist and arranger aren't written. `<sound tempo>` values that aren't printed can't be recovered.

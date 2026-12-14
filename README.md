@@ -102,7 +102,13 @@ to the places worth checking in the result.
 
 - `mN: duration X != Y`: the notes in measure N don't add up to the time signature. This usually
   means a misread rhythm or an unknown symbol. It can also be in the source itself: Encore allows
-  overfull measures, and some scores end with a shortened last measure.
+  overfull measures, and some scores end with a shortened last measure. `all parts mN-M: ...` or `most parts`: the
+  parts agree with each other, so the notes are probably right, and the time signature or a barline is what to check
+  (a change to triple time that isn't printed, for example). Where several measures in a
+  row have the same length, the change of time signature is written.
+- `time signature ... not read` or `in the middle of a measure`: a lone "3" of early music, or a signature printed after
+  notes of its measure. The notes are right, the sign is to be added by hand.
+- `mN-M: nothing printed on this staff`: a staff left blank while the others play.
 - `A/B mN: notes at xX start at T1 and T2`: notes printed one above the other in two staves don't start
   at the same time in the result. A rhythm was misread in one of them, even though both measures add up.
 - `unmatched arc`: a curve that could not be matched to notes as a tie or slur.

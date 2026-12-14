@@ -1,7 +1,7 @@
-"""How far apart linked elements are: offsets of each link `vector.parse_page` made, against the nearest rival.
+"""How far apart linked elements are: offsets of each link the reader made, against the nearest rival.
 
 Usage: python scripts/offsets.py [PDF ...] [--csv rows.csv] [--kind KIND ...]
-       (default: every PDF in tests/ and tests/private/ read by a vector backend; Encore has its own reader)
+       (default: every PDF in tests/ and tests/private/, as `readings.py` saved them)
 
 For each link kind, the offset (in staff spaces of the staff) of the links the reader *accepted*, and of the
 nearest *rival* (the same measure taken to the next-best candidate, which the reader did not choose). Printed per
@@ -10,7 +10,7 @@ the accepted range (1st-99th percentile) and how many rivals fall inside it. A t
 the accepted range; rivals inside it can't be told apart by that distance alone (the reader then relies on other
 cues: side, direction, height...).
 
-Read-only: it parses pages as the conversion does. The links are those the rules noted (`SystemRead.links`); the rivals are
+Read-only. The links are those the rules noted (`SystemRead.links`); the rivals are
 looked for here. Kinds:
   stem_edge    head <-> its stem: distance of the stem's x from the nearer side of the head (rival: the nearest
                other vertical line covering the head's height)
@@ -37,11 +37,10 @@ import pathlib
 import sys
 
 import pymupdf
+import readings
 
 from ungrave import detect, profile_for, vector
 from ungrave.model import Note
-
-ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # the reader's current rules, as written in staff.py, for reference beside the histograms
 RULES = {
@@ -67,21 +66,37 @@ RANGE = {  # histogram range (sp) per kind
 }
 
 
-def pdfs_default():
-    out = []
-    for d in (ROOT / 'tests', ROOT / 'tests' / 'private'):
-        out += sorted(p for p in d.glob('*.pdf') if not p.name.endswith('.proof.pdf'))
-    return out
-
-
 def geom(r):
     return (round(r.x0, 1), round(r.y0, 1), round(r.x1, 1), round(r.y1, 1))
 
 
-def measure_page(page, pno, fnt):
+def test_scores():
+    """(name, backend, {page: (PageGraphic, systems, font profile)}) of the test scores, but the generated ones."""
+    pdfs = readings.regress.pdfs()
+    for name, r in readings.load():
+        if not name.startswith('generated-'):
+            yield name, detect(str(pdfs[name])), {pn: (r.layouts[pn].P, sy, r.layouts[pn].fnt)
+                                                  for pn, (sy, _, _) in r.pages.items() if sy}
+
+
+def scores(pdfs):
+    """The same of PDFs read now."""
+    for pdf in pdfs:
+        try:
+            backend = detect(str(pdf))
+            fnt = profile_for(str(pdf), backend)
+        except Exception as e:
+            print(f"{pdf.name}: skipped ({e})", file=sys.stderr)
+            continue
+        if fnt is None:
+            print(f"{pdf.name}: skipped (backend {backend}: no vector profile)", file=sys.stderr)
+            continue
+        layouts = {pn: vector.lay_out_staves(vector.read_page(page, fnt), fnt) for pn, page in enumerate(pymupdf.open(pdf), 1)}
+        yield pdf.name, backend, {pn: (layouts[pn].P, sy, fnt) for pn, (sy, _, _) in vector.read_pages(layouts).items() if sy}
+
+
+def measure_page(P, systems, fnt):
     """Rows (kind, accepted: bool, value in sp) of one page."""
-    P = vector.read_page(page, fnt)
-    systems, _ = vector.parse_page(page, pno, lambda m: None, fnt=fnt)
     vl, beams = P.vlines, P.beams
     rows = []
 
@@ -221,34 +236,18 @@ def main():
     ap.add_argument('--csv', help='write every row (pdf, backend, page, kind, accepted, value) to this file')
     ap.add_argument('--kind', action='append', help='only these kinds')
     a = ap.parse_args()
-    pdfs = [pathlib.Path(p) for p in a.pdfs] or pdfs_default()
     data = collections.defaultdict(lambda: ([], []))  # (backend, kind) -> (accepted, rivals)
     allrows = []
-    for pdf in pdfs:
-        try:
-            backend = detect(str(pdf))
-            fnt = profile_for(str(pdf), backend)
-        except Exception as e:
-            print(f"{pdf.name}: skipped ({e})", file=sys.stderr)
-            continue
-        if fnt is None:
-            print(f"{pdf.name}: skipped (backend {backend}: no vector profile)", file=sys.stderr)
-            continue
-        doc = pymupdf.open(pdf)
+    for name, backend, pages in scores([pathlib.Path(p) for p in a.pdfs]) if a.pdfs else test_scores():
         n = 0
-        for pno, page in enumerate(doc, 1):
-            try:
-                rows = measure_page(page, pno, fnt)
-            except Exception as e:
-                print(f"{pdf.name} p{pno}: {e}", file=sys.stderr)
-                continue
-            for kind, ok, v in rows:
+        for pno, (P, systems, fnt) in pages.items():
+            for kind, ok, v in measure_page(P, systems, fnt):
                 if a.kind and kind not in a.kind:
                     continue
                 data[(backend, kind)][0 if ok else 1].append(v)
-                allrows.append((pdf.name, backend, pno, kind, int(ok), round(v, 4)))
+                allrows.append((name, backend, pno, kind, int(ok), round(v, 4)))
                 n += 1
-        print(f"{pdf.name}: {backend}, {n} rows", file=sys.stderr)
+        print(f"{name}: {backend}, {n} rows", file=sys.stderr)
     if a.csv:
         with open(a.csv, 'w', newline='', encoding='utf-8') as f:
             w = csv.writer(f)

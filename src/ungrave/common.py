@@ -401,6 +401,14 @@ def fill_unmetered(parts):
             m.senza = True
 
 
+def agreed_length(lengths, mlen):
+    """The length of a measure of the meter `mlen` where the parts with notes, lasting `lengths`, show together that it is
+    another one (a triple time without a signature, two units between barlines, a short last measure...): that of more than
+    half of them, at least two, when none lasts `mlen`. None: no such agreement."""
+    best, n = collections.Counter(lengths).most_common(1)[0] if lengths else (None, 0)
+    return best if n > 1 and 2 * n > len(lengths) and mlen not in lengths else None
+
+
 def check_onsets(parts, names, log, tol=1.0):
     """Events printed at the same x on the staves of a system start at the same time (the composite rhythm
     of the system): warns where two staves disagree, naming the place. Uses voice 1 of the measures it

@@ -18,6 +18,7 @@ dist/
 tests/private/
 tests/generated/out/
 tests/regress/
+tests/readings/
 /out.mxl
 # written by setuptools-scm from the git tag
 src/ungrave/_version.py

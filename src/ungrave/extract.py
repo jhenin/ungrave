@@ -401,6 +401,8 @@ def read_page(page, fnt):
     texts = [s for s in spans if s.font not in musfonts and s.text.strip()
              and not s.symbols
              and (not fnt.text_filter or fnt.text_filter(s))]
+    # (a word printed twice at one place, to look bold, is one)
+    texts = list({(s.text, s.font, round(s.x0, 1), round(s.y, 1)): s for s in reversed(texts)}.values())[::-1]
     mus = metronome_notes(mus, texts, fnt)
     texts = join_accents(texts)
     # glyphs drawing straight lines (Encore: staff lines, stems, barlines): their ink, as lines
@@ -423,6 +425,7 @@ def read_page(page, fnt):
         texts = [t for t in texts if t.text.strip(' -') or not all(
             any(g.bbox[0] - 1 < x and xe < g.bbox[2] + 1 and abs(t.y - g.y) < 0.25 * g.size for g in breves)
             for c, x, xe in t.chars if c.strip())]
+    mus, vl = drawn_tempo_notes(mus, texts, vl, fnt)
     # a horizontal bracket half drawn alone, with its hook (a short vertical line) touching one of its ends
     for a, b, r in flat:
         if any(abs(t[0].x - e.x) < 0.5 and min(abs(t[0].y - e.y), abs(t[1].y - e.y)) < 0.5
@@ -447,6 +450,48 @@ def read_page(page, fnt):
     P.hlines, P.vlines = [HLine(*l) for l in hl], [VLine(*l) for l in vl]
     P.beams, P.arcs = beams, arcs
     return P
+
+
+TEMPO_VALUES = ('quarter', 'eighth', '16th')  # of a black head with a stem, by its flags
+
+
+def drawn_tempo_notes(mus, texts, vl, fnt):
+    """The notes of a tempo mark drawn as those of the staff: a notehead, its stem a line (LilyPond: "q = 60"). What tells them is
+    the text with the '=' beside them, on their line. Each becomes a text, as `metronome_notes` makes of a symbol.
+    Returns the other symbols, the other lines. In sizes of the text: the head is 0 to 0.31 above the text's baseline, right
+    before it (0 to 0.05; a flag or a dot between them) or right after its '='."""
+    equals = [t for t in texts if re.match(r'\s*=', t.text)]
+    chars = {v: c for c, v in reversed(fnt.MET_NOTES.items())}
+    if not equals or not chars:
+        return mus, vl
+    sizes = collections.Counter(round(g.size, 1) for g in mus if g.c in fnt.NOTEHEADS)
+    staff_size = sizes.most_common(1)[0][0] if sizes else 0
+    gone, lines = set(), set()
+    for h in [g for g in mus if g.c in fnt.NOTEHEADS and abs(g.size - staff_size) > 0.1]:
+        w = h.bbox[2] - h.bbox[0]
+        stem = next((v for v in vl if abs(v[0] - h.bbox[2]) < 0.15 * w and v[1] < h.y - 1.5 * w and abs(v[2] - h.y) < 0.4 * w), None)
+        # (its own flag and dots: of its size, at the stem, right after the head)
+        own = [g for g in mus if g is not h and abs(g.size - h.size) < 0.1 and (
+            stem and g.c in fnt.FLAGS and abs(g.x - stem[0]) < 0.2 * w and g.y < h.y
+            or g.c == fnt.DOT and 0 < g.x - h.bbox[2] < w and abs(g.y - h.y) < 0.5 * w)]
+        end = max([h.bbox[2]] + [g.bbox[2] for g in own])
+        mark = next((t for t in equals if -0.5 * t.size < h.y - t.y < 0.2 * t.size and (
+            -0.2 * t.size < t.x0 - end < 0.5 * t.size
+            or not t.text.strip(' =') and -0.2 * t.size < h.x - t.x1 < 0.5 * t.size)), None)
+        kind = fnt.NOTEHEADS[h.c]
+        if mark is None or (kind in ('half', 'black')) != (stem is not None):
+            continue
+        flags = sum(fnt.FLAGS[g.c] for g in own if g.c in fnt.FLAGS)
+        value = kind if kind != 'black' else TEMPO_VALUES[flags] if flags < len(TEMPO_VALUES) else None
+        if value not in chars:
+            continue
+        text = chars[value] + fnt.MET_DOT * sum(g.c == fnt.DOT for g in own)
+        texts.append(Text(font=h.font, size=round(h.size, 1), text=text, x0=h.bbox[0], x1=end, y=mark.y, flags=0,
+                          chars=[(c, h.x, end) for c in text], music=True))
+        gone |= {id(h)} | {id(g) for g in own}
+        if stem:
+            lines.add(stem)
+    return [g for g in mus if id(g) not in gone], [v for v in vl if v not in lines]
 
 
 def drawn_breves(hl, vl, mus, fnt):

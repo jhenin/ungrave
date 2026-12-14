@@ -2,9 +2,10 @@
 spelling of the notes, the voices placed on one timeline, slurs, hairpins and texts with their two ends. No PDF, no
 MusicXML."""
 import collections
+from dataclasses import dataclass
 from fractions import Fraction as F
 
-from .common import boxed_numbers, check_onsets, numbered, key_alterations, note_name, untie_pitch_changes, voice_of
+from .common import agreed_length, boxed_numbers, check_onsets, numbered, key_alterations, note_name, untie_pitch_changes, voice_of
 from .jumps import resolve
 from .model import Event, Mark, Rest, Score, ScoreMeasure, ScorePart, Span, replace
 
@@ -53,6 +54,39 @@ def short_measures(parts):
                 short[i + 1], short[i + 2] = la, lb
                 split.add(i + 2)
     return pickup, short, split
+
+
+def lengths_by_content(parts, pickup, short):
+    """A measure whose parts agree on another length than its meter's (`common.agreed_length`) lasts what it holds, in every
+    part, those resting in it too. (Not an upbeat or a measure split in two.) Several in a row of one length are a change of
+    meter that isn't printed: it is written, and the printed one after them. One alone is left to the reader as it is."""
+    columns = [[ms[i] for ms in parts if i < len(ms)] for i in range(max(map(len, parts), default=0))]
+    runs = []  # [first index, last, meter]
+    for i, here in enumerate(columns):
+        if i + 1 in short or pickup and i == 0 or any(m.senza for m in here) or len({measure_length(m) for m in here}) > 1:
+            continue
+        mlen = measure_length(here[0])
+        length = agreed_length([max(voice_lengths(m).values()) for m in here if any(e[0] == 'c' for e in m.events)], mlen)
+        if length is None:
+            continue
+        beat = here[0].meter[1]
+        while (length * beat / 4).denominator > 1:
+            beat *= 2
+        meter = (int(length * beat / 4), beat)
+        for m in here:
+            m.printed, m.meter = m.meter, meter
+        if runs and runs[-1][1:] == [i - 1, meter] and not any(m.time for m in here):
+            runs[-1][1] = i
+        else:
+            runs.append([i, i, meter])
+    # (not where a signature is printed: the source's own is kept)
+    runs = [r for r in runs if r[1] > r[0] and not any(m.time for m in columns[r[0]])]
+    for a, _, meter in runs:
+        for m in columns[a]:
+            m.time = meter
+    for _, b, _ in runs:
+        for m in columns[b + 1] if b + 1 < len(columns) else ():
+            m.time = m.time or m.printed or m.meter
 
 
 def tempo_on_top(parts):
@@ -325,6 +359,7 @@ class StaffWriter:
         self.key = self.clef = None  # in force
         self.hidden = False
         self.tied = {}
+        self.lengths = []  # [Lengths], a measure each
         self.tremolo = None  # the two-note tremolo started
         self.voltas = []  # [(ScoreMeasure, index, (bracket key, numbers, closed, printed))]
 
@@ -447,15 +482,17 @@ class StaffWriter:
         self.lines.add(m, out, at)
 
     def check_lengths(self, mn, m, by_voice, totals, mlen, main):
-        """A voice may stop early or start late (Finale layers, Sibelius voices): an error when no voice fills the
-        measure, or when one is overfull."""
+        """A voice may stop early or start late (Finale layers, Sibelius voices): wrong when no voice fills the measure, or
+        when one is overfull. Noted for `report_lengths`, which hears all the parts."""
         full = any(t == mlen for t in totals.values())
+        wrong = []
         for v, t in totals.items():
             if t > mlen or (t != mlen and not full and v == main and not (self.pickup and mn == 1)
                             and self.short.get(mn) != t):
-                vev = [(k, round(x)) for k, x, _ in by_voice[v]]
-                self.log(f"{m.where} {self.name} m{mn}: duration {t} != {mlen}"
-                         f"{f' (voice {v})' if len(totals) > 1 else ''}  events={vev}")
+                wrong.append((t, f"{f' (voice {v})' if len(totals) > 1 else ''}  "
+                                 f"events={[(k, round(x)) for k, x, _ in by_voice[v]]}"))
+        self.lengths.append(Lengths(m.where, mlen, F(m.printed[0] * 4, m.printed[1]) if m.printed else mlen, wrong, any(k == 'c' for k, _, _ in m.events),
+                                    not m.filler and all(k == 'r' and o.invisible for k, _, o in m.events)))
 
     def endings(self):
         """Endings: consecutive measures under one bracket (a bracket without a number continues the one before it, across
@@ -474,6 +511,53 @@ class StaffWriter:
             ms[-1][0].endings.append((nums, 'stop' if closed else 'discontinue', printed))
 
 
+@dataclass(eq=False, slots=True)
+class Lengths:
+    """How long a staff's measure is."""
+    where: str
+    mlen: F  # by its meter, or its content
+    printed: F  # by its meter
+    wrong: list  # [(length, text)] of the voices it doesn't fit
+    notes: bool  # whether it has any
+    blank: bool  # nothing printed on it
+
+
+def report_lengths(staves, names, log):
+    """The warnings about measures whose notes don't add up. `staves`: [[Lengths]], one list per staff. A length all the
+    parts agree on (`lengths_by_content`) is one warning: the meter or a barline is in question, not the notes; a part that
+    doesn't agree is another; a staff printed blank while others play is one for all its measures."""
+    runs = []  # [first measure, last, staff's index or None, where, name, text]
+
+    def note(mn, staff, where, name, text):
+        last = next((r for r in reversed(runs) if r[2] == staff), None)
+        if last and last[1] == mn - 1 and last[4:] == [name, text]:
+            last[1] = mn
+        else:
+            runs.append([mn, mn, staff, where, name, text])
+    alone = []  # (staff's index, warning)
+    for mn in range(1, max(map(len, staves), default=0) + 1):
+        here = [(i, ms[mn - 1]) for i, ms in enumerate(staves) if mn <= len(ms)]
+        playing = [m for _, m in here if m.notes]
+        mlen, printed = here[0][1].mlen, here[0][1].printed
+        if mlen != printed:
+            note(mn, None, playing[0].where, 'most parts' if any(m.wrong for m in playing) else 'all parts',
+                 f"duration {mlen} != {printed}")
+        elif not playing and len(here) > 1 and all(m.wrong for _, m in here):
+            note(mn, None, here[0][1].where, 'all parts', f"duration 0 != {mlen}")  # (nothing read)
+            continue
+        for i, m in here:
+            if m.blank and playing:
+                # (a system's last measure alone, left blank, has been given a hidden rest: no warning)
+                if m.wrong or any(r[2] == i and r[1] == mn - 1 for r in runs):
+                    note(mn, i, m.where, names[i], 'nothing printed on this staff')
+                continue
+            alone += [(i, f"{m.where} {names[i]} m{mn}: duration {t} != {m.mlen}{text}") for t, text in m.wrong]
+    for a, b, _, where, name, text in runs:
+        log(f"{where} {name} m{a}{f'-{b}' if b > a else ''}: {text}")
+    for _, text in sorted(alone, key=lambda w: w[0]):
+        log(text)
+
+
 def make_score(parts, title, log, names, abbrevs, braces=(), groups=()):
     """The `Score` of `parts` ([[Measure]], one list per staff, see `common.build`). `braces`: lists of indices that are the
     staves of one part (a keyboard's); `groups`: [Group] of staves, single ones included (a bracket around one
@@ -482,10 +566,13 @@ def make_score(parts, title, log, names, abbrevs, braces=(), groups=()):
     boxed_numbers(parts)
     check_onsets(parts, names, log)
     pickup, short, split = short_measures(parts)
+    lengths_by_content(parts, pickup, short)
     tempo_on_top(parts)
     marks = resolve(parts)
     breaks = source_breaks(parts)
-    staves = [StaffWriter(parts, pi, names[pi], pickup, short, split, breaks, log).measures() for pi in range(len(parts))]
+    writers = [StaffWriter(parts, pi, names[pi], pickup, short, split, breaks, log) for pi in range(len(parts))]
+    staves = [w.measures() for w in writers]
+    report_lengths([w.lengths for w in writers], names, log)
     if staves:
         add_jumps(marks, parts, staves[0])
     out, part_of = [], {}  # index of a staff -> that of its part

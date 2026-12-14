@@ -258,12 +258,32 @@ def time_signatures(st, gs, sp, fnt):
     return times
 
 
-def drop_ambitus(st, heads, accs, bars, keyset, times):
+def lone_time_digits(sd, fnt):
+    """[(x, digit)] of the time digits standing alone on a staff's middle line: a "3" for triple time, without a denominator
+    (early music). Not read as a signature: how long its measures are is seen on their notes."""
+    st = sd.staff
+    return [(g.x, fnt.TIME_DIGITS[g.c]) for g in sd.glyphs
+            if g.c in fnt.TIME_DIGITS and near(g.y - fnt.TIME_DIGIT_DY * st.sp, st.center, 0.3 * st.sp) and st.x0 < g.x < st.x1
+            and not any(abs(g.x - t[0]) < 3 * st.sp for t in sd.times)]
+
+
+def times_in_mid_measure(sd):
+    """The x of the time signatures printed after notes or rests of their measure, where MusicXML has no place for one."""
+    events = [c[0].x for c in sd.chords] + [r.x for r in sd.rests]
+    return [t[0] for t in sd.times
+            if any(max([sd.staff.x0] + [b for b in sd.bars if b < t[0] + 2]) < x < t[0] for x in events)]
+
+
+def drop_ambitus(st, gs, heads, accs, bars, keyset, times, stems, fnt):
     """The noteheads and accidentals that are music."""
-    # a range indication (ambitus) after the clef and key, before the opening time signature (MuseScore):
-    # noteheads cannot come before it, they and their accidentals are not music
+    # a range indication (ambitus) after the clef and key, before the opening time signature (MuseScore): one or two
+    # heads without stems, one above the other or touching. Other notes there are music, the signature standing in mid-measure
     t0 = min((t[0] for t in times if not any(st.x0 + 0.5 < b < t[0] for b in bars)), default=None)
-    if t0 is not None and any(h.x < t0 for h in heads):
+    before = [h for h in heads if t0 is not None and h.x < t0]
+    if 0 < len(before) <= 2 and max(h.x for h in before) - min(h.x for h in before) < 1.5 * before[0].w \
+            and not any(g.c in fnt.RESTS and g.x < t0 for g in gs) \
+            and not any(min(abs(v[0] - h.x), abs(v[0] - h.x - h.w)) < 0.2 * h.w and v[1] - st.sp < h.y < v[2] + st.sp
+                        for v in stems for h in before):
         heads = [h for h in heads if h.x >= t0]
         accs = [g for g in accs if g.x >= t0 or id(g) in keyset]
     return heads, accs
@@ -783,7 +803,7 @@ def parse_staff(st, gs, stems, barls, beams, sp, hsize, where, log, fnt, links, 
     heads = read_heads(st, gs, sp, hsize, fnt)
     accs, keychanges, keyset = key_signatures(st, gs, heads, bars, sp, fnt, align_sp, cx1)
     times = time_signatures(st, gs, sp, fnt)
-    heads, accs = drop_ambitus(st, heads, accs, bars, keyset, times)
+    heads, accs = drop_ambitus(st, gs, heads, accs, bars, keyset, times, stems, fnt)
     attach_accidentals(heads, accs, sp, fnt, where, log, keyset, links)
     hstem = head_stems(heads, stems, sp, links)
     chords = make_chords(heads, sp, hstem, links)

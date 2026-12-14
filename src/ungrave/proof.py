@@ -19,6 +19,8 @@ GREY = (0.6, 0.6, 0.6)
 GAP = 24  # pt between the source page and the rendering
 FOOT = 10  # pt per line of the warnings list
 MEASURE = re.compile(r'p(\d+) s(\d+) (.+?) m(\d+): ')
+RUN = re.compile(r'p\d+ s\d+ (.+?) m(\d+)(?:-(\d+))?: ')  # of several measures, or of all the parts together
+ALL_PARTS = ('all parts', 'most parts')
 SYSTEM = re.compile(r'p(\d+) s(\d+): ')
 XPOS = re.compile(r'\barc (\d+)-(\d+)|\bx(\d+)')
 # SMuFL metronome notes (as verovio writes them) -> Unicode musical symbols (MuPDF's Noto Music has them)
@@ -162,8 +164,29 @@ def source_pages(xml, firsts, geo, p0):
     return pages
 
 
+def locate_run(name, a, b, geo):
+    """[(page, box)] of the measures `a` to `b` of a part, or of all of them (`ALL_PARTS`): a box per system."""
+    out = []
+    for mn in range(a, b + 1):
+        here = [p for (part, k), places in geo['measures'].items() if k == mn and (part == name or name in ALL_PARTS)
+                for p in places]
+        for pg in sorted({pg for pg, _ in here}):
+            xa, ya, xb, yb = zip(*(box for p, box in here if p == pg))
+            box = (min(xa), min(ya), max(xb), max(yb))
+            if out and out[-1][0] == pg and out[-1][1][1] < box[3] and box[1] < out[-1][1][3]:  # (the same system)
+                last = out.pop()[1]
+                box = (min(last[0], box[0]), min(last[1], box[1]), max(last[2], box[2]), max(last[3], box[3]))
+            out.append((pg, box))
+    return out
+
+
 def locate(warning, geo):
     """[(page, box)] where `warning` is printed (box: x0, y0, x1, y1 in points), [] if unknown."""
+    m = RUN.match(warning)
+    if m and (m.group(3) or m.group(1) in ALL_PARTS):
+        run = locate_run(m.group(1), int(m.group(2)), int(m.group(3) or m.group(2)), geo)
+        if run:
+            return run
     m = MEASURE.match(warning)
     if m and (m.group(3), int(m.group(4))) in geo['measures']:
         return geo['measures'][(m.group(3), int(m.group(4)))]

@@ -1261,6 +1261,140 @@ class TestVectorRules(unittest.TestCase):
             got.setdefault(id(span), set()).add(el.get('number'))
         self.assertEqual([got[id(s)] for s in (a, b, c, w)], [{'1'}, {'2'}, {'1'}, {'1'}])
 
+    def test_agreed_length(self):
+        # a measure no part gives its meter's length lasts what most of them do, in all of them; that is one warning, and the
+        # part that differs is the suspect
+        from fractions import Fraction as F
+
+        from ungrave.common import agreed_length
+        from ungrave.model import Note, Rest
+        from ungrave.score import make_score
+        self.assertEqual(agreed_length([F(12), F(12), F(4)], F(8)), 12)
+        self.assertIsNone(agreed_length([F(12), F(12), F(8)], F(8)))  # (one has the meter's: the others are wrong)
+        self.assertIsNone(agreed_length([F(12), F(4)], F(8)))
+        self.assertIsNone(agreed_length([F(12)], F(8)))
+        self.assertIsNone(agreed_length([], F(8)))
+
+        def score(*staves):
+            # a staff: what its measures of 4/4 hold, in quarters (None: printed blank; 'R': a whole measure's rest)
+            def event(t):
+                if t == 'R':
+                    return [('r', 10, Rest(F(4), x=10))]
+                n = Note(Glyph('', 10, 0, 1, '', (10, 0, 12, 2)), 'black', 2)
+                n.dur, n.clef = F(t or 1), 'treble'
+                return [('c', 10, [n])] if t else []
+            parts = [[Measure(events=event(t), meter=(4, 4), time=None if k else (4, 4), clef='treble', xa=0, xb=50, where='p1 s1')
+                      for k, t in enumerate(st)] for st in staves]
+            out = []
+            return make_score(parts, '', out.append, ['A', 'B', 'B'][:len(parts)], [None] * len(parts)), out
+
+        def warnings(*staves):
+            return [w.split('  events')[0] for w in score(*staves)[1]]
+        self.assertEqual(warnings([4, 6, 6, 4], [4, 6, 6, 4]), ["p1 s1 all parts m2-3: duration 6 != 4"])
+        self.assertEqual(warnings([6, 6], [6, 6], [6, 5]),
+                         ["p1 s1 all parts m1: duration 6 != 4", "p1 s1 most parts m2: duration 6 != 4",
+                          "p1 s1 B m2: duration 5 != 6"])
+        self.assertEqual(warnings([6], [4], [6]), ["p1 s1 A m1: duration 6 != 4", "p1 s1 B m1: duration 6 != 4"])
+        self.assertEqual(warnings([6], ['R']), ["p1 s1 A m1: duration 6 != 4"])  # (a part alone agrees with nobody)
+        self.assertEqual(warnings([6]), ["p1 s1 A m1: duration 6 != 4"])
+        self.assertEqual(warnings([4, 4, 4], [None, None, 4]), ["p1 s1 B m1-2: nothing printed on this staff"])
+        # several of one length: the change of meter is written, and the one before comes back; one alone: nothing is.
+        # A part resting lasts as long as the others
+        s = score([4, 6, 6, 4], [4, 6, 6, 4], [4, 'R', 'R', 4])[0]
+        self.assertEqual([m.time for m in s.parts[2].staves[0]], [(4, 4), (6, 4), None, (4, 4)])
+        self.assertEqual([m.voices[1][0].dur for m in s.parts[2].staves[0]], [4, 6, 6, 4])
+        s = score([4, 6, 4], [4, 6, 4], [4, 'R', 4])[0]
+        self.assertEqual([m.time for m in s.parts[2].staves[0]], [(4, 4), None, None])
+        self.assertEqual([m.voices[1][0].dur for m in s.parts[2].staves[0]], [4, 6, 4])
+        s = score([4, 6, 6, 7, 4], [4, 6, 6, 7, 4])[0]
+        self.assertEqual([m.time for m in s.parts[0].staves[0]], [(4, 4), (6, 4), None, (4, 4), None])
+
+    def test_notes_before_a_signature(self):
+        # heads before the first time signature of a staff are a voice's range only without stems, one or two together
+        from ungrave.fonts import smufl
+        from ungrave.model import Note, Staff
+        from ungrave.staff import drop_ambitus
+        st = Staff(40, 0, 300, 5)
+
+        def kept(*xs, stems=(), rests=()):
+            heads = [Note(Glyph('\ue0a4', x, 30, 20, '', (x, 25, x + 6, 35)), 'black', 4) for x in (*xs, 200)]
+            for h in heads:
+                h.w = 6
+            gs = [Glyph('\ue4e5', x, 30, 20, '', (x, 25, x + 6, 35)) for x in rests]
+            return [h.x for h in drop_ambitus(st, gs, heads, [], [], set(), [(150, 4, 4)],
+                                              [(x, 30, 48, 0.5) for x in stems], smufl.FONT)[0]]
+        self.assertEqual(kept(40), [200])
+        self.assertEqual(kept(40, 46), [200])
+        self.assertEqual(kept(40, 80), [40, 80, 200])  # two notes one after the other: a signature in mid-measure
+        self.assertEqual(kept(40, stems=[40]), [40, 200])
+        self.assertEqual(kept(40, rests=[70]), [40, 200])
+
+    def test_tempo_notes_of_the_staff(self):
+        # LilyPond draws the note of "q = 60" as those of the staff, of another size, its stem a line: a tempo mark
+        from ungrave.extract import drawn_tempo_notes
+        from ungrave.fonts import smufl
+        from ungrave.model import Text
+
+        def glyph(c, x, y, w, size=18):
+            return Glyph(c, x, y, size, 'Emmentaler', (x, y - 9, x + w, y + 9))
+        staff = [glyph('\ue0a4', x, 57, 6.5, 20) for x in (53, 82, 111)]
+
+        def read(symbols, text, x0, x1, lines=()):
+            texts = [Text(text, x0, x1, 45.6, 11, chars=[])]
+            mus, vl = drawn_tempo_notes(staff + symbols, texts, [*lines, (20, 40, 70, 0.4)], smufl.FONT)
+            return [t.text for t in texts[1:]], len(mus) - len(staff), len(vl) - 1
+        quarter, stem = glyph('\ue0a4', 53.3, 43.2, 5.7), (58.7, 30, 42.3, 0.4)
+        self.assertEqual(read([quarter], ' = 60', 59, 84, [stem]), (['\ueca5'], 0, 0))
+        self.assertEqual(read([quarter, glyph('\ue1e7', 60.5, 43.2, 2)], ' = 40', 62.5, 84, [stem]), (['\ueca5\uecb7'], 0, 0))
+        self.assertEqual(read([quarter, glyph('\ue240', 58.5, 30, 4)], ' = 120', 63, 90, [stem]), (['\ueca7'], 0, 0))
+        breve = glyph('\ue0a0', 44, 43.2, 8)
+        self.assertEqual(read([breve, glyph('\ue0a0', 65, 43.2, 8)], ' = ', 52, 65), (['\ueca0', '\ueca0'], 0, 0))
+        # not: a head without its stem, one far from the text or not on its line, a text without '='
+        self.assertEqual(read([quarter], ' = 60', 59, 84), ([], 1, 0))
+        self.assertEqual(read([quarter], ' = 60', 70, 84, [stem]), ([], 1, 1))
+        self.assertEqual(read([glyph('\ue0a2', 53, 60, 6)], ' = 60', 59, 84), ([], 1, 0))
+        self.assertEqual(read([quarter], 'dolce', 59, 84, [stem]), ([], 1, 1))
+
+    def test_word_printed_twice(self):
+        # a word drawn twice at one place (to look bold) is one; the same word elsewhere is another
+        import pymupdf
+        from ungrave import musescore, vector
+        page = pymupdf.open().new_page()
+        for x in (50, 50, 120):
+            page.insert_text((x, 100), "Freude", fontsize=10)
+        self.assertEqual([t.text.strip() for t in vector.read_page(page, musescore.PROFILE).texts], ["Freude"] * 2)
+
+    def test_signatures_not_written(self):
+        # a digit alone on the middle line (early music's triple time), a signature after notes of its measure: warned about
+        from ungrave.fonts import smufl
+        from ungrave.model import Note, Rest, Staff, StaffRead
+        from ungrave.staff import lone_time_digits, times_in_mid_measure
+        st = Staff(40, 0, 300, 5)
+        sd = StaffRead(staff=st, bars=[100, 200, 300], times=[(10, 4, 4), (105, 3, 4), (250, 2, 2)], rests=[],
+                       chords=[[Note(Glyph('', x, 30, 20, '', (x, 25, x + 6, 35)), 'black', 4)] for x in (40, 130, 220)])
+        self.assertEqual(times_in_mid_measure(sd), [250])
+        three = next(c for c, n in smufl.FONT.TIME_DIGITS.items() if n == 3)
+        y = st.center + smufl.FONT.TIME_DIGIT_DY * st.sp
+        sd.glyphs = [Glyph(three, x, y + dy, 20, '', (x, y - 5, x + 5, y + 5)) for x, dy in ((170, 0), (170, 5), (106, 0))]
+        self.assertEqual(lone_time_digits(sd, smufl.FONT), [(170, 3)])
+
+    def test_locate_a_run(self):
+        # a warning about several measures, or all parts, is marked over all of them, a box per system
+        from ungrave.proof import locate
+        geo = {'systems': {}, 'measures': {('A', 1): [(1, (0, 0, 10, 5))], ('B', 1): [(1, (0, 20, 10, 25))],
+                                           ('A', 2): [(1, (10, 0, 20, 5))], ('B', 2): [(1, (10, 20, 20, 25))],
+                                           ('A', 3): [(2, (0, 0, 10, 5))], ('B', 3): [(2, (0, 20, 10, 25))]}}
+        self.assertEqual(locate("p1 s1 all parts m1-3: duration 6 != 4", geo), [(1, (0, 0, 20, 25)), (2, (0, 0, 10, 25))])
+        self.assertEqual(locate("p1 s1 most parts m2: duration 6 != 4", geo), [(1, (10, 0, 20, 25))])
+        self.assertEqual(locate("p1 s1 B m1-2: nothing printed on this staff", geo), [(1, (0, 20, 20, 25))])
+        self.assertEqual(locate("p1 s1 B m2: duration 5 != 4", geo), [(1, (10, 20, 20, 25))])
+
+    def test_square_breves(self):
+        # both forms of LilyPond's modern square breve are notes; the ancient ones are the editor's display
+        from ungrave.fonts.emmentaler import NAMES
+        self.assertEqual(NAMES['noteheads.srM1neomensural'], NAMES['noteheads.sM1'])
+        self.assertNotIn('noteheads.srM1mensural', NAMES)
+
     @unittest.skipUnless(private_rule("mensurstriche"), "private score not present")
     def test_mensurstriche(self):
         # barlines between the staves only: notes printed across them are tied across them; the duration check
@@ -1269,7 +1403,7 @@ class TestVectorRules(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             warnings = ungrave.convert(str(private_rule("mensurstriche")), f"{d}/r.musicxml")
         self.assertEqual(sorted(w.split(': ', 1)[1] for w in warnings if 'duration' in w),
-                         ["duration 16 != 4  events=[('c', 507)]"] + ["duration 16 != 4  events=[('c', 520)]"] * 7)
+                         ["duration 16 != 4", "duration 16 != 4  events=[('c', 507)]"])
         self.assertFalse([w for w in warnings if 'start at' in w])
 
     def test_drawn_breves_lines(self):
