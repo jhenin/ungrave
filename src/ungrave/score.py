@@ -65,7 +65,7 @@ def tempo_on_top(parts):
         for m in here:
             m.words = [w for w in m.words if not (len(w) > 2 and w[2] == 'tempo')]
         seen = set()
-        for w in sorted(marks):
+        for w in sorted(marks, key=lambda w: (not w[1], w)):  # (one with its text first: "Joyfully" may be over one only)
             if w[3] not in seen and mn < len(parts[0]):
                 seen.add(w[3])
                 parts[0][mn].words.append(w)

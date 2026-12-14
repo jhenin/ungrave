@@ -891,6 +891,18 @@ Seen: a .capx score through the Bullzip PDF printer (title metadata ends in `.ca
   starts up to 0.7 sp from its middle (Petaluma, MuseJazz): limit 0.8 for shaped heads.
 - The least length of a stem is in its own staff's space (`split_verticals`; small piano staves).
 
+## Letters and verses (composed letters, old Cyrillic fonts)
+
+- Letters composed of several characters (`extract.join_accents`): a spacing accent drawn over a letter becomes its combining
+  accent, a small parenthesis turned on its side over two letters their tie (U+0361); the spans touching such a letter are
+  one text with it (they had been syllables of their own: "l", "˜", "ıu").
+- Text fonts older than Unicode draw another alphabet under the codes of other characters: `fonts/data/text_fonts.toml`
+  (CyrillicLasCC, Tambov: the letter for each character, by font name; `fonts/textfonts.py`), applied in `read_spans`. Letters
+  not seen yet are missing: add them from the page.
+- Another verse in a font of its own (another alphabet, a translation in italics): `texts.verse_rows`, right under a row of
+  lyrics, its words under that row's. Italic rows of one or two words only once the score has longer ones in that font
+  (`Conventions.verse_fonts`): else expressions ("unis.", "stagger breath").
+
 ## Speed (`scripts/timings.py`: seconds per stage, `--proof`, `--profile`)
 
 - Reading is two thirds of a conversion, writing a sixth (with music21, writing took half). `common.page_drawings`

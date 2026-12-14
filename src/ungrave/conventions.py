@@ -14,6 +14,7 @@ class Conventions:
     #                                                                  shows it dense enough for lyrics (`texts.lyric_words`)
     lyric_heights: collections.Counter = field(default_factory=collections.Counter)  # {height of a lyric row below its
     #                                                                                staff, in sp: staves}
+    verse_fonts: set = field(default_factory=set)  # fonts of other verses than the lyrics' (`texts.verse_rows`)
     hyphens: tuple = (0, 0)  # lyric hyphens typed as '-', drawn as lines (`texts.count_hyphens`)
     dynamics: dict = field(default_factory=lambda: {'lyric': collections.Counter(), 'plain': collections.Counter()})
     #                                          {kind of staff: {'below' | 'above': dynamics}} (`links.dynamic_votes`)

@@ -3,6 +3,7 @@ where. What a program draws in its own way (staff lines drawn as glyphs, beams a
 pieces) is brought to one form here. No musical meaning beyond the glyph tables."""
 import collections
 import re
+import unicodedata
 
 import pymupdf
 
@@ -108,6 +109,7 @@ def dashed_arcs(arcs):
 def read_spans(page, fnt):
     """The characters of a page: its glyphs, decoded ([Glyph], those of text fonts too), its text spans ([Text]), and the
     lyric hyphens drawn in the music font of a page read by its glyphs' shapes, as lines."""
+    from .fonts import textfonts  # (here: the font modules import this one)
     raw = page.get_text("rawdict")
     placed = fnt.PLACED.get(page.number)
     if placed:
@@ -118,11 +120,12 @@ def read_spans(page, fnt):
             for s in l["spans"]:
                 if not s["chars"]:
                     continue
-                txt = "".join(c["c"] for c in s["chars"])
+                letters = textfonts.letters(s["font"])
+                txt = "".join(letters.get(c["c"], c["c"]) for c in s["chars"])
                 spans.append(Text(font=s["font"], size=round(s["size"], 1), text=txt,
                                   x0=s["bbox"][0], x1=s["bbox"][2], y=s["chars"][0]["origin"][1],
                                   top=s["bbox"][1], flags=s["flags"],
-                                  chars=[(c["c"], c["origin"][0], c["bbox"][2]) for c in s["chars"]]))
+                                  chars=[(letters.get(c["c"], c["c"]), c["origin"][0], c["bbox"][2]) for c in s["chars"]]))
                 if abs(l["dir"][0]) < 0.1 and txt.strip():
                     # (written upwards beside a bracket, "Coro I": its height is its middle's)
                     spans[-1].upwards = True
@@ -153,6 +156,77 @@ def read_spans(page, fnt):
                         bb = (bb[0], c["origin"][1] - fnt.BRACE_HEIGHT * size, bb[2], c["origin"][1])
                     glyphs.append(Glyph(ch, x, c["origin"][1], size, s["font"], bb))
     return glyphs, spans, hyphens
+
+
+# spacing accents, as text fonts hold them -> the combining ones
+ACCENTS = {'´': '\u0301', '`': '\u0300', '˜': '\u0303', '~': '\u0303', 'ˆ': '\u0302', '^': '\u0302', '¨': '\u0308',
+           '¯': '\u0304', '˘': '\u0306', '˙': '\u0307', '˚': '\u030a', '˝': '\u030b', 'ˇ': '\u030c', '¸': '\u0327',
+           '˛': '\u0328'}
+TIE = '\u0361'  # over two letters
+
+
+def join_accents(spans):
+    """The spans with the letters composed of several characters put together (a transliteration, "l\u0303i\u0361u"): a spacing
+    accent drawn over a letter is that letter's; a small parenthesis turned on its side over two letters is their tie. The
+    program sets such a letter by itself: the spans touching it, of the same size, are one with it."""
+    marks = [(s, c) for s in spans if not s.upwards for c in s.chars if c[0] in ACCENTS]
+    ties = [s for s in spans if s.upwards and s.text.strip() in ('(', ')')]
+    if not marks and not ties:
+        return spans
+    # (a text printed several times a hair apart, for a bold look, is one)
+    once = []
+    for s in spans:
+        if not any(o.text == s.text and o.font == s.font and abs(o.x0 - s.x0) < 0.1 * s.size and abs(o.y - s.y) < 0.1 * s.size
+                   for o in once):
+            once.append(s)
+    spans = once
+    marks = [(s, c) for s in spans if not s.upwards for c in s.chars if c[0] in ACCENTS]
+    ties = [s for s in spans if s.upwards and s.text.strip() in ('(', ')')]
+    chars = {id(s): [list(c) for c in s.chars] for s in spans}
+    gone, composed = set(), set()
+
+    def letters_near(y, x0, x1):
+        """[(span, place of a letter in it)] on a line about y, between x0 and x1."""
+        return [(s, k) for s in spans if not s.upwards and abs(s.y - y) < 0.5 * s.size and s.x0 < x1 and s.x1 > x0
+                for k, (c, x, xe) in enumerate(s.chars) if c.isalpha() and x < x1 and xe > x0]
+
+    def attach(s, k, mark):
+        c = chars[id(s)][k]
+        # (a dotless i is drawn so for the mark above it)
+        c[0] = unicodedata.normalize('NFC', c[0].replace('\u0131', 'i') + mark)
+        composed.add(id(s))
+    for s, (c, x, xe) in marks:
+        mid = (x + xe) / 2
+        over = [(t, k) for t, k in letters_near(s.y, mid - 0.1, mid + 0.1) if s.size > 0.5 * t.size]
+        if over:
+            t, k = min(over, key=lambda o: abs((o[0].chars[o[1]][1] + o[0].chars[o[1]][2]) / 2 - mid))
+            attach(t, k, ACCENTS[c])
+            gone.add((id(s), x))
+    for s in ties:
+        under = [(t, k) for t, k in letters_near(s.y + 0.5 * s.size, s.x0, s.x1) if t.size > 1.4 * s.size]
+        under.sort(key=lambda o: o[0].chars[o[1]][1])
+        if len(under) == 2:
+            attach(*under[0], TIE)
+            composed.add(id(under[1][0]))
+            gone.add((id(s), s.chars[0][1]))
+    out, order = [], {id(s): i for i, s in enumerate(spans)}
+    for s in sorted(spans, key=lambda s: s.x0):
+        cs = [tuple(c) for c, (_, x, _) in zip(chars[id(s)], s.chars) if (id(s), x) not in gone]
+        if not cs:
+            continue
+        if len(cs) < len(s.chars) or id(s) in composed:
+            new = replace(s, text=''.join(c[0] for c in cs), chars=cs, x0=min(c[1] for c in cs), x1=max(c[2] for c in cs))
+            order[id(new)] = order[id(s)]
+            composed.add(id(new))
+            s = new
+        near = next((o for o in out if (id(o) in composed or id(s) in composed) and o.size == s.size
+                     and abs(o.y - s.y) < 0.1 * s.size and abs(s.x0 - o.x1) < 0.1 * s.size), None)
+        if near:
+            near.chars, near.text, near.x1 = near.chars + s.chars, near.text + s.text, s.x1
+            composed.add(id(near))
+        else:
+            out.append(s)
+    return sorted(out, key=lambda s: order[id(s)])
 
 
 def text_symbols(glyphs, spans, fnt):
@@ -328,6 +402,7 @@ def read_page(page, fnt):
              and not s.symbols
              and (not fnt.text_filter or fnt.text_filter(s))]
     mus = metronome_notes(mus, texts, fnt)
+    texts = join_accents(texts)
     # glyphs drawing straight lines (Encore: staff lines, stems, barlines): their ink, as lines
     ghl, gvl = [], []
     if fnt.LINE_GLYPHS:

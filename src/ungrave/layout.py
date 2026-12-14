@@ -45,6 +45,7 @@ class PageLayout:
         self.thin_bars = (0, 0)  # `thin_barlines`
         self.drawn_stems = []  # `split_drawn_notes`
         self.lyric_staves = set()  # ids of the staves with lyrics
+        self.verses = set()  # ids of the texts of other verses, in a font of their own (`texts.verse_rows`)
         self.dynamics = {}  # `links.dynamic_votes`
         self.stems = []  # [VLine]
         self.barls = []  # [VLine]: the lines that may be barlines

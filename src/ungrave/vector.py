@@ -34,7 +34,7 @@ from .texts import (add_music_figures, attach_figures, classify_texts, continue_
                     drop_far_rows, drop_music_figures, figure_columns, figure_depths, figure_digits, figure_style,
                     figured_bass, link_hyphens, lyric_convention, lyric_rows, lyric_words, lyrics_for_staff, mark_boxed,
                     mark_footer, mark_lyrics, mark_underlay, names_above, read_header, read_metronome, read_voltas,
-                    title_page, upper_text_lines)
+                    title_page, upper_text_lines, verse_rows)
 
 
 def read_staves(L, si, system, where, figures, pageno, log):
@@ -140,13 +140,16 @@ def survey(layouts):
         if dense:
             conv.lyric_styles[style] += n
     styles = {pn: style if style in conv.lyric_styles else conv.lyric_style for pn, (style, _, _) in words.items()}
+    rows = {}
     for pn, L in layouts.items():
         mark_lyrics(L, styles[pn])
-        conv.lyric_heights += lyric_rows(L, styles[pn])[0]
+        rows[pn] = lyric_rows(L, styles[pn])
+        conv.lyric_heights += rows[pn][0]
+        conv.verse_fonts |= {row[0].font for n, row in verse_rows(L) if n >= 3}
     hyphens = {}
     for pn, L in layouts.items():
         mark_underlay(L, styles[pn], conv)
-        drop_far_rows(L, styles[pn], conv)
+        drop_far_rows(L, *rows[pn], conv)
         hyphens[pn] = count_hyphens(L)
         conv.hyphens = add(conv.hyphens, hyphens[pn])
         L.lyric_staves = {id(t.staff) for t in L.P.texts if t.kind == 'lyric'}

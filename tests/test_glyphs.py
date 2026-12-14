@@ -656,6 +656,9 @@ class TestVectorRules(unittest.TestCase):
             self.assertEqual(set(re.findall(r"<fifths>(-?\d+)", p_)), {"0"})
         self.assertIn('<notehead>x</notehead>', perc[0])
         # x heads printed in the space above the line (E4 on a one-line staff), stems up as printed
+        # the translation in italics under the lyrics: verse 2
+        self.assertIn("march ing in the light of God,",
+                      " ".join(re.findall(r'<lyric number="2">.*?<text>(.*?)</text>', xml, re.S)))
         self.assertEqual(set(re.findall(r"<display-step>(\w)</display-step>\s*<display-octave>(\d)", perc[0])), {("F", "4")})
         self.assertNotIn("<stem>down</stem>", perc[0])
         self.assertIn("<per-minute>100</per-minute>", xml)  # "(q = ca. 100)"
@@ -1075,7 +1078,50 @@ class TestVectorRules(unittest.TestCase):
         self.assertEqual(fault(('accidental', lambda g, k, s: g.add('accidental', other_note(s, k.b), k.b))),
                          {'two accidentals on a note'})
 
-    def test_conventions(self):
+    def test_join_accents(self):
+        # letters made of several characters: an accent drawn over its letter, a sideways parenthesis tying two letters; the
+        # pieces touching are one text; an accent character beside the letters is left alone
+        from ungrave import extract
+
+        def text(s, x, y=100, size=10, w=3, **kw):
+            cs = [(c, x + i * w, x + (i + 1) * w) for i, c in enumerate(s)]
+            return Text(font='T', size=size, text=s, x0=x, x1=cs[-1][2], y=y, flags=0, chars=cs, **kw)
+        tie = text('(', 14.5, y=94, size=5, w=3)
+        tie.upwards = True
+        got = extract.join_accents([text('l', 10), text('˜', 10, y=98), text('\u0131u', 13.1), tie, text('bo', 40)])
+        self.assertEqual([t.text for t in got], ['l\u0303i\u0361u', 'bo'])
+        plain = [text('a', 10), text('~', 30)]
+        self.assertEqual([t.text for t in extract.join_accents(plain)], ['a', '~'])
+
+    def test_text_fonts(self):
+        # fonts drawing Cyrillic under the codes of other characters: the letters drawn
+        from ungrave.fonts import textfonts
+        letters = textfonts.letters('ABCDEF+CyrillicLasCC')
+        self.assertEqual(''.join(letters.get(c, c) for c in '¢—§Ù,'), 'бовь,')
+        self.assertEqual(textfonts.letters('Tambov-Bold')['L'], 'Л')
+        self.assertEqual(textfonts.letters('Times-Roman'), {})
+
+    @unittest.skipUnless(private_rule("verse_other_alphabet"), "private score not present")
+    def test_verse_in_another_alphabet(self):
+        # a transliteration with composed letters, the Cyrillic text under it: two verses, syllable by syllable
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            ungrave.convert(str(private_rule("verse_other_alphabet")), f"{d}/r.musicxml")
+            xml = pathlib.Path(f"{d}/r.musicxml").read_text(encoding="utf-8")
+        solo = re.findall(r"<part id=.*?</part>", xml, re.S)[0]
+        one, two = (re.findall(rf'<lyric number="{n}">.*?<text>(.*?)</text>', solo, re.S) for n in (1, 2))
+        self.assertEqual((len(one), one[1], two[:3]), (len(two), 'l\u0303i\u0361u', ['Ты', 'лю', 'бовь,']))
+        self.assertNotIn('<lyric number="3">', xml)
+
+    def test_tempo_on_top(self):
+        # a mark printed over each staff group is written once, with the text only one of them has
+        from ungrave.score import tempo_on_top
+        mark = ('quarter', 0, 50)
+        top, low = Measure(words=[(20, '', 'tempo', mark)]), Measure(words=[(25, 'Slowly', 'tempo', mark), (9, 'dolce')])
+        tempo_on_top([[top], [low]])
+        self.assertEqual((top.words, low.words), ([(25, 'Slowly', 'tempo', mark)], [(9, 'dolce')]))
+
+    def test_score_conventions(self):
         # what the score's pages show: a height where lyrics usually stand (not one seen once in a crowded score), the
         # side of the dynamics once the votes are clear, the page's hyphens before the score's
         import collections

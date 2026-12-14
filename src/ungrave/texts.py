@@ -606,6 +606,33 @@ def mark_lyrics(L, lyr_style):
             t.staff = next(st for sys_ in systems for st in sys_ if band[id(st)][0] < t.y < band[id(st)][1])
 
 
+def verse_rows(L, known=()):
+    """The rows of text that may be another verse of the lyrics in a font of its own (the same text in another alphabet, a
+    translation in italics): right under a row of lyrics, its words under that row's: [(words, [Text])]. A word or two in italics may
+    be an expression as well ("unis.", "stagger breath"): a verse if the score has longer rows in that font (`known`: the
+    fonts found so, which may have fewer words than the row above)."""
+    band, out = lyric_bands(L), []
+    rows = collections.defaultdict(list)
+    for t in lyric_candidates(L, band):
+        st = next(st for sys_ in L.systems for st in sys_ if band[id(st)][0] < t.y < band[id(st)][1])
+        rows[id(st), t.font, t.size, round(t.y)].append(t)
+    for (sid, font, size, _), row in rows.items():
+        y, words = row[0].y, [t for t in row if any(c.isalpha() for c in t.text)]
+        over = [u for u in L.P.texts if u.kind == 'lyric' and id(u.staff) == sid and u.size == size
+                and 0.8 * size < y - u.y < 1.8 * size]
+        starts = [x for u in over for (c0, _, _), (c, x, _) in zip([(' ', 0, 0)] + u.chars, u.chars)
+                  if c.strip() and not c0.strip()]
+        under = [t for t in words if any(abs(next(x for c, x, _ in t.chars if c.strip()) - x0) < size for x0 in starts)]
+        if over and words and len(under) >= 0.8 * len(words) and (font in known or 2 * len(words) >= len(over)):
+            out.append((len(words), row))
+    return out
+
+
+def same_slant(L, row):
+    """Whether a row of text is upright or italic as the lyrics above it."""
+    return all(u.flags & 2 == row[0].flags & 2 for u in L.P.texts if u.kind == 'lyric' and 0 < row[0].y - u.y < 1.8 * u.size)
+
+
 def mark_underlay(L, lyr_style, conv):
     """Lyrics in another font than the others, on a lyric row."""
     P, texts, fnt, systems, staff_of, mus, band = L.P, L.P.texts, L.fnt, L.systems, L.staff_of, L.mus, lyric_bands(L)
@@ -623,6 +650,8 @@ def mark_underlay(L, lyr_style, conv):
         # (and, like the lyric style, only as a row dense enough for lyrics: "(cresc.)" or "Tutti" beside a stray
         # syllable is an expression)
         row_hs = lyric_row_heights()
+        L.verses = {id(t) for n, row in verse_rows(L, conv.verse_fonts) for t in row
+                    if n >= 3 or same_slant(L, row) or row[0].font in conv.verse_fonts}
         rows_ = collections.defaultdict(list)
         for t in cand:
             if t.kind is not None or t.size != lyr_style[1] or any(
@@ -631,16 +660,18 @@ def mark_underlay(L, lyr_style, conv):
             st_ = next(st for sys_ in systems for st in sys_ if band[id(st)][0] < t.y < band[id(st)][1])
             mates = [u_ for u_ in texts if u_.kind == 'lyric' and u_.staff is st_ and abs(u_.y - t.y) < 0.5]
             height = (t.y - st_.yb) / st_.sp
-            usual = mates or any(abs(height - h) < 0.3 for h in row_hs) or conv.lyrics_at(height, 0.3)
+            verse = id(t) in L.verses
+            usual = mates or verse or any(abs(height - h) < 0.3 for h in row_hs) or conv.lyrics_at(height, 0.3)
             if usual or conv.lyrics_at(height, 0.3, share=0):
-                rows_[id(st_), round(t.y)].append((t, st_, mates, usual))
+                rows_[id(st_), round(t.y), t.font].append((t, st_, mates, 1 if verse else 2 if usual else 4))
         for row in rows_.values():
             st_ = row[0][1]
             mates = {id(u_): u_ for _, _, ms, _ in row for u_ in ms}.values()
             nwords = sum(len(u_.text.split()) for u_ in [t for t, _, _, _ in row] + list(mates))
             heads = sum(1 for g in mus if g.c in fnt.NOTEHEADS and staff_of(g.y) is st_)
             # (where the score seldom has lyrics, a line of them: not "poco cresc.")
-            if nwords >= max(2 if any(u for _, _, _, u in row) else 4, 0.25 * heads):
+            least = min(least for _, _, _, least in row)
+            if least == 1 or nwords >= max(least, 0.25 * heads):
                 for t, _, _, _ in row:
                     t.kind, t.staff = 'lyric', st_
 
@@ -659,13 +690,13 @@ def lyric_rows(L, lyr_style):
     return heights, cuts
 
 
-def drop_far_rows(L, lyr_style, conv):
+def drop_far_rows(L, heights, cuts, conv):
     """Rows of the lyrics' style too far below a staff are other texts: a row after a wide gap (`lyric_rows`) is lyrics only
     where the score has lyrics at that height below a staff; else a text over the next staff ("sifflé"). Under the page's
-    bottom staff, it is the footer ("This edition (c) ...")."""
-    heights, cuts = lyric_rows(L, lyr_style)
+    bottom staff, it is the footer ("This edition (c) ..."). `heights`, `cuts`: `lyric_rows` of the page, before another verse
+    fills a gap (`mark_underlay`)."""
     for t in L.P.texts:
-        if t.kind == 'lyric' and t.y >= cuts.get(id(t.staff), 1e9) - 0.5:
+        if t.kind == 'lyric' and t.y >= cuts.get(id(t.staff), 1e9) - 0.5 and id(t) not in L.verses:
             height = (t.y - t.staff.yb) / t.staff.sp
             if t.staff is L.staves[-1] or not (any(abs(height - h) < 0.75 for h in heights) or conv.lyrics_at(height, 0.75)):
                 t.kind = t.staff = None
