@@ -216,11 +216,13 @@ def cluster(xs, tol):
     return out
 
 
-def multi_rests(staves, hl, barls, beams, mus, texts, sp, fnt):
+def multi_rests(staves, hl, barls, beams, mus, texts, sp, fnt, stems=()):
     """Multi-measure rests: a thick horizontal bar (H-bar, 0.4 to 1.5 spaces thick, longer than 3) on a staff's
     middle line, usually closed by a short vertical stroke at each end (2 spaces tall, centred on the middle line:
     not barlines), with the number of measures above the staff over its middle (time-signature digits of the music
-    font, or a text). {id(staff): [dict(x0, x1, n, ends, digits, beam)]}; the number's text spans become 'used'."""
+    font, or a text). A level beam of two notes lying on the middle line, with a duplet's "2" above, is no H-bar: stems reach
+    its ends from beyond the end strokes' height. {id(staff): [dict(x0, x1, n, ends, digits, beam)]}; the number's text
+    spans become 'used'."""
     out = {}
     # (a filled bar is level: its thickness at both ends is its box's height; a slanted beam's box is taller)
     cands = [(a, b, y, w, None) for a, b, y, w in hl] + \
@@ -231,6 +233,9 @@ def multi_rests(staves, hl, barls, beams, mus, texts, sp, fnt):
         for a, b, y, w, beam in cands:
             if not (0.4 * s <= w <= 1.5 * s and b - a > 3 * s and abs(y - st.center) < 0.3 * s
                     and st.x0 < a and b <= st.x1 + 0.5):
+                continue
+            if beam is not None and any(abs(v[0] - x) < 0.3 * s and max(st.center - v[1], v[2] - st.center) > 1.5 * s
+                                        for v in stems for x in (a, b)):
                 continue
             # the number: digits centred over the bar, above the staff (within 4 spaces)
             mid = (a + b) / 2
@@ -544,7 +549,7 @@ def take_multi_rests(L, texts):
     fnt, staves, sp, by_staff, hl, stems, barls, beams, mus = L.fnt, L.staves, L.sp, L.by_staff, L.hl, \
         L.stems, L.barls, L.beams, L.mus
     # multi-measure rests (H-bars): before the barlines are used, their end strokes leave them
-    mmrests = multi_rests(staves, hl, barls, beams, mus, texts, sp, fnt)
+    mmrests = multi_rests(staves, hl, barls, beams, mus, texts, sp, fnt, stems)
     if mmrests:
         ends = {id(v) for r in mmrests.values() for m in r for v in m['ends']}
         barls = [v for v in barls if id(v) not in ends]

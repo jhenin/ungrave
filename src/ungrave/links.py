@@ -4,7 +4,7 @@ import itertools
 from fractions import Fraction as F
 
 from . import common
-from .common import apply_tuplet
+from .common import apply_tuplet, tuplet_normal
 from .conventions import dynamics_side
 from .texts import DYNAMIC_TEXT, first_event
 
@@ -17,7 +17,7 @@ VALID_DYNAMICS = {'pppppp', 'ppppp', 'pppp', 'ppp', 'pp', 'p', 'mp', 'mf', 'f', 
 def apply_tuplet_items(items, n):
     """n-tuplet over (x, 'c'|'r', chord|rest) items."""
     apply_tuplet([it[2] for it in items if it[1] == 'c'], n)
-    normal = 1 << (n.bit_length() - 1)
+    normal = tuplet_normal(n)
     for it in items:
         if it[1] == 'r':
             it[2].dur *= F(normal, n)
@@ -466,6 +466,17 @@ def centred_beam(sd, num, sp):
                for g in groups.values())
 
 
+def beam_distance(sd, n, gx, ny, sp):
+    """How far a number (centre gx, height ny) is from the nearest beam of a group of n notes of the staff spanning it."""
+    groups = collections.defaultdict(list)
+    for ch in sd.chords:
+        if ch[0].beam_rects and ch[0].stem:
+            groups[id(ch[0].beam_rects[0])].append(ch)
+    return min((abs((g[0][0].beam_rects[0].y0 + g[0][0].beam_rects[0].y1) / 2 - ny) for g in groups.values()
+                if len(g) == n and min(c[0].stem[0] for c in g) - sp <= gx <= max(c[0].stem[0] for c in g) + sp),
+               default=float('inf'))
+
+
 def read_tuplets(L, system, sysdata, where, texts, log):
     """Tuplets: each number printed at the staves of a system gets its notes (`match_number`)."""
     P, fnt, sp, staff_of = L.P, L.fnt, L.sp, L.staff_of
@@ -500,11 +511,13 @@ def read_tuplets(L, system, sysdata, where, texts, log):
                 continue
             # what confirms a number (bracket, beam group, tremolo) on its staff or the neighbour on its side
             # before the nearest notes on its own (a triplet's number under a staff over the next one's chord)
+            # (between two staves with a beam group of n under it on each, the nearer beam's first: a number under
+            # a voice's beam, nearer the next staff, isn't that staff's)
             ny = num[3]
             sj = si - 1 if ny < st.top else si + 1 if ny > st.yb else None
-            if match_number(st, sd, *num, P.hooks, sp, strict=True) is True or (
-                    sj is not None and 0 <= sj < len(system)
-                    and match_number(system[sj], sysdata[sj], *num, P.hooks, sp, strict=True) is True):
+            order = [si] + ([sj] if sj is not None and 0 <= sj < len(system) else [])
+            order.sort(key=lambda k: beam_distance(sysdata[k], n, (nx0 + num[2]) / 2, ny, sp))
+            if any(match_number(system[k], sysdata[k], *num, P.hooks, sp, strict=True) is True for k in order):
                 continue
             got = match_number(st, sd, *num, P.hooks, sp)
             if got == 'text':

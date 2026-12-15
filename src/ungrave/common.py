@@ -86,9 +86,15 @@ def set_beam_types(chords):
                 h.beam_types.append(typ)
 
 
+def tuplet_normal(n):
+    """The notes an n-tuplet stands in the time of: the power of two below n (3:2, 5:4, 6:4, 7:4), but a duplet's
+    two notes take the time of three (2:3, compound time)."""
+    return 3 if n == 2 else 1 << (n.bit_length() - 1)
+
+
 def apply_tuplet(chs, n):
     """Scale the durations of the chords `chs` for an n-tuplet."""
-    normal = 1 << (n.bit_length() - 1)
+    normal = tuplet_normal(n)
     for ch in chs:
         for h in ch:
             h.dur = h.dur * F(normal, n)
