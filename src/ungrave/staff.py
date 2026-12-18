@@ -538,7 +538,7 @@ def read_rhythm(gs, chords, beams, sp, fnt, dot_owner, links):
     for ch in chords:
         h0 = ch[0]
         stem = next(iter(links.ends(h0, 'stem')), None)
-        nbeam = 0
+        nbeam = nflag = 0
         ch_beams = []
         strokes = 0
         if h0.stem:
@@ -580,7 +580,8 @@ def read_rhythm(gs, chords, beams, sp, fnt, dot_owner, links):
             for g in on_stem:
                 links.add('flag', g, stem, abs(g.y - ye) / sp)
             flags = {(g.c, round(g.y, 1)): fnt.FLAGS[g.c] for g in on_stem}
-            nbeam = max(nbeam, sum(flags.values()))
+            nflag = sum(flags.values())
+            nbeam = max(nbeam, nflag)
         # tremolo glyphs (`TREMOLOS`: strokes drawn as one glyph, Maestro's '@'): across the stem between head and
         # tip, or, without a stem, over or under the head (a whole note's)
         x_at = h0.stem[0] if h0.stem else h0.x + (h0.g.bbox[2] - h0.g.bbox[0]) / 2
@@ -599,7 +600,7 @@ def read_rhythm(gs, chords, beams, sp, fnt, dot_owner, links):
             h.tremolo = strokes
             h.beam_rects = h.all_beams = ch_beams
             h.beam_types = []
-            h.flag_beams = nbeam if not ch_beams else 0
+            h.flag_beams = nflag  # (counted beside beams too: they may be another staff's, `drop_lone_beams`)
 
 
 def drop_lone_beams(chords, sp, links):
@@ -646,7 +647,8 @@ def two_note_tremolos(chords, beams, sp, links):
 
 
 def small_chords(chords, bars, sp, where, log, links):
-    """The chords of the measures' time: grace notes go with the chord after them, cue notes are marked."""
+    """The chords of the measures' time: grace notes go with the chord after them, an ossia's with the chord they may
+    replace, cue notes are marked."""
     # cue notes: small chords in a measure without any normal-size chord (an instrumental part's cue of another
     # part over its rests): read as notes of their measure (`Note.cue`), in its time
     def measure_of(x):
@@ -656,6 +658,20 @@ def small_chords(chords, bars, sp, where, log, links):
         if ch[0].grace and measure_of(ch[0].x) not in normal:
             for h in ch:
                 h.grace, h.cue = False, True
+    # an ossia: small chords sounding with a normal-size one, their heads over or under its own, a little to its side
+    # (sharing 0.4 of the small head's width; a grace note stands clear of its note, by 0.2 sp at least, but may touch the
+    # one before, by 0.05 of its width): they go with it (`Note.ossias`)
+    for ch in [ch for ch in chords if ch[0].grace and (ch[0].stem or ch[0].kind == 'whole')]:
+        x0, x1 = min(h.x for h in ch), max(h.x + h.w for h in ch)
+        main = [(min(x1, max(h.x + h.w for h in c)) - max(x0, min(h.x for h in c)), c)
+                for c in chords if not c[0].grace and not c[0].cue]
+        shared, c = max(main, key=lambda m: m[0], default=(0, None))
+        if shared > 0.2 * (x1 - x0):
+            for h in ch:
+                h.grace, h.cue, h.ossia = False, True, True
+            c[0].ossias.append(ch)
+            links.add('ossia', ch[0], c[0], (c[0].x - ch[0].x) / sp)
+    chords = [ch for ch in chords if not ch[0].ossia]
     # grace notes: small chords with a stem, just before a normal-size chord of the same measure (within
     # 6 sp): they go with it (`Note.graces`), outside the measure's time. Other small notes (the voices' ranges of
     # an early-music edition, stemless) are not read.

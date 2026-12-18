@@ -203,6 +203,8 @@ class Note:
         self.slash = False  # a grace chord's slash across its stem (acciaccatura)
         self.shape = None  # notehead shape other than the usual one (MusicXML <notehead>: 'x', 'diamond'...)
         self.graces = []  # the grace chords just before this chord (on its first head), in order
+        self.ossia = False  # a note of an ossia: small (`cue` too), printed against the note it may replace
+        self.ossias = []  # the ossia chords printed against this chord (on its first head)
         self.tremolo = 0  # strokes of a measured tremolo across its stem
         self.tremolo2 = None  # a two-note tremolo: ('start' | 'stop', strokes between the two notes' stems)
         self.figures = []  # figured bass (on the chord's first head): [(fraction of the note, figures)]

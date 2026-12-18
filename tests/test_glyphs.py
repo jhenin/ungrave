@@ -24,6 +24,7 @@ MAGNUM = HERE / "IMSLP19716-PMLP46230-O_Magnum_Mysterium.pdf"
 DIXIT = HERE / "1.DixitDominus-RV595.pdf"
 ZUM_SCHLUSS = HERE / "Zum_schluss,_op.65_no.15_Brahms.pdf"
 VICTORIA = HERE / "Victoria.pdf"
+BERCEAUX = HERE / "IMSLP121417-PMLP54698-Les_Berceaux.pdf"
 
 
 def private_rule(rule):
@@ -897,6 +898,77 @@ class TestVectorRules(unittest.TestCase):
         self.assertEqual(re.findall(r"<multiple-rest[^>]*>(\d+)<", xml), ["12", "3", "9", "6", "2"])
         self.assertEqual(len(re.findall(r"<measure ", xml)), 160)  # (four parts of 40)
         self.assertIn("<part-name />", xml)
+
+    def test_ossia_or_grace(self):
+        # a small note whose head overlaps a normal one's sounds with it (an ossia); one clear of it is a grace note
+        from ungrave.graph import LinkGraph
+        from ungrave.model import Note
+        from ungrave.staff import small_chords
+
+        def chord(x, y, w, small):
+            n = Note(Glyph('q', x, y, 16, '', (x, y - 8, x + w, y + 8)), 'black', 0)
+            n.w, n.grace, n.stem = w, small, (x + w, y - 14, -1)
+            return [n]
+        for x, ossias, graces in ((97, 1, 0), (102, 1, 0), (95, 0, 1)):
+            main, small = chord(100, 50, 5.5, False), chord(x, 42, 4.4, True)
+            links = LinkGraph()
+            self.assertEqual(small_chords([small, main], [200], 4, '', self.fail, links), [main])
+            self.assertEqual((len(main[0].ossias), len(main[0].graces)), (ossias, graces), x)
+            self.assertEqual((small[0].ossia, small[0].cue, small[0].grace), (bool(ossias), bool(ossias), bool(graces)))
+            self.assertEqual([k.kind for k in links.links], ['ossia' if ossias else 'grace'])
+        # (a grace note set tight, touching the note before its own)
+        before, small, main = chord(89.8, 50, 5.5, False), chord(95, 42, 4.4, True), chord(101, 50, 5.5, False)
+        self.assertEqual(small_chords([before, small, main], [200], 4, '', self.fail, LinkGraph()), [before, main])
+        self.assertEqual((before[0].ossias, main[0].graces), ([], [small]))
+
+    @unittest.skipUnless(BERCEAUX.exists(), "score not present")
+    def test_ossia(self):
+        # three small notes against the last three of the voice's m9: cue notes at their times, in a second voice
+        import xml.etree.ElementTree as ET
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            ungrave.convert(str(BERCEAUX), f"{d}/r.musicxml")
+            root = ET.parse(f"{d}/r.musicxml").getroot()
+        self.assertEqual(len(root.findall(".//cue")), 3)
+        self.assertEqual(len(root.findall(".//grace")), 0)
+        m = root.find("part").find("measure[@number='9']")
+        voices = {}
+        for n in m.findall("note"):
+            voices.setdefault(n.findtext("voice"), []).append(
+                (n.findtext("pitch/step"), n.findtext("type"), len(n.findall("dot")), n.findtext("stem")))
+        self.assertEqual(voices["2"], [(None, "half", 1, None), ("G", "quarter", 1, "up"), ("F", "quarter", 0, "up"),
+                                       ("E", "eighth", 0, "up")])
+        self.assertEqual([v[0] for v in voices["1"]], list("GEFGDBC"))
+
+    @unittest.skipUnless(BERCEAUX.exists(), "score not present")
+    def test_berceaux(self):
+        # Finale with the Engraver fonts: elisions drawn in the music font, a hyphen in the gap inside a text ("vais seaux,"),
+        # the tempo's note in EngraverTextT; the right hand's notes printed on the left hand's staff without a beam (m20-21),
+        # a flag whose stem touches the other hand's beam and ties starting after a dot, near another voice's note (m19)
+        import xml.etree.ElementTree as ET
+        import ungrave
+        with tempfile.TemporaryDirectory() as d:
+            warnings = ungrave.convert(str(BERCEAUX), f"{d}/r.musicxml")
+            root = ET.parse(f"{d}/r.musicxml").getroot()
+        self.assertFalse([w for w in warnings if not w.startswith(("header:", "source:"))])
+        voice, piano = root.findall("part")
+
+        def measure(part, n):
+            return part.find(f"measure[@number='{n}']")
+        self.assertEqual([(ly.findtext("text"), ly.findtext("syllabic")) for n in (4, 5) for ly in measure(voice, n).iter("lyric")],
+                         [("grands", "single"), ("vais", "begin"), ("seaux,", "end"), ("Que", "single"), ("la", "single"),
+                          ("hou", "begin"), ("le\u203fin", "middle"), ("cli", "middle"), ("ne\u203fen", "end"), ("si", "begin")])
+        met = measure(voice, 1).find(".//metronome")
+        self.assertEqual([(e.tag, e.text) for e in met], [("beat-unit", "quarter"), ("beat-unit-dot", None), ("per-minute", "58")])
+        self.assertEqual(measure(voice, 1).findtext(".//words"), "Andante")
+        for n, crossing in ((19, []), (20, ["G3"]), (21, ["G3", "G3"])):
+            hand = [x for x in measure(piano, n).findall("note") if x.findtext("voice") == "1"]
+            ticks = sum(int(x.findtext("duration")) for x in hand if x.find("chord") is None)
+            self.assertEqual(ticks, 6 * int(root.findtext(".//divisions")), n)
+            self.assertEqual([x.findtext("pitch/step") + x.findtext("pitch/octave") for x in hand if x.findtext("staff") == "2"],
+                             crossing)
+        self.assertEqual(len(measure(piano, 19).findall(".//slur")), 0)
+        self.assertEqual(len(measure(piano, 19).findall(".//tied[@type='start']")), 6)
 
     @unittest.skipUnless(private_rule("cluster_chords"), "private score not present")
     def test_cluster_chords(self):

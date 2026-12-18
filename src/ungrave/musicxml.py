@@ -351,9 +351,10 @@ class PartWriter:
             if h.acc is not None:
                 sub(el, 'accidental', ACCIDENTALS[h.acc])
             self.time_modification(el, e)
-            if unpitched and head.stem:
+            if (unpitched or head.ossia or head.ossias) and head.stem:
                 # (stems as printed: a reader's default for a percussion staff is its drum set's, or down on a one-line
-                # staff, MuseScore; pitched staves are left to the readers' rules)
+                # staff, MuseScore; an ossia's often goes the same way as that of the note it stands against, where a reader
+                # would turn one of them; other pitched notes are left to the readers' rules)
                 sub(el, 'stem', 'up' if head.stem[2] < 0 else 'down')
             if h.shape:
                 sub(el, 'notehead', h.shape)

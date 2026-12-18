@@ -336,7 +336,7 @@ def carry_over(parts):
                     c.tie_stop, c.tie_start = True, h.tie_start
                     c.slur_start, c.slur_keys_start = 0, []
                     h.slur_stop, h.slur_keys_stop = 0, []
-                    c.lyrics, c.artic, c.graces, c.figures = {}, [], [], []
+                    c.lyrics, c.artic, c.graces, c.ossias, c.figures = {}, [], [], [], []
                     c.beams, c.beam_rects, c.beam_types, c.acc, c.tremolo, c.tremolo2 = 0, [], [], None, 0, None
                     h.dur, h.tie_start = first, True
                     cont.append(c)

@@ -443,6 +443,7 @@ def read_score(doc, src, fnt, p0, p1, layouts):
     single_voice_runs(parts)
     common.carry_over(parts)
     common.voices_by_rhythm(parts)
+    voices.take_from_next_staff(parts, braces)
     voices.repair(parts)
     fix_ties(parts)
     resolve_open_arcs(parts)

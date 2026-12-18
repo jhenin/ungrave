@@ -105,6 +105,8 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
 - Accidentals: the nearest head to the right at their height, several columns; centred above a note, musica ficta, for that
   note only. Two heads on one staff position (a cluster's G flat and G natural) each get their own, and their own tie (`numbered`).
 - Small heads: cue notes in a measure without any normal one, else grace notes of the next chord (a stroke across the stem: slashed).
+  One whose head overlaps a normal one's, by a fifth of its width, is an ossia (`Note.ossias`; grace notes stand 0.2 sp clear of
+  their note at least, and at most touch the one before): cue notes at that note's time, in a voice of their own, with their printed stems.
 - Articulations go to the chord they are centred on (either column of a second), of two voices the nearer; between two staves, to the
   one they stand beside (`marks_between_staves`). Fermatas also over rests and barlines. A wavy line after a chord is a fall-off.
 - Tremolo: short strokes centred on a stem, or one glyph; between two stems, a two-note tremolo (each note half its value).
@@ -117,6 +119,8 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
 - Two voices (`layer_voices`): stems both ways at one x or overlapping heads, rests off their place, different values at one x,
   a rest at a chord's x, two touching stemless notes of one pitch. Not: a rest moved out of its own beam's way, consecutive
   notes (stem down, then up, side by side). Voice 1 = stems up, rests above. Beamed chords are one voice.
+- A voice of a braced part may pass to its other staff without a beam: a staff too short takes the chords there, of a voice that isn't
+  full, that fill it in time with that staff's full voice, if only one choice does (`voices.take_from_next_staff`).
 - A voice may enter or leave mid-measure: until two sound together there is one (`single_voice_runs`).
 - `voices_by_rhythm` checks this on the measure's length, then `voices.repair` searches, only in measures that don't add up, the
   cheapest sharing among voices. Taken only when cheap (`LIMIT`: a dear one explains away another misreading), and when a voice
@@ -136,6 +140,7 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
 
 - A tie: a level arc whose ends are at the tied heads themselves, to the next chord of its voice (another voice's only at the very next
   onset). From the top of a chord to the top of the next it is a slur. An accidental giving another pitch makes it a slur.
+- A tie from a dotted note starts after the dot, maybe nearer another voice's note.
 - An arc goes to the staff whose heads its tips touch, not merely the nearest.
 - Off the system's end: resolved with the next system's arcs (`resolve_open_arcs`): a tie if the next chord has the pitch and a
   continuation. One coming from before ends before the first chord's accidentals (up to 8 sp).
@@ -151,7 +156,8 @@ head's edge, beams filled polygons, ties and slurs filled lens shapes, braces an
   editor's underlay) is lyrics on a lyric row if dense enough, four words at an unusual height. Right under a row with its words under
   that row's: another verse (`verse_rows`: a translation in italics, another alphabet); one or two words in italics are
   expressions ("unis.") unless the score has longer rows in that font.
-- A syllable goes on in another font when touching; an elision sign joins two. One printed inside a wider one is dropped (warning).
+- A syllable goes on in another font when touching; an elision sign joins two, also drawn in the music font (`extract.lyric_elisions`).
+  Words go by their place on the line, not by text: a hyphen may stand in the gap inside one ("vais seaux,", Finale). One printed inside a wider one is dropped (warning).
 - Composed letters (`extract.join_accents`): an accent drawn over its letter, a sideways parenthesis tying two. Fonts drawing Cyrillic
   under other codes: `fonts/data/text_fonts.toml`. A word printed twice at one place is one.
 - A dynamic's staff: the upper one if its kind of staff takes them below and the lower one's doesn't take them above, and the

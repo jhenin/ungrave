@@ -6,7 +6,7 @@
 - Tables (`tables.py`): sections = roles, keys = decoded characters ("U+XXXX" for invisible ones), `"glyph" = meaning`. A notehead's
   value may name a shape ("black x"); an articulation's, several ("accent staccato"). `extends` merges over a parent: a one-glyph
   symbol (dot, met_dot, clef8, time_plus) replaces the parent's; a child can't take a meaning away but by `[unset] chars`.
-  `[todo]` entries count only with `ok = true`. `tables.clear()` empties every cache.
+  `[blank]` chars replace the parent's: repeat the space. `[todo]` entries count only with `ok = true`. `tables.clear()` empties every cache.
 - `fonts.identify(doc)`: the family from the fonts' content alone: noteheads made mostly (80%) of its symbols, in a font holding a
   tenth of the most noteheads any font of the PDF holds (a text font's few 'o's don't count). Named beats content, a family
   beats the one it extends.

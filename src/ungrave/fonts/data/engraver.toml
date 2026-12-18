@@ -9,6 +9,7 @@ extends = "maestro"
 [font]
 names = ["EngraverFontSet", "Engraver Font Set"]
 program = "finale"
+MET_FONTS = ["EngraverTextT", "EngraverTextH", "EngraverTextNCS"]  # its companions: metronome notes as letters
 
 [unset]  # the parent's characters this font sets otherwise
 chars = ["¢", "£", "§", "•", "¶", "™", "ª", "º", "U+F8FF", "˚",
@@ -35,8 +36,19 @@ chars = ["¢", "£", "§", "•", "¶", "™", "ª", "º", "U+F8FF", "˚",
 [dynamic]
 "k" = "r"  # byte 0x6B: dynamicRinforzando (F)
 
-[blank]  # known glyphs with nothing to read
-chars = ["[", "]", "{", "}"]
+[metronome_note]  # in the Engraver Text fonts (`MET_FONTS`): from smufl-mapping's Engraver Text T.json; "q" seen
+"w" = "whole"  # byte 0x77 (F)
+"h" = "half"  # byte 0x68 (F)
+"q" = "quarter"  # byte 0x71
+"e" = "eighth"  # byte 0x65 (F)
+"x" = "16th"  # byte 0x78 (F)
+
+[symbol]
+"d" = "met_dot"  # byte 0x64 of the Engraver Text fonts
+"I" = "elision"  # byte 0x49: articLaissezVibrerBelow, which Finale sets between two syllables on one note
+
+[blank]  # known glyphs with nothing to read (the list replaces the parent's)
+chars = ["U+0020", "(", ")", "[", "]", "{", "}"]
 
 # mapped glyphs ungrave does not read (not written):
 #   0x27 ': articStaccatissimoWedgeBelow
@@ -44,7 +56,7 @@ chars = ["[", "]", "{", "}"]
 #   0x3B ;: noteheadRectangularClusterWhiteTop
 #   0x44 D: tremoloFingered3
 #   0x45 E: tremoloFingered3
-#   0x49 I: articLaissezVibrerBelow
+#   0x49 I: articLaissezVibrerBelow (but between syllables: [symbol])
 #   0x58 X: noteheadCircleX
 #   0x64 d: tremoloFingered3
 #   0x65 e: tremoloFingered3

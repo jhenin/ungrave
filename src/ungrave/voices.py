@@ -1,6 +1,7 @@
 """The voices of a measure that doesn't add up, found by a search: every event placed in time, each voice without overlap, at
 the least cost in broken engraving conventions."""
 import collections
+import itertools
 from fractions import Fraction as F
 
 from .common import voice_of
@@ -152,6 +153,55 @@ def onsets(m):
             out.append((e[1], t))
             t += length(e)
     return out if m.meter and t == F(m.meter[0] * 4, m.meter[1]) else []
+
+
+def take_from_next_staff(parts, braces):
+    """Notes of a keyboard part's voice printed on its other staff without a beam to tell it (a melody passing under the
+    right hand, its stems up from the left hand's staff): where a staff's only voice is too short, the chords of a voice of
+    the staff next to it that isn't full, their stems towards the short one, go to it (`Note.home`) if one choice of them, and
+    only one, fills the measure and puts every note at the time of those it stands over, in the next staff's full voice."""
+    for pi, pj in ((a, b) for brace in braces for a in brace for b in (a - 1, a + 1) if b in brace):
+        for m, n in zip(parts[pi], parts[pj]):
+            if not m.meter or not n.meter or m.senza or m.filler or n.filler:
+                continue
+            mlen = F(m.meter[0] * 4, m.meter[1])
+            short = mlen - sum(map(length, m.events))
+            if short <= 0 or len({voice_of(e[0], e[2]) for e in m.events}) != 1 \
+                    or any(e[0] == 'c' and (e[2][0].home or e[2][0].cross) for e in m.events):
+                continue
+            by = collections.defaultdict(list)
+            for e in n.events:
+                by[voice_of(e[0], e[2])].append(e)
+            full = next((v for v in sorted(by) if sum(map(length, by[v])) == mlen), None)
+            if full is None:
+                continue
+            at, t = [], F(0)
+            for e in by[full]:
+                at.append((e[1], t))
+                t += length(e)
+
+            def in_time(events):
+                t = F(0)
+                for e in sorted(events, key=lambda e: e[1]):
+                    if any(abs(x - e[1]) < 0.5 * m.sp and t != t0 for x, t0 in at):
+                        return False
+                    t += length(e)
+                return t == mlen
+            may = [e for v, es in by.items() if v != full and sum(map(length, es)) < mlen for e in es
+                   if e[0] == 'c' and stem(e) == (-1 if pj > pi else 1) and not e[2][0].home and not e[2][0].cross
+                   and any(abs(x - e[1]) < 0.5 * m.sp for x, _ in at)
+                   and not any(h.tie_start or h.tie_stop or h.slur_start or h.slur_stop for h in e[2])]
+            if len(may) > 8:
+                continue
+            fits = [c for k in range(1, len(may) + 1) for c in itertools.combinations(may, k)
+                    if sum(map(length, c)) == short and in_time(m.events + list(c))]
+            if len(fits) == 1:
+                voice = voice_of(m.events[0][0], m.events[0][2])
+                for e in fits[0]:
+                    for h in e[2]:
+                        h.home, h.voice = pj - pi, voice
+                n.events = [e for e in n.events if not any(e is c for c in fits[0])]
+                m.events = sorted(m.events + list(fits[0]), key=lambda e: e[1])
 
 
 def repair(parts):

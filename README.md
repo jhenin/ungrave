@@ -154,7 +154,8 @@ for a development install.)
   from beams, flags and tuplet numbers; beaming is written as printed; other notehead shapes (x, diamond,
   triangle, slash...: percussion, spoken, whistled notes, harmonics) by their value, written with their shape
 - Percussion: one-line staves, unpitched notes
-- Grace notes (with their slash, when it is drawn as a stroke) and cue notes; multi-measure rests
+- Grace notes (with their slash, when it is drawn as a stroke) and cue notes, small ossia notes printed against the
+  normal ones; multi-measure rests
 - Measured tremolos: strokes across a stem (drawn as lines or as one symbol), and two-note tremolos (strokes
   between the stems of two notes)
 - Notes drawn as one symbol, head and stem together (Capella 3's font)

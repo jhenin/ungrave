@@ -24,7 +24,8 @@ class LinkGraph:
 
     stem: `Note` -> `VLine`; chord: `Note` -> the chord (list); beam, flag: `Beam`, `Glyph` -> `VLine`; tremolo: `Beam` or
     `Glyph` -> `Note`; dot: `Glyph` -> `Note` or `Rest`; accidental: `Glyph` -> `Note`; articulation: `Glyph` -> `Note`,
-    `Rest` or `Staff` (a fermata over a barline); grace: `Note` -> `Note` (a grace chord, the chord after it); tie, slur:
+    `Rest` or `Staff` (a fermata over a barline); grace: `Note` -> `Note` (a grace chord, the chord after it); ossia:
+    `Note` -> `Note` (an ossia's chord, the one it may replace); tie, slur:
     `Arc` -> `Note` (`rule`: 'start' or 'stop'); open: `Arc` -> `Note`, an arc running over the system's end or start.
 
     A chord stands for itself by its first note, except in `chord`. The objects hold the data: the graph only refers to

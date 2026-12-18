@@ -95,6 +95,8 @@ SYMBOLS = {
     'repeat_dots': ('REPEAT_PAIRS', 'one glyph drawing both dots of a repeat barline'),
     'segno': ('SEGNO', 'the segno sign'),
     'coda': ('CODA', 'the coda sign'),
+    'elision': ('ELISION', 'the tie under two syllables on one note, where it stands between them on their line (elsewhere the '
+                           'character is not read)'),
     'line': ('LINE_GLYPHS', 'glyphs drawing straight lines: staff lines, stems, barlines (Encore): read as lines from '
                             'their ink'),
 }

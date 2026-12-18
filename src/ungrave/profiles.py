@@ -16,6 +16,7 @@ BASE = types.SimpleNamespace(
     STROKED_ARCS=False,  # ties and slurs are stroked curves, drawn in pieces (Encore: two halves, each stroked twice)
     REPEAT_PAIRS='',     # one glyph drawing both dots of a repeat barline (Encore's '{')
     SEGNO='', CODA='',   # the signs to play from and to
+    ELISION='',          # the tie under two syllables on one note, drawn in the music font (Finale)
     LINE_GLYPHS='',      # glyphs drawing straight lines (Encore's staves, stems, barlines): their ink is read as lines
     HEAD_SHAPES={},      # notehead char -> its shape when not the usual one (MusicXML <notehead>: 'x', 'diamond'...)
     BRACKET_ENDS='',     # the hooks at the ends of a bracket: known glyphs, joining nothing (their box may be a

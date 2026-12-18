@@ -61,8 +61,8 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
             if ends_at(cand) < 2 * sp and ends_at(near) > ends_at(cand) + sp:
                 st = cand
         sd = next(d for d in sysdata if d.staff is st)
-        # (grace chords too: an arc may start or end on one; never a tie, see below)
-        chords = sd.chords + [g for ch in sd.chords for g in ch[0].graces]
+        # (grace chords too: an arc may start or end on one; never a tie, see below; and an ossia's)
+        chords = sd.chords + [g for ch in sd.chords for g in ch[0].graces + ch[0].ossias]
         if not chords:
             log(f"{where}: arc {a.xa:.0f}-{a.xb:.0f} on a staff without notes")
             continue
@@ -143,7 +143,9 @@ def match_arcs(arcs, system, sysdata, sp, where, log, slur_tips_=False):
         tied = False
         if abs(a.ya - a.yb) < 0.5 * sp:
             dmin = min(abs(cx(ch) - a.xa) for ch in chords)
-            starts = sorted((ch for ch in chords if abs(cx(ch) - a.xa) <= dmin + 0.5 * sp),
+            # (a tie from a dotted note starts after its dot, where another voice's note may be nearer)
+            starts = sorted((ch for ch in chords if abs(cx(ch) - a.xa) <= dmin + 0.5 * sp or any(
+                h.dots and 0 < a.xa - (h.x + h.w) < 2.5 * sp and abs(h.y - a.ya) < 0.5 * sp for h in ch)),
                             key=lambda ch: min(abs(h.y - a.ya) for h in ch))
             for L_ in starts:
                 for T in tie_targets(L_, a):

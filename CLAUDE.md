@@ -113,6 +113,7 @@ Reference scores in `tests/` (KNOWN = differences of the reference, explained in
 | `WerrecoreOCruxTutti` | LilyPond 2.23 | ranges, musica ficta |
 | `IMSLP19716...O_Magnum_Mysterium` | LilyPond 2.18 | no independent reference: the `.mxl` is our own checked output |
 | `Dowland_lachrimae...` | Capella 2004 | no reference: renumbered font, read by its shapes; m24 half a measure, as printed |
+| `IMSLP121417...Les_Berceaux` | Finale 2010 with Engraver fonts | no reference: an ossia in small notes (m9), elisions and tempo note in its fonts, a voice passing to the other staff (m20) |
 | `1918wewillrememberthem` | Capella | no reference: no metadata, backend found by the font |
 
 ## Known limits

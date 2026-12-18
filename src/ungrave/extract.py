@@ -292,6 +292,20 @@ def metronome_notes(mus, texts, fnt):
     return mus
 
 
+def lyric_elisions(mus, texts, fnt):
+    """The tie under two syllables on one note drawn in the music font (Finale) becomes a text, in their font: on their
+    baseline, touching one on each side. Returns the other symbols."""
+    found = []
+    for g in mus:
+        if g.c and g.c in fnt.ELISION:
+            line = [t for t in texts if abs(t.y - g.y) < 0.1 * t.size and not t.music]
+            before = next((t for t in line if abs(g.bbox[0] - t.x1) < 0.1 * t.size), None)
+            if before and any(abs(t.x0 - g.bbox[2]) < 0.1 * t.size for t in line):
+                found.append(g)
+                texts.append(replace(before, text='\u203f', x0=g.bbox[0], x1=g.bbox[2], chars=[('\u203f', g.x, g.bbox[2])]))
+    return [g for g in mus if g not in found]
+
+
 def filled_beams(d):
     """The beams drawn by one filled path."""
     # one path may hold several beams (Finale: two rectangles): one polygon per subpath
@@ -435,6 +449,7 @@ def read_page(page, fnt):
     # (a word printed twice at one place, to look bold, is one)
     texts = list({(s.text, s.font, round(s.x0, 1), round(s.y, 1)): s for s in reversed(texts)}.values())[::-1]
     mus = metronome_notes(mus, texts, fnt)
+    mus = lyric_elisions(mus, texts, fnt)
     texts = join_accents(texts)
     # glyphs drawing straight lines (Encore: staff lines, stems, barlines): their ink, as lines
     ghl, gvl = [], []

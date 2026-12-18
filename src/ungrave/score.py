@@ -158,7 +158,7 @@ def spell(parts, pi, mn, tied):
         if obj[0].home:
             acc = {k: a for _, k, a in sorted(printed(pi + obj[0].home, 0, x) + printed(pi, obj[0].home, x),
                                               key=lambda a: a[0])}
-        for chd in obj[0].graces + [obj]:  # (grace notes come first: their accidentals hold too)
+        for chd in obj[0].graces + [obj] + obj[0].ossias:  # (grace notes come first: their accidentals hold too)
             pitches = []
             for n, h in numbered(chd):
                 step, octv = k = note_name(h.clef or m.clef, h.steps)
@@ -415,6 +415,7 @@ class StaffWriter:
         out.main = main = max(vids, key=lambda v: (lengths[v], -v))
         dyn, words = sorted(m.dyn), sorted(m.words)
         main_t, placed, totals = [], [], {}  # [(x, onset)] of the main voice, of all; {voice: its end}
+        ossias = []  # [(onset, chord)]
         for v in [main] + [v for v in vids if v != main]:
             vev = by_voice[v]
             total = F(0)
@@ -439,6 +440,7 @@ class StaffWriter:
                     e = self.rest_event(mn, m, obj, total, mlen, only_rest, out)
                 else:
                     e = self.chord_event(obj, total, spelled, f"{m.where} {self.name} m{mn}")
+                    ossias += [(total, chd) for chd in obj[0].ossias]
                 events.append(e)
                 placed.append((x, total))
                 if v == main:
@@ -448,8 +450,22 @@ class StaffWriter:
             if len(vids) > 1:
                 fill_gaps(events, self.short.get(mn, mlen))
             tuplet_ends(events)
+        self.place_ossias(ossias, out, spelled, self.short.get(mn, mlen), f"{m.where} {self.name} m{mn}")
         self.place_marks(m, out, dyn, words, placed, max(totals.values()))
         self.check_lengths(mn, m, by_voice, totals, mlen, main)
+
+    def place_ossias(self, ossias, out, spelled, length, where):
+        """An ossia's chords, each at the time of the one it may replace, in voices of their own after the others."""
+        own = []
+        for onset, chd in sorted(ossias, key=lambda o: o[0]):
+            events = next((ev for ev in own if ev[-1].onset + ev[-1].dur <= onset), None)
+            if events is None:
+                own.append(events := [])
+            events.append(self.chord_event(chd, onset, spelled, where))
+        for v, events in enumerate(own, max(out.voices) + 1):
+            fill_gaps(events, length)
+            tuplet_ends(events)
+            out.voices[v] = events
 
     def rest_event(self, mn, m, r, onset, mlen, only, out):
         """`only`: the only rest of its voice, so of the whole measure (the upbeat's lasts the upbeat)."""

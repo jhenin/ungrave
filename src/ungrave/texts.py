@@ -355,7 +355,8 @@ def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
                 words.append(cur)
             fonts_ += [t.font] * (len(words) - len(fonts_))
         joined = []
-        for w, font in zip(words, fonts_):
+        # (in their order on the line: a hyphen may be printed in the gap inside another text, "vais seaux,", Finale)
+        for w, font in sorted(zip(words, fonts_), key=lambda wf: wf[0][0][1]):
             # a syllable goes on in another font (a phonetic sign its font lacks: "[", "\u0254\u0303", "]"), touching; or an
             # elision sign ties two syllables sung on one note, a sign of its own between them; or its punctuation is a text
             # of its own ("A" "...")
@@ -376,6 +377,16 @@ def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
             dash = bool(fnt.LYRIC_DASH_HYPHEN and len(txt) > 1 and txt.endswith('-'))
             syl.append(dict(text=txt[:-1] if dash else txt, x0=w[0][1], x1=w[-1][2], cx=(w[0][1] + w[-1][2]) / 2,
                             hy_after=dash, v=vi))
+        # a syllable printed over another one (mostly inside its width, on the same row: a stray character left by
+        # the editor, an italic "d" over "Her-") is dropped, with a warning; the line is kept. Not two syllables of
+        # comparable widths overlapping (Encore sets "Gon" and "Don", "mem" and "que" of two close notes into each other)
+        # (before the hyphens are given out: it would take that of the syllable it stands on)
+        for s_ in [s_ for s_ in syl if s_['text'].strip('-')]:
+            over = next((o for o in syl if o is not s_ and o["x1"] - o["x0"] > 2 * (s_["x1"] - s_["x0"])
+                         and min(o['x1'], s_['x1']) - max(o['x0'], s_['x0']) > 0.5 * (s_['x1'] - s_['x0'])), None)
+            if over is not None:
+                log(f"{where}: lyric {s_['text']!r} printed over {over['text']!r}: dropped")
+                syl.remove(s_)
         # hyphens typed as text (Finale): a token of only '-' between two syllables
         for s_ in [s_ for s_ in syl if set(s_['text']) == {'-'}]:
             i = syl.index(s_)
@@ -384,15 +395,6 @@ def lyrics_for_staff(st, sd, lt, hl, sp, where, log, fnt=BASE):
             elif i + 1 < len(syl):
                 syl[i + 1]['hy_before'] = True
             syl.remove(s_)
-        # a syllable printed over another one (mostly inside its width, on the same row: a stray character left by
-        # the editor, an italic "d" over "Her-") is dropped, with a warning; the line is kept. Not two syllables of
-        # comparable widths overlapping (Encore sets "Gon" and "Don", "mem" and "que" of two close notes into each other)
-        for s_ in list(syl):
-            over = next((o for o in syl if o is not s_ and o["x1"] - o["x0"] > 2 * (s_["x1"] - s_["x0"])
-                         and min(o['x1'], s_['x1']) - max(o['x0'], s_['x0']) > 0.5 * (s_['x1'] - s_['x0'])), None)
-            if over is not None:
-                log(f"{where}: lyric {s_['text']!r} printed over {over['text']!r}: dropped")
-                syl.remove(s_)
         if not syl:
             continue
         for x0, x1 in hy:
@@ -783,7 +785,8 @@ def read_metronome(L, texts):
             for k, c in enumerate(txt):
                 if c in fnt.MET_NOTES and (u_ is t or met_note(u_, fnt)):
                     notes.append([fnt.MET_NOTES[c], 0])
-                elif notes and ((c == fnt.MET_DOT and (u_.music or not c.isalnum()))
+                elif notes and ((c == fnt.MET_DOT and (u_.music or not c.isalnum()
+                                                       or u_.font.split('+')[-1] in fnt.MET_FONTS))
                                 or (c == '.' and not txt[:k].strip('.'))):
                     notes[-1][1] += 1  # a dot after a note ("h." or "h" then ".")
             # ("= ca. 100": an approximate tempo)

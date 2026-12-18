@@ -38,7 +38,8 @@ Used for `capella.toml`, `capella3regular.toml`, `opus.toml` ([special] dots and
 https://github.com/openmusx/smufl-mapping: `source_json/legacy/Maestro.json` (seeded from the legacy-font
 conversion data distributed with Finale 27; see that project's NOTICE.md on the data's provenance). Used for the
 entries marked (F) in `maestro.toml`, which also confirm the copyist entries there, and for `engraver.toml`
-(made from `Engraver Font Set.json` by `scripts/import_legacy_map.py`, compared with `Maestro.json`), `jazz.toml`
+(made from `Engraver Font Set.json` by `scripts/import_legacy_map.py`, compared with `Maestro.json`; its metronome
+notes from `Engraver Text T.json`), `jazz.toml`
 (`Jazz.json`) and `broadwaycopyist.toml` (`Broadway Copyist.json`), all checked against the fonts themselves.
 
     MIT License
